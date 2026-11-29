@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Module 5 — Real-Time AI Backlink Posting & Verification API Server.
+"""DevTube Real-Time Video Platform & AI Recommendation Server.
 
-Provides a live REST & Server-Sent Events (SSE) interface to orchestrate:
-- Real-time AI content generation (SOP Step 5)
-- Automated medical & legal gate validation (SOP Step 4)
-- Live submission dispatch & URL recording (SOP Steps 6 & 7)
-- 7-day post verification (SOP Step 8)
-- Real-time queue event streaming
+Provides live REST & Server-Sent Events (SSE) endpoints for:
+- Real-time Groq AI developer curriculum curation (`/api/recommendations/groq-curate`)
+- Live 57-category taxonomy & affinity graph (`/api/taxonomy`)
+- Instant video catalog search (`/api/search`)
+- Local network & Cloudflare tunnel discovery (`/api/network-info`)
+- Live SSE notification stream & broadcast (`/api/notifications/*`)
+- Apify scraped YouTube dataset integration (`/api/apify/*`)
 
 Run server:
     python scripts/realtime_server.py
@@ -17,28 +18,30 @@ import asyncio
 import json
 import os
 import sys
-import urllib.parse
-from dataclasses import asdict
 from pathlib import Path
-from typing import Any, AsyncGenerator, Optional
+from typing import Any, Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse, RedirectResponse
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ai_content_engine import generate_content_for_row, load_asset_kit  # noqa: E402
-from auto_poster import execute_auto_post  # noqa: E402
-from auto_verify_worker import run_verification  # noqa: E402
-from common import Tracker, load_config, parse_date, today, validate_row  # noqa: E402
-from weekly_review import compute_metrics  # noqa: E402
 from taxonomy import get_taxonomy  # noqa: E402
 
+# Load .env variables into os.environ if present
+_env_path = Path(__file__).resolve().parent.parent / ".env"
+if _env_path.exists():
+    for _line in _env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        _line = _line.strip()
+        if _line and not _line.startswith("#") and "=" in _line:
+            _k, _v = _line.split("=", 1)
+            os.environ.setdefault(_k.strip(), _v.strip().strip('"').strip("'"))
+
 app = FastAPI(
-    title="Real-Time AI Backlink Engine API",
+    title="DevTube Real-Time AI & Streaming API",
     version="1.0.0",
-    description="Automated AI posting and tracking pipeline adhering to QHT Clinic & URoots SOP",
+    description="Real-time AI recommendation engine, 57-category taxonomy, and SSE notifications for DevTube",
 )
 
 app.add_middleware(
@@ -50,234 +53,22 @@ app.add_middleware(
 )
 
 
-class GenerateRequest(BaseModel):
-    row: int
-    save_draft: bool = True
-
-
-class PostRequest(BaseModel):
-    row: int
-    executor: str = "AI-Agent"
-    dry_run: bool = False
-    live_url: Optional[str] = None
-
-
-class VerifyRequest(BaseModel):
-    row: int
-    simulate: bool = False
-
-
-class QuickGenerateRequest(BaseModel):
-    brand: str = "QHT Clinic"
-    site_url: str = "https://example-medical-directory.org"
-    target_page: str = "https://qhtclinic.com/treatments/hair-transplant"
-    anchor: str = "QHT Clinic"
-    word_count_mode: str = "Short profile"
-    link_type: str = "Profile"
-
-
-class BatchPostRequest(BaseModel):
-    doc_content: str
-    brand: str = "QHT Clinic"
-    sites: list[str]
-    target_page: str = ""
-    anchor: str = ""
-    link_type: str = "Guest post"
-    dry_run: bool = False
-
-
-class AddRowRequest(BaseModel):
-    brand: str
-    site_url: str
-    target_page: str
-    anchor: str
-    word_count: str = "Short blog"
-    link_type: str = "Directory"
-
-
-class LegalScanRequest(BaseModel):
-    text: str
-
-
 @app.get("/")
+@app.get("/api/health")
 def get_root():
-    cfg = load_config()
     return {
-        "service": "Real-Time AI Backlink Engine",
+        "service": "DevTube Real-Time AI & Streaming API",
         "status": "online",
-        "brands": list(cfg.get("brands", {}).keys()),
         "endpoints": [
-            "/api/tracker/rows",
-            "/api/ai/generate",
-            "/api/ai/post",
-            "/api/ai/verify",
-            "/api/ai/stream-queue",
-            "/api/weekly-report",
+            "/api/taxonomy",
+            "/api/search",
+            "/api/network-info",
+            "/api/notifications/stream",
+            "/api/notifications/broadcast",
+            "/api/recommendations/groq-curate",
+            "/api/apify/items",
         ],
     }
-
-
-@app.get("/api/tracker/rows")
-def get_tracker_rows():
-    """Retrieve all rows from the Excel tracker."""
-    cfg = load_config()
-    tr = Tracker(cfg=cfg)
-    rows = []
-    for r in tr.data_rows():
-        row_dict = {"row": r}
-        for col in tr.headers:
-            val = tr.get(r, col)
-            row_dict[col] = val.isoformat() if hasattr(val, "isoformat") else val
-        rows.append(row_dict)
-    return {"total": len(rows), "rows": rows}
-
-
-@app.post("/api/ai/generate")
-def api_generate_content(req: GenerateRequest):
-    """Generate compliant AI content and run legal gate for a given row."""
-    cfg = load_config()
-    tr = Tracker(cfg=cfg)
-    if req.row not in tr.data_rows():
-        raise HTTPException(status_code=404, detail=f"Row {req.row} not found in tracker")
-
-    res = generate_content_for_row(req.row, tr, cfg, save_draft=req.save_draft)
-    return asdict(res)
-
-
-@app.post("/api/ai/post")
-def api_execute_post(req: PostRequest):
-    """Generate content, dispatch submission, and atomically record live URL."""
-    cfg = load_config()
-    tr = Tracker(cfg=cfg)
-    if req.row not in tr.data_rows():
-        raise HTTPException(status_code=404, detail=f"Row {req.row} not found in tracker")
-
-    res = execute_auto_post(
-        row_num=req.row,
-        tr=tr,
-        cfg=cfg,
-        executor=req.executor,
-        dry_run=req.dry_run,
-        override_live_url=req.live_url,
-    )
-    return asdict(res)
-
-
-@app.post("/api/ai/verify")
-def api_verify_row(req: VerifyRequest):
-    """Run real-time link verification for a live row."""
-    cfg = load_config()
-    tr = Tracker(cfg=cfg)
-    if req.row not in tr.data_rows():
-        raise HTTPException(status_code=404, detail=f"Row {req.row} not found in tracker")
-
-    res = run_verification(req.row, tr, cfg, simulate=req.simulate)
-    return res
-
-
-@app.get("/api/weekly-report")
-def api_weekly_report():
-    """Get weekly performance metrics and anchor-mix analysis."""
-    cfg = load_config()
-    tr = Tracker(cfg=cfg)
-    metrics = compute_metrics(tr, cfg)
-    return metrics
-
-
-@app.post("/api/ai/quick-generate")
-def api_quick_generate(req: QuickGenerateRequest):
-    """Generate compliant content directly using Groq/local synthesizer."""
-    cfg = load_config()
-    kit = load_asset_kit(req.brand, cfg)
-    from ai_content_engine import generate_with_llm, synthesize_clinical_content, validate_legal_gate
-    llm_res = generate_with_llm(kit, req.site_url, req.target_page, req.anchor, req.word_count_mode, req.link_type, cfg)
-    if llm_res:
-        title, content, provider = llm_res
-    else:
-        title, content = synthesize_clinical_content(kit, req.site_url, req.target_page, req.anchor, req.word_count_mode, req.link_type)
-        provider = "clinical-synthesis-engine"
-
-    is_compliant, violations = validate_legal_gate(content, cfg)
-    words = len(content.split())
-    return {
-        "brand": req.brand,
-        "site_url": req.site_url,
-        "title": title,
-        "content": content,
-        "word_count": words,
-        "provider": provider,
-        "is_compliant": is_compliant,
-        "violations": violations,
-    }
-
-
-@app.post("/api/legal-gate/scan")
-def api_scan_legal(req: LegalScanRequest):
-    """Real-time legal gate scanner for arbitrary text."""
-    cfg = load_config()
-    from ai_content_engine import validate_legal_gate
-    is_compliant, violations = validate_legal_gate(req.text, cfg)
-    return {
-        "text_length": len(req.text),
-        "word_count": len(req.text.split()),
-        "is_compliant": is_compliant,
-        "violations": violations,
-    }
-
-
-@app.post("/api/tracker/add-row")
-def api_add_row(req: AddRowRequest):
-    """Append a new prospect row to the Excel tracker."""
-    cfg = load_config()
-    tr = Tracker(cfg=cfg)
-    new_prospect = {
-        "Brand": req.brand,
-        "Site / URL": req.site_url,
-        "Decision": "Do first",
-        "Week order": 1,
-        "Target page": req.target_page,
-        "Anchor": req.anchor,
-        "Anchor type": "brand" if req.anchor.lower() == req.brand.lower() else "partial_keyword",
-        "Word count": req.word_count,
-        "Link type": req.link_type,
-        "Dofollow / Nofollow": "Dofollow",
-        "Status": "Not started",
-        "Notes": "Added via Web Dashboard",
-    }
-    row_num = tr.append(new_prospect)
-    tr.save()
-    return {"success": True, "row": row_num, "prospect": new_prospect}
-
-
-@app.post("/api/batch-post")
-def api_batch_post(req: BatchPostRequest):
-    """Batch post a document to multiple websites."""
-    cfg = load_config()
-    tr = Tracker(cfg=cfg)
-    from batch_poster import extract_title_and_body, post_doc_to_site
-    from ai_content_engine import validate_legal_gate
-    title, body = extract_title_and_body(req.doc_content)
-    is_compliant, violations = validate_legal_gate(body, cfg)
-    if not is_compliant:
-        return {"success": False, "violations": violations, "message": "Document blocked by Legal Gate"}
-
-    results = []
-    for site in req.sites:
-        res = post_doc_to_site(
-            site_url=site,
-            brand_name=req.brand,
-            title=title,
-            content=body,
-            target_page=req.target_page or "https://qhtclinic.com",
-            anchor=req.anchor or req.brand,
-            link_type=req.link_type,
-            tr=tr,
-            cfg=cfg,
-            executor="Web-Dashboard",
-            dry_run=req.dry_run,
-        )
-        results.append(res)
-    return {"success": True, "total_posted": len(results), "results": results}
 
 
 @app.get("/api/apify/items")
@@ -314,42 +105,6 @@ def api_resurrect_apify_run(run_id: Optional[str] = None):
     """Resurrect Apify actor run."""
     from apify_service import resurrect_run
     return resurrect_run(run_id)
-
-
-@app.get("/api/ai/stream-queue")
-async def stream_queue(dry_run: bool = False, executor: str = "AI-Agent"):
-    """Server-Sent Events stream: sequentially processes queued rows in real time."""
-    async def event_generator() -> AsyncGenerator[str, None]:
-        cfg = load_config()
-        tr = Tracker(cfg=cfg)
-        queued_rows = [
-            r for r in tr.data_rows()
-            if str(tr.get(r, "Status") or "") in ("Not started", "In progress")
-            and str(tr.get(r, "Decision") or "") not in ("Hold", "Skip")
-        ]
-
-        yield f"data: {json.dumps({'event': 'start', 'queued_count': len(queued_rows)})}\n\n"
-        await asyncio.sleep(0.1)
-
-        for r in queued_rows:
-            brand = str(tr.get(r, "Brand") or "")
-            site = str(tr.get(r, "Site / URL") or "")
-            yield f"data: {json.dumps({'event': 'processing_row', 'row': r, 'brand': brand, 'site': site})}\n\n"
-            await asyncio.sleep(0.4)
-
-            # Step 1: AI Generation & Legal Gate
-            gen_res = generate_content_for_row(r, tr, cfg, save_draft=True)
-            yield f"data: {json.dumps({'event': 'ai_generated', 'row': r, 'compliant': gen_res.is_compliant, 'words': gen_res.word_count})}\n\n"
-            await asyncio.sleep(0.4)
-
-            # Step 2: Posting & Recording
-            post_res = execute_auto_post(r, tr, cfg, executor=executor, dry_run=dry_run)
-            yield f"data: {json.dumps({'event': 'posted_and_recorded', 'row': r, 'status': post_res.status, 'live_url': post_res.live_url})}\n\n"
-            await asyncio.sleep(0.4)
-
-        yield f"data: {json.dumps({'event': 'complete', 'message': 'All queued rows processed.'})}\n\n"
-
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
 @app.get("/api/taxonomy")
@@ -506,9 +261,8 @@ KNOWN_SERVER_CATALOG = [
 
 
 @app.get("/api/search")
-def api_search_videos(q: str = "", redirect: bool = False, limit: int = 12):
-    """Real-time fuzzy video search with ranked token scoring and optional instant YouTube HTTP redirect."""
-    import urllib.parse
+def api_search_videos(q: str = "", limit: int = 12):
+    """Real-time fuzzy video search with ranked token scoring."""
     from apify_service import get_dataset_items
     apify_items = get_dataset_items() or []
 
@@ -557,12 +311,6 @@ def api_search_videos(q: str = "", redirect: bool = False, limit: int = 12):
 
     matches.sort(key=lambda x: x["score"], reverse=True)
     top = matches[:limit]
-
-    if redirect:
-        if top and top[0].get("url"):
-            return RedirectResponse(url=top[0]["url"], status_code=307)
-        encoded = urllib.parse.quote(q)
-        return RedirectResponse(url=f"https://www.youtube.com/results?search_query={encoded}", status_code=307)
 
     return {"query": q, "total": len(top), "matches": top}
 
@@ -828,6 +576,6 @@ Return ONLY valid JSON matching this schema:
 
 if __name__ == "__main__":
     import uvicorn
-    print("Starting Real-Time AI Backlink Engine API on http://127.0.0.1:8000 ...")
+    print("Starting DevTube Real-Time AI & Streaming API on http://127.0.0.1:8000 ...")
     uvicorn.run(app, host="127.0.0.1", port=8000)
 
