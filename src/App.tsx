@@ -15,7 +15,15 @@ import { GlobalSearch } from './components/GlobalSearch';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { RoadmapBuilder } from './components/RoadmapBuilder';
 import { extractYouTubeVideoId, fetchYouTubeOEmbed } from './universalYouTubeSearch';
-import { Menu, RotateCcw, Sun, Moon } from 'lucide-react';
+import { Menu, RotateCcw, Sun, Moon, Tv, Map, Search, Sparkles, LayoutDashboard } from 'lucide-react';
+
+const mobileBottomNavItems: { id: TabId; label: string; icon: React.ReactNode }[] = [
+  { id: 'channels', label: 'Studios', icon: <Tv size={18} /> },
+  { id: 'roadmaps', label: 'Roadmaps', icon: <Map size={18} /> },
+  { id: 'browser', label: 'Browse', icon: <Search size={18} /> },
+  { id: 'recommendations', label: 'AI Curate', icon: <Sparkles size={18} /> },
+  { id: 'dashboard', label: 'Stats', icon: <LayoutDashboard size={18} /> },
+];
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -400,9 +408,35 @@ export default function App() {
                 <ThemeSelector currentTheme={theme} onSelectTheme={setTheme} />
               </div>
             </header>
-            <main className="relative z-10 isolate flex-1 overflow-y-auto p-3 sm:p-5 lg:p-7">
+            <main className="relative z-10 isolate flex-1 overflow-y-auto p-3 sm:p-5 lg:p-7 pb-20 lg:pb-7">
               {renderContent()}
             </main>
+
+            {/* Mobile Bottom Navigation Bar (1-Thumb Easy Navigation for All Phones & Tablets) */}
+            <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-[#0c0d18]/95 backdrop-blur-xl border-t border-slate-200 dark:border-white/10 px-2 flex items-center justify-around shadow-2xl">
+              {mobileBottomNavItems.map((item) => {
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setSidebarOpen(false);
+                    }}
+                    className={`flex flex-col items-center justify-center flex-1 h-full py-1 text-center transition-all cursor-pointer ${
+                      isActive
+                        ? 'text-indigo-600 dark:text-indigo-400 font-bold'
+                        : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white font-medium'
+                    }`}
+                  >
+                    <div className={`p-1 rounded-xl transition-all ${isActive ? 'bg-indigo-500/15 scale-110' : ''}`}>
+                      {item.icon}
+                    </div>
+                    <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[64px]">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
           </div>
         </div>
       )}

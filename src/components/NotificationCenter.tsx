@@ -22,6 +22,12 @@ interface NotificationCenterProps {
 
 export function NotificationCenter({ onOpenVideo }: NotificationCenterProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [showComposer, setShowComposer] = useState(false);
+  const [customTitle, setCustomTitle] = useState('💬 Cross-Device Ping');
+  const [customMessage, setCustomMessage] = useState('');
+  const [customType, setCustomType] = useState<AppNotification['type']>('info');
+  const [isSending, setIsSending] = useState(false);
+  const [sentSuccess, setSentSuccess] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
   const {
@@ -35,6 +41,7 @@ export function NotificationCenter({ onOpenVideo }: NotificationCenterProps) {
     pushPermission,
     requestPermission,
     sendTestNotification,
+    broadcastNotification,
   } = useCloudflareNotifications();
 
   // Close dropdown on outside click
@@ -153,6 +160,114 @@ export function NotificationCenter({ onOpenVideo }: NotificationCenterProps) {
               >
                 Enable Push
               </button>
+            </div>
+          )}
+
+          {/* Quick Action Bar: Broadcast Message to All Connected Devices */}
+          <div className="p-2.5 bg-slate-900/60 border-b border-white/10 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-gray-300 font-medium">Cross-Device Sync</span>
+            <button
+              onClick={() => setShowComposer(!showComposer)}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                showComposer
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-white/10 hover:bg-white/15 text-indigo-300 hover:text-white'
+              }`}
+            >
+              <Send size={11} />
+              <span>{showComposer ? 'Hide' : 'Send Message'}</span>
+            </button>
+          </div>
+
+          {/* Interactive Message Composer */}
+          {showComposer && (
+            <div className="p-3 bg-black/50 border-b border-white/10 space-y-2.5 animate-in fade-in duration-150">
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={customTitle}
+                  onChange={(e) => setCustomTitle(e.target.value)}
+                  placeholder="Subject (e.g. 📱 Sync Phone, 🎬 Video Link)..."
+                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-indigo-500"
+                />
+                <select
+                  value={customType}
+                  onChange={(e) => setCustomType(e.target.value as any)}
+                  className="px-2 py-1.5 rounded-lg bg-slate-800 border border-white/10 text-xs text-gray-200 outline-none"
+                >
+                  <option value="info">Info</option>
+                  <option value="success">Success</option>
+                  <option value="video">Video</option>
+                  <option value="warning">Alert</option>
+                </select>
+              </div>
+
+              <textarea
+                value={customMessage}
+                onChange={(e) => setCustomMessage(e.target.value)}
+                placeholder="Type message to broadcast to phone & all devices..."
+                rows={2}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-indigo-500 resize-none"
+              />
+
+              {/* Quick Template Chips */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomTitle('📱 Resume on Phone');
+                    setCustomMessage('Synced playback session to mobile PWA stream.');
+                    setCustomType('video');
+                  }}
+                  className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-gray-300 whitespace-nowrap cursor-pointer"
+                >
+                  📱 Resume on Phone
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomTitle('🚀 New Roadmap Started');
+                    setCustomMessage('Began AI & LLM Systems Architect 2026 course track.');
+                    setCustomType('success');
+                  }}
+                  className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-gray-300 whitespace-nowrap cursor-pointer"
+                >
+                  🚀 New Roadmap
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomTitle('💡 Code Takeaway');
+                    setCustomMessage('Bookmarked important timestamp & code snippet.');
+                    setCustomType('info');
+                  }}
+                  className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-gray-300 whitespace-nowrap cursor-pointer"
+                >
+                  💡 Code Note
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-[10px] text-gray-400">
+                  {sentSuccess ? <span className="text-emerald-400 font-bold">✓ Broadcast delivered!</span> : 'Delivers live to all open tabs & phones'}
+                </span>
+                <button
+                  onClick={async () => {
+                    if (!customMessage.trim()) return;
+                    setIsSending(true);
+                    await broadcastNotification(customTitle, customMessage, customType);
+                    setIsSending(false);
+                    setSentSuccess(true);
+                    setCustomMessage('');
+                    setTimeout(() => setSentSuccess(false), 2000);
+                  }}
+                  disabled={!customMessage.trim() || isSending}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+                >
+                  <Send size={11} />
+                  <span>{isSending ? 'Sending...' : 'Broadcast'}</span>
+                </button>
+              </div>
             </div>
           )}
 

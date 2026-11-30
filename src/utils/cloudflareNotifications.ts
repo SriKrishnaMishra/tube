@@ -207,5 +207,42 @@ export function useCloudflareNotifications() {
         timestamp: Date.now(),
       });
     },
+    broadcastNotification: async (
+      title: string,
+      message: string,
+      type: 'info' | 'success' | 'warning' | 'alert' | 'video' = 'info',
+      url?: string
+    ) => {
+      const payload = {
+        title: title.trim(),
+        message: message.trim(),
+        type,
+        url: url?.trim() || undefined,
+        metadata: { clientTime: Date.now() },
+      };
+      try {
+        const res = await fetch('/api/notifications/broadcast', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.notification) {
+            handleIncomingNotification(data.notification);
+          }
+          return true;
+        }
+      } catch (err) {
+        console.warn('Could not broadcast notification over network, dispatching locally:', err);
+      }
+      // Local fallback dispatch
+      handleIncomingNotification({
+        id: `local_${Date.now()}`,
+        ...payload,
+        timestamp: Date.now(),
+      });
+      return false;
+    },
   };
 }
