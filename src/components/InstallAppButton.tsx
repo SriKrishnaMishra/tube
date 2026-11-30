@@ -344,13 +344,13 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
                   </div>
 
                   {/* Clean, Non-Overflowing QR Code Card */}
-                  <div className="p-3.5 sm:p-4 rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.04] to-black/40 flex flex-col items-center text-center w-full overflow-hidden">
-                    <div className="w-40 h-40 sm:w-44 sm:h-44 max-w-[85%] p-2.5 bg-white rounded-2xl shadow-xl flex items-center justify-center mx-auto my-1 border-2 border-emerald-400/30 overflow-hidden shrink-0">
+                  <div className="p-3 sm:p-4 rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.04] to-black/40 flex flex-col items-center text-center w-full overflow-hidden">
+                    <div className="w-36 h-36 sm:w-44 sm:h-44 max-w-[75%] aspect-square p-2 bg-white rounded-2xl shadow-xl flex items-center justify-center mx-auto my-1 border-2 border-emerald-400/30 overflow-hidden shrink-0">
                       {qrCodeDataUrl ? (
                         <img
                           src={qrCodeDataUrl}
                           alt="Scan QR Code to open on mobile"
-                          className="w-full h-full object-contain rounded-lg block"
+                          className="w-full h-full object-contain block select-none"
                         />
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center bg-gray-100 text-gray-700">
@@ -360,7 +360,7 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
                       )}
                     </div>
 
-                    <p className="text-[11px] sm:text-xs text-emerald-300 font-semibold mt-2.5 flex items-center justify-center gap-1.5 max-w-full px-2">
+                    <p className="text-[11px] sm:text-xs text-emerald-300 font-semibold mt-2.5 flex items-center justify-center gap-1.5 max-w-full px-2 text-center">
                       <QrCode size={13} className="shrink-0" />
                       <span className="truncate">
                         {urlMode === 'apk'
@@ -446,34 +446,34 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
                   </div>
 
                   {/* Clean Responsive 3-Step Guide */}
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex flex-col items-center">
-                      <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 font-bold text-xs flex items-center justify-center mb-1">
+                  <div className="grid grid-cols-3 gap-1.5 sm:gap-2 text-center">
+                    <div className="p-2 sm:p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex flex-col items-center">
+                      <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-emerald-500/20 text-emerald-400 font-bold text-[10px] sm:text-xs flex items-center justify-center mb-1">
                         1
                       </div>
-                      <span className="text-xs font-bold text-white">Scan QR</span>
-                      <span className="text-[10px] text-gray-400">Camera</span>
+                      <span className="text-[11px] sm:text-xs font-bold text-white leading-tight">Scan QR</span>
+                      <span className="text-[9px] sm:text-[10px] text-gray-400">Camera</span>
                     </div>
 
-                    <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex flex-col items-center">
-                      <div className="w-6 h-6 rounded-full bg-cyan-500/20 text-cyan-400 font-bold text-xs flex items-center justify-center mb-1">
+                    <div className="p-2 sm:p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex flex-col items-center">
+                      <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-cyan-500/20 text-cyan-400 font-bold text-[10px] sm:text-xs flex items-center justify-center mb-1">
                         2
                       </div>
-                      <span className="text-xs font-bold text-white">Open Link</span>
-                      <span className="text-[10px] text-gray-400">Browser</span>
+                      <span className="text-[11px] sm:text-xs font-bold text-white leading-tight">Open Link</span>
+                      <span className="text-[9px] sm:text-[10px] text-gray-400">Browser</span>
                     </div>
 
-                    <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex flex-col items-center">
-                      <div className="w-6 h-6 rounded-full bg-purple-500/20 text-purple-400 font-bold text-xs flex items-center justify-center mb-1">
+                    <div className="p-2 sm:p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex flex-col items-center">
+                      <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-purple-500/20 text-purple-400 font-bold text-[10px] sm:text-xs flex items-center justify-center mb-1">
                         3
                       </div>
-                      <span className="text-xs font-bold text-white">Add Home</span>
-                      <span className="text-[10px] text-gray-400">Ad-Free</span>
+                      <span className="text-[11px] sm:text-xs font-bold text-white leading-tight">Add Home</span>
+                      <span className="text-[9px] sm:text-[10px] text-gray-400">Ad-Free</span>
                     </div>
                   </div>
 
                   {/* Standalone APK Info */}
-                  <div className="p-3 rounded-2xl border border-indigo-500/30 bg-indigo-500/10 flex items-center justify-between gap-2.5">
+                  <div className="p-3 rounded-2xl border border-indigo-500/30 bg-indigo-500/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-white flex items-center gap-1.5 truncate">
                         <span>Android APK (Offline Capable)</span>
@@ -486,7 +486,7 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
                       href="https://github.com/SriKrishnaMishra/tube/releases/latest/download/DevTube.apk"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 flex items-center gap-1 cursor-pointer shadow-sm"
+                      className="w-full sm:w-auto text-center justify-center px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 flex items-center gap-1 cursor-pointer shadow-sm"
                     >
                       <Download size={11} />
                       <span>Get APK</span>

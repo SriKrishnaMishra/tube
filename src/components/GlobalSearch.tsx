@@ -4,6 +4,7 @@ import { ContentRecord } from '../types';
 import { RealtimeSearchEngine, SearchResult } from '../searchEngine';
 import { extractYouTubeVideoId, fetchYouTubeOEmbed, searchUniversalYouTube } from '../universalYouTubeSearch';
 import { formatDuration } from '../utils/watchHistory';
+import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 
 interface GlobalSearchProps {
   records: ContentRecord[];
@@ -387,9 +388,10 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                         className="flex items-center gap-3 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer transition-colors border border-transparent hover:border-slate-200 dark:hover:border-white/10"
                       >
                         <img
-                          src={item.thumbnailUrl || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`}
+                          src={getVideoThumbnail(item)}
                           alt={item.title}
                           className="w-16 h-10 rounded-lg object-cover bg-black shrink-0"
+                          onError={(e) => handleThumbnailError(e, item.videoId)}
                         />
                         <div className="flex-1 min-w-0">
                           <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{item.title}</p>
@@ -443,16 +445,10 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                       {/* Video Thumbnail */}
                       <div className="relative w-16 h-10 rounded-lg overflow-hidden bg-black shrink-0 border border-slate-200 dark:border-white/10">
                         <img
-                          src={res.record.thumbnailUrl}
+                          src={getVideoThumbnail(res.record)}
                           alt={res.record.title}
                           className="w-full h-full object-cover"
-                          onError={(e) => {
-                            const target = e.currentTarget;
-                            if (!target.dataset.fallback && res.record.videoId) {
-                              target.dataset.fallback = 'true';
-                              target.src = `https://img.youtube.com/vi/${res.record.videoId}/0.jpg`;
-                            }
-                          }}
+                          onError={(e) => handleThumbnailError(e, res.record.videoId)}
                         />
                         {res.record.duration && (
                           <span className="absolute bottom-0.5 right-0.5 px-1 py-0.2 rounded bg-black/80 text-[8px] font-mono text-white">

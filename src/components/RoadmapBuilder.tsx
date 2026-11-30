@@ -33,6 +33,7 @@ import {
 } from '../utils/roadmapStorage';
 import { extractYouTubeVideoId, fetchYouTubeOEmbed } from '../universalYouTubeSearch';
 import { formatDuration } from '../utils/watchHistory';
+import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 
 interface RoadmapBuilderProps {
   records: ContentRecord[];
@@ -440,9 +441,10 @@ export function RoadmapBuilder({ records, onPlayInModal }: RoadmapBuilderProps) 
                     className="relative w-28 sm:w-32 aspect-video rounded-xl bg-black overflow-hidden shrink-0 cursor-pointer group shadow"
                   >
                     <img
-                      src={step.thumbnailUrl || `https://i.ytimg.com/vi/${step.videoId}/hqdefault.jpg`}
+                      src={getVideoThumbnail(step)}
                       alt={step.title}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                      onError={(e) => handleThumbnailError(e, step.videoId)}
                     />
                     <div className="absolute inset-0 bg-black/30 group-hover:bg-black/0 transition-colors" />
                     <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">

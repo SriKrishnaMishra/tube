@@ -48,6 +48,7 @@ import { TaxonomyBar } from './TaxonomyBar';
 import { DateFilterBar } from './DateFilterBar';
 import { DOMAINS, getCategoryById } from '../taxonomy';
 import { formatDuration } from '../utils/watchHistory';
+import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 
 interface AIRecommendationsProps {
   stats: DashboardStats | null;
@@ -953,8 +954,9 @@ export function AIRecommendations({
                             className="relative w-full h-32 rounded-xl bg-black overflow-hidden mb-2.5 cursor-pointer shadow group/thumb"
                           >
                             <img
-                              src={matched.thumbnailUrl || `https://i.ytimg.com/vi/${matched.videoId}/hqdefault.jpg`}
+                              src={getVideoThumbnail(matched)}
                               alt={matched.title}
+                              onError={(e) => handleThumbnailError(e, matched.videoId)}
                               className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform"
                             />
                             <div className="absolute inset-0 bg-black/20 group-hover/thumb:bg-black/0 transition-colors" />
@@ -1115,20 +1117,11 @@ export function AIRecommendations({
                       title="Play video ad-free on website"
                     >
                       <img
-                        src={rec.thumbnailUrl || `https://i.ytimg.com/vi/${rec.videoId}/hqdefault.jpg`}
+                        src={getVideoThumbnail(rec)}
                         alt={rec.title}
                         loading="lazy"
                         decoding="async"
-                        onError={(e) => {
-                          const target = e.currentTarget;
-                          if (!target.dataset.fallback && rec.videoId) {
-                            target.dataset.fallback = 'true';
-                            target.src = `https://img.youtube.com/vi/${rec.videoId}/0.jpg`;
-                          } else {
-                            target.src =
-                              'https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=640&auto=format&fit=crop&q=80';
-                          }
-                        }}
+                        onError={(e) => handleThumbnailError(e, rec.videoId)}
                         className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-300"
                       />
                       <div className="absolute inset-0 bg-black/25 group-hover/thumb:bg-black/0 transition-colors" />

@@ -27,6 +27,7 @@ import {
   generateIntelligentFallbackCards,
 } from '../universalYouTubeSearch';
 import { getWatchProgress, formatDuration } from '../utils/watchHistory';
+import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 
 interface ContentBrowserProps {
   records: ContentRecord[];
@@ -392,13 +393,10 @@ export function ContentBrowser({
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="relative w-20 h-14 rounded-xl overflow-hidden bg-black shrink-0 border border-emerald-400/40 shadow-md">
               <img
-                src={`https://i.ytimg.com/vi/${detectedDirectVideo.id}/hqdefault.jpg`}
+                src={getVideoThumbnail(detectedDirectVideo.id)}
                 alt={detectedDirectVideo.title}
                 className="w-full h-full object-cover"
-                onError={(e) => {
-                  const target = e.currentTarget;
-                  target.src = `https://img.youtube.com/vi/${detectedDirectVideo.id}/0.jpg`;
-                }}
+                onError={(e) => handleThumbnailError(e, detectedDirectVideo.id)}
               />
               <span className="absolute top-1 left-1 px-1.5 py-0.2 rounded bg-emerald-600 text-[8px] font-bold text-white uppercase">
                 Ad-Free
@@ -735,17 +733,11 @@ export function ContentBrowser({
                       className="w-full aspect-video bg-black overflow-hidden relative cursor-pointer"
                     >
                       <img
-                        src={record.thumbnailUrl || `https://i.ytimg.com/vi/${record.videoId}/hqdefault.jpg`}
+                        src={getVideoThumbnail(record)}
                         alt={record.title}
                         loading="lazy"
                         decoding="async"
-                        onError={(e) => {
-                          const target = e.currentTarget;
-                          if (!target.dataset.fallback && record.videoId) {
-                            target.dataset.fallback = 'true';
-                            target.src = `https://img.youtube.com/vi/${record.videoId}/0.jpg`;
-                          }
-                        }}
+                        onError={(e) => handleThumbnailError(e, record.videoId)}
                         className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent opacity-50 group-hover:opacity-30 transition-opacity" />

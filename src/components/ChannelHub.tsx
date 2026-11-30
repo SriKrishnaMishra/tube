@@ -32,6 +32,7 @@ import {
   formatDuration,
   watchItemToContentRecord,
 } from '../utils/watchHistory';
+import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 
 function formatCreatorName(raw: string): string {
   return raw
@@ -987,18 +988,12 @@ export function ChannelHub({
             className="w-full aspect-video bg-black overflow-hidden relative cursor-pointer"
           >
             <img
-              src={vid.thumbnailUrl || `https://i.ytimg.com/vi/${vid.videoId}/hqdefault.jpg`}
+              src={getVideoThumbnail(vid)}
               alt={vid.title}
               loading="lazy"
               decoding="async"
               className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-              onError={(e) => {
-                const target = e.currentTarget;
-                if (!target.dataset.fallback && vid.videoId) {
-                  target.dataset.fallback = 'true';
-                  target.src = `https://img.youtube.com/vi/${vid.videoId}/0.jpg`;
-                }
-              }}
+              onError={(e) => handleThumbnailError(e, vid.videoId)}
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent opacity-50 group-hover:opacity-30 transition-opacity" />
 
@@ -1249,9 +1244,10 @@ export function ChannelHub({
                 <div>
                   <div className="relative w-full aspect-video rounded-lg bg-black overflow-hidden mb-2">
                     <img
-                      src={item.thumbnailUrl || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`}
+                      src={getVideoThumbnail(item)}
                       alt={item.title}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                      onError={(e) => handleThumbnailError(e, item.videoId)}
                     />
                     <div className="absolute inset-0 bg-black/30 group-hover:bg-black/0 transition-colors" />
                     <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">

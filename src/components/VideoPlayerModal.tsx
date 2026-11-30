@@ -43,6 +43,7 @@ import {
   exportNotesAsMarkdown,
   VideoNoteDoc,
 } from '../utils/devNotes';
+import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 
 interface VideoPlayerModalProps {
   record: ContentRecord | null;
@@ -810,9 +811,10 @@ export function VideoPlayerModal({
 
                         <div className="relative w-full aspect-video rounded-xl overflow-hidden mb-2.5 bg-black">
                           <img
-                            src={relatedVideos[0].thumbnailUrl || `https://i.ytimg.com/vi/${relatedVideos[0].videoId}/hqdefault.jpg`}
+                            src={getVideoThumbnail(relatedVideos[0])}
                             alt={relatedVideos[0].title}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            onError={(e) => handleThumbnailError(e, relatedVideos[0].videoId)}
                           />
                           <div className="absolute inset-0 bg-black/30 group-hover:bg-black/10 transition-colors flex items-center justify-center">
                             <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-xl group-hover:scale-110 transition-transform">
@@ -848,9 +850,10 @@ export function VideoPlayerModal({
                         >
                           <div className="relative w-20 h-14 sm:w-24 sm:h-16 rounded-lg overflow-hidden bg-black shrink-0">
                             <img
-                              src={rel.thumbnailUrl || `https://i.ytimg.com/vi/${rel.videoId}/hqdefault.jpg`}
+                              src={getVideoThumbnail(rel)}
                               alt={rel.title}
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                              onError={(e) => handleThumbnailError(e, rel.videoId)}
                             />
                             {rel.duration && (
                               <span className="absolute bottom-0.5 right-0.5 px-1 py-0.2 rounded bg-black/85 text-[8px] font-mono text-white">
@@ -1077,11 +1080,12 @@ export function VideoPlayerModal({
                         className="w-56 shrink-0 p-2.5 rounded-xl border border-white/10 bg-slate-900/80 hover:bg-slate-800 hover:border-indigo-500/50 transition-all cursor-pointer group flex flex-col justify-between shadow-md"
                       >
                         <div>
-                          <div className="relative w-full h-28 rounded-lg bg-black overflow-hidden mb-2">
+                          <div className="relative w-full aspect-video rounded-lg bg-black overflow-hidden mb-2">
                             <img
-                              src={rel.thumbnailUrl || `https://i.ytimg.com/vi/${rel.videoId}/hqdefault.jpg`}
+                              src={getVideoThumbnail(rel)}
                               alt={rel.title}
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                              onError={(e) => handleThumbnailError(e, rel.videoId)}
                             />
                             <div className="absolute inset-0 bg-black/30 group-hover:bg-black/0 transition-colors" />
                             <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
