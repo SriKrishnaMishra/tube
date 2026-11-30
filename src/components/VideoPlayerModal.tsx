@@ -625,12 +625,13 @@ export function VideoPlayerModal({
 
             <button
               onClick={() => {
-                navigator.clipboard.writeText(youtubeUrl);
+                const shareUrl = typeof window !== 'undefined' ? `${window.location.origin}/?v=${activeRecord.videoId}` : youtubeUrl;
+                navigator.clipboard.writeText(shareUrl);
                 setCopied(true);
                 setTimeout(() => setCopied(false), 2000);
               }}
               className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white text-[11px] font-bold transition-colors border border-white/10 flex items-center gap-1 cursor-pointer"
-              title="Copy video link"
+              title="Copy DevTube in-portal video link"
             >
               {copied ? <Check size={12} className="text-emerald-400" /> : <Share2 size={12} />}
               <span className="hidden sm:inline">{copied ? 'Copied' : 'Share'}</span>

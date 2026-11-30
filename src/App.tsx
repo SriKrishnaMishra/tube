@@ -18,6 +18,7 @@ import { NotificationCenter } from './components/NotificationCenter';
 import { GlobalSearch } from './components/GlobalSearch';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { RoadmapBuilder } from './components/RoadmapBuilder';
+import { extractYouTubeVideoId, fetchYouTubeOEmbed } from './universalYouTubeSearch';
 import { Menu, RotateCcw, Sun, Moon } from 'lucide-react';
 
 export default function App() {
@@ -115,6 +116,76 @@ export default function App() {
   useEffect(() => {
     loadAllCatalogRecords();
   }, [loadAllCatalogRecords]);
+
+  // Universal YouTube URL Interceptor & Deep Linking (?v=VIDEO_ID or ?url=URL)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const targetQuery =
+      params.get('v') ||
+      params.get('url') ||
+      params.get('video') ||
+      params.get('play') ||
+      (window.location.pathname.startsWith('/watch') ? params.get('v') : null);
+
+    if (!targetQuery) return;
+
+    const extractedId = extractYouTubeVideoId(targetQuery);
+    if (!extractedId) return;
+
+    // Check if it's already in loaded catalog
+    const existing = records.find((r) => r.videoId === extractedId);
+    if (existing) {
+      setActiveModalVideo(existing);
+      return;
+    }
+
+    // Direct Universal Stream record
+    const universalRecord: ContentRecord = {
+      id: `redirect-${extractedId}-${Date.now()}`,
+      videoId: extractedId,
+      title: `YouTube Video (${extractedId})`,
+      channel: 'YouTube Video',
+      domain: 'Universal YouTube',
+      category: 'Direct URL Stream',
+      subcategoryId: 1,
+      duration: 600,
+      timestamp: Date.now(),
+      source: 'search',
+      thumbnailUrl: `https://i.ytimg.com/vi/${extractedId}/hqdefault.jpg`,
+      url: `https://www.youtube.com/watch?v=${extractedId}`,
+    };
+    setActiveModalVideo(universalRecord);
+
+    fetchYouTubeOEmbed(extractedId)
+      .then((meta) => {
+        if (meta) {
+          setActiveModalVideo((prev) =>
+            prev && prev.videoId === extractedId
+              ? { ...prev, title: meta.title, channel: meta.author }
+              : prev
+          );
+        }
+      })
+      .catch(() => {});
+  }, [records]);
+
+  // Sync active modal video to browser URL query parameter without full-page reload
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (activeModalVideo) {
+      url.searchParams.set('v', activeModalVideo.videoId);
+      window.history.replaceState({}, '', url.toString());
+    } else if (url.searchParams.has('v') || url.searchParams.has('url')) {
+      url.searchParams.delete('v');
+      url.searchParams.delete('url');
+      url.searchParams.delete('video');
+      url.searchParams.delete('play');
+      const cleanPath = url.pathname + (url.search ? url.search : '');
+      window.history.replaceState({}, '', cleanPath);
+    }
+  }, [activeModalVideo]);
 
   useEffect(() => {
     if (records.length > 0) {
