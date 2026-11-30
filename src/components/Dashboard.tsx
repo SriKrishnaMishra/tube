@@ -1,6 +1,35 @@
 import { DashboardStats } from '../types';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-import { TrendingUp, Video, ShieldOff, Zap, RefreshCw, Play, Clock } from 'lucide-react';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+  AreaChart,
+  Area,
+  RadarChart,
+  Radar,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+} from 'recharts';
+import {
+  TrendingUp,
+  Video,
+  Sparkles,
+  Zap,
+  RefreshCw,
+  Play,
+  Brain,
+  Layers,
+  Award,
+  ChevronRight,
+  Tv,
+} from 'lucide-react';
 import { useWatchHistory, watchItemToContentRecord, formatDuration } from '../utils/watchHistory';
 
 interface DashboardProps {
@@ -9,46 +38,66 @@ interface DashboardProps {
   onPlayInModal?: (record: any) => void;
 }
 
-const COLORS = ['#6366f1', '#8b5cf6', '#a78bfa', '#c4b5fd', '#818cf8', '#4f46e5'];
+const COLORS = ['#6366f1', '#8b5cf6', '#a78bfa', '#c4b5fd', '#818cf8', '#4f46e5', '#06b6d4', '#10b981'];
 
 export function Dashboard({ stats, onSimulate, onPlayInModal }: DashboardProps) {
   const { history: watchHistory, clear: clearHistory } = useWatchHistory();
 
-  if (!stats) return <div className="text-center py-20 text-gray-500">Loading...</div>;
+  if (!stats) return <div className="text-center py-20 text-gray-500">Loading developer studio telemetry...</div>;
+
+  // Radar data for category distribution
+  const radarData = (stats.topCategories || []).slice(0, 6).map((c) => ({
+    category: c.category.length > 12 ? `${c.category.slice(0, 11)}..` : c.category,
+    count: c.count,
+    fullMark: Math.max(...(stats.topCategories || []).map((x) => x.count), 5),
+  }));
+
+  // AI Interest Profile
+  const interestProfile = (stats.topCategories || []).slice(0, 6).map((c) => ({
+    name: c.category,
+    interest: Math.min(100, Math.max(15, Math.round((c.count / Math.max(stats.total, 1)) * 100 * 2.5))),
+  }));
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
+    <div className="space-y-6 max-w-6xl mx-auto pb-12">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold">Dashboard</h2>
-          <p className="text-sm text-gray-500 mt-1">Your recommendation overview at a glance</p>
+          <div className="flex items-center gap-2">
+            <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Developer Command Center</h2>
+            <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-400 border border-indigo-500/25">
+              Live Studio
+            </span>
+          </div>
+          <p className="text-xs sm:text-sm text-gray-400 mt-0.5">
+            Real-time telemetry, learning trajectory & multi-domain mastery metrics
+          </p>
         </div>
         <button
           onClick={onSimulate}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors cursor-pointer"
+          className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-all cursor-pointer shadow-md shadow-indigo-600/20 shrink-0 self-start sm:self-auto"
         >
-          <RefreshCw size={14} />
-          Simulate Activity
+          <RefreshCw size={13} />
+          <span>Simulate Watch Event</span>
         </button>
       </div>
 
       {/* Continue Watching Shelf (Appears when user has watched videos) */}
       {watchHistory.length > 0 && (
-        <div className="p-4 sm:p-5 rounded-2xl border border-indigo-500/20 bg-indigo-50/20 dark:bg-indigo-950/20 space-y-3">
+        <div className="p-4 sm:p-5 rounded-2xl border border-indigo-500/25 bg-gradient-to-r from-indigo-950/25 via-purple-950/20 to-black/30 backdrop-blur-sm space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-pulse" />
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
               <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <span>Continue Watching</span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400 font-bold border border-indigo-500/30">
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-bold border border-indigo-500/30">
                   {watchHistory.length} in progress
                 </span>
               </h3>
             </div>
             <button
               onClick={clearHistory}
-              className="text-xs text-gray-400 hover:text-rose-400 cursor-pointer"
+              className="text-xs text-gray-400 hover:text-rose-400 transition-colors cursor-pointer"
             >
               Clear
             </button>
@@ -100,44 +149,130 @@ export function Dashboard({ stats, onSimulate, onPlayInModal }: DashboardProps) 
         </div>
       )}
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Top 4 Key Metrics */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <StatCard
           icon={<Video size={18} className="text-indigo-400" />}
-          label="Tracked Videos"
+          label="Tracked Masterclasses"
           value={stats.total}
+          subtext="Ad-free developer catalog"
           color="indigo"
         />
         <StatCard
+          icon={<Layers size={18} className="text-cyan-400" />}
+          label="Tech Domains"
+          value="8 Domains"
+          subtext="57 Granular Categories"
+          color="cyan"
+        />
+        <StatCard
           icon={<TrendingUp size={18} className="text-emerald-400" />}
-          label="Top Category"
-          value={stats.topCategories[0]?.category || '—'}
+          label="Dominant Category"
+          value={stats.topCategories[0]?.category || 'Generative AI'}
+          subtext={`${stats.topCategories[0]?.count || 0} active streams`}
           color="emerald"
         />
         <StatCard
-          icon={<ShieldOff size={18} className="text-amber-400" />}
-          label="Block Rules"
-          value={stats.blockedCount}
-          color="amber"
-        />
-        <StatCard
           icon={<Zap size={18} className="text-purple-400" />}
-          label="Top Channel"
-          value={stats.topChannels[0]?.channel || '—'}
+          label="Top Studio"
+          value={stats.topChannels[0]?.channel || 'Andrej Karpathy'}
+          subtext={`${stats.topChannels[0]?.count || 0} episodes`}
           color="purple"
         />
       </div>
 
-      {/* Charts Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Daily Activity */}
-        <div className="rounded-xl border border-white/5 bg-white/[0.02] p-5">
-          <h3 className="text-sm font-semibold mb-4">Daily Activity</h3>
-          <div className="h-48">
+      {/* AI Developer Skill Mastery Profile (Merged from Analytics) */}
+      <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:p-5">
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-purple-500/20 text-purple-400 flex items-center justify-center">
+              <Brain size={16} />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-white">AI Topic Mastery & Skill Profile</h3>
+              <p className="text-[11px] text-gray-400">Calculated across your watch patterns & category affinity</p>
+            </div>
+          </div>
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-400 border border-purple-500/20 font-bold">
+            Affinity Graph Active
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {interestProfile.map((item) => (
+            <div key={item.name} className="p-3 rounded-xl bg-white/[0.02] border border-white/5 text-center flex flex-col items-center justify-between">
+              <div className="relative w-14 h-14 my-1">
+                <svg className="w-full h-full -rotate-90" viewBox="0 0 36 36">
+                  <path
+                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                    fill="none"
+                    stroke="rgba(255,255,255,0.06)"
+                    strokeWidth="3.5"
+                  />
+                  <path
+                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                    fill="none"
+                    stroke="#8b5cf6"
+                    strokeWidth="3.5"
+                    strokeDasharray={`${item.interest}, 100`}
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <span className="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-white">
+                  {item.interest}%
+                </span>
+              </div>
+              <p className="text-[11px] font-semibold text-gray-300 truncate w-full mt-1" title={item.name}>
+                {item.name}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Visual Telemetry Charts (Radar + BarChart + PieChart) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Category Affinity Radar */}
+        <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:p-5 flex flex-col justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-white flex items-center gap-2 mb-1">
+              <Award size={15} className="text-amber-400" />
+              <span>Category Knowledge Radar</span>
+            </h3>
+            <p className="text-[11px] text-gray-400 mb-3">Multi-axis developer domain coverage</p>
+          </div>
+          <div className="h-56">
+            <ResponsiveContainer width="100%" height="100%">
+              <RadarChart data={radarData}>
+                <PolarGrid stroke="rgba(255,255,255,0.08)" />
+                <PolarAngleAxis dataKey="category" tick={{ fontSize: 9, fill: '#94a3b8' }} />
+                <PolarRadiusAxis tick={false} axisLine={false} />
+                <Radar
+                  name="Masterclasses"
+                  dataKey="count"
+                  stroke="#6366f1"
+                  fill="#6366f1"
+                  fillOpacity={0.3}
+                />
+              </RadarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Daily Stream Activity BarChart */}
+        <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:p-5 flex flex-col justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-white flex items-center gap-2 mb-1">
+              <TrendingUp size={15} className="text-emerald-400" />
+              <span>Consumption Velocity</span>
+            </h3>
+            <p className="text-[11px] text-gray-400 mb-3">Videos streamed across recent days</p>
+          </div>
+          <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={stats.dailyActivity}>
-                <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
+                <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#6b7280' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 10, fill: '#6b7280' }} axisLine={false} tickLine={false} />
                 <Tooltip
                   formatter={(value: any, name: any) => [
                     <span key="val" style={{ color: '#ffffff', fontWeight: 700 }}>{value}</span>,
@@ -154,16 +289,22 @@ export function Dashboard({ stats, onSimulate, onPlayInModal }: DashboardProps) 
                   itemStyle={{ color: '#ffffff', fontWeight: 600 }}
                   labelStyle={{ color: '#818cf8', fontWeight: 700 }}
                 />
-                <Bar dataKey="count" fill="#6366f1" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="count" fill="#10b981" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        {/* Top Channels Pie */}
-        <div className="rounded-xl border border-white/5 bg-white/[0.02] p-5">
-          <h3 className="text-sm font-semibold mb-4">Top Channels</h3>
-          <div className="h-48 flex items-center">
+        {/* Channel Distribution PieChart */}
+        <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:p-5 flex flex-col justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-white flex items-center gap-2 mb-1">
+              <Tv size={15} className="text-rose-400" />
+              <span>Top Studio Share</span>
+            </h3>
+            <p className="text-[11px] text-gray-400 mb-3">Creator representation in library</p>
+          </div>
+          <div className="h-56 flex items-center justify-center">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
@@ -172,9 +313,9 @@ export function Dashboard({ stats, onSimulate, onPlayInModal }: DashboardProps) 
                   nameKey="channel"
                   cx="50%"
                   cy="50%"
-                  outerRadius={70}
-                  innerRadius={40}
-                  paddingAngle={2}
+                  outerRadius={65}
+                  innerRadius={36}
+                  paddingAngle={3}
                 >
                   {stats.topChannels.map((_, i) => (
                     <Cell key={i} fill={COLORS[i % COLORS.length]} />
@@ -191,10 +332,7 @@ export function Dashboard({ stats, onSimulate, onPlayInModal }: DashboardProps) 
                     borderRadius: '10px',
                     fontSize: '12px',
                     color: '#ffffff',
-                    boxShadow: '0 10px 25px rgba(0,0,0,0.6)',
                   }}
-                  itemStyle={{ color: '#ffffff', fontWeight: 600 }}
-                  labelStyle={{ color: '#818cf8', fontWeight: 700 }}
                 />
               </PieChart>
             </ResponsiveContainer>
@@ -202,53 +340,54 @@ export function Dashboard({ stats, onSimulate, onPlayInModal }: DashboardProps) 
         </div>
       </div>
 
-      {/* Top Channels & Recent */}
+      {/* Top Studios & Recent Stream History */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="rounded-xl border border-white/5 bg-white/[0.02] p-5">
-          <h3 className="text-sm font-semibold mb-3">Top Channels</h3>
+        {/* Top Studios */}
+        <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:p-5">
+          <h3 className="text-sm font-bold text-white mb-3">Top Creator Studios</h3>
           <div className="space-y-2">
-            {stats.topChannels.map((ch, i) => (
-              <div key={ch.channel} className="flex items-center justify-between py-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-gray-500 w-4">{i + 1}.</span>
-                  <span className="text-sm">{ch.channel}</span>
+            {stats.topChannels.slice(0, 6).map((ch, i) => (
+              <div key={ch.channel} className="flex items-center justify-between py-1.5 px-2 rounded-lg hover:bg-white/[0.03] transition-colors">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-xs font-mono text-gray-500 w-4">{i + 1}.</span>
+                  <span className="text-xs sm:text-sm font-medium text-gray-200 truncate">{ch.channel}</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-20 h-1.5 rounded-full bg-white/5 overflow-hidden">
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <div className="w-16 sm:w-24 h-1.5 rounded-full bg-white/10 overflow-hidden">
                     <div
                       className="h-full rounded-full bg-indigo-500"
-                      style={{ width: `${(ch.count / stats.topChannels[0].count) * 100}%` }}
+                      style={{ width: `${(ch.count / Math.max(stats.topChannels[0].count, 1)) * 100}%` }}
                     />
                   </div>
-                  <span className="text-xs text-gray-500 w-6 text-right">{ch.count}</span>
+                  <span className="text-xs text-gray-400 w-8 text-right font-mono">{ch.count}</span>
                 </div>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="rounded-xl border border-white/5 bg-white/[0.02] p-5">
-          <h3 className="text-sm font-semibold mb-3">Recent Activity</h3>
-          <div className="space-y-2 max-h-64 overflow-y-auto">
-            {stats.recent.slice(0, 8).map((r) => {
-              const youtubeUrl = r.url || (r.videoId ? `https://www.youtube.com/watch?v=${r.videoId}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${r.channel} ${r.title}`)}`);
-              return (
-                <div
-                  key={r.id}
-                  onClick={() => onPlayInModal && onPlayInModal(r)}
-                  className="flex items-center justify-between py-1.5 hover:bg-white/[0.04] px-2 rounded-lg transition-colors group cursor-pointer"
-                  title="Play video on website"
-                >
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm truncate group-hover:text-emerald-300 transition-colors font-medium">{r.title}</p>
-                    <p className="text-xs text-gray-500">{r.channel}</p>
-                  </div>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 ml-2 shrink-0">
-                    ▶ Play
-                  </span>
+        {/* Recent Masterclasses */}
+        <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:p-5">
+          <h3 className="text-sm font-bold text-white mb-3">Latest Masterclasses</h3>
+          <div className="space-y-1.5 max-h-64 overflow-y-auto scrollbar-thin">
+            {stats.recent.slice(0, 6).map((r) => (
+              <div
+                key={r.id}
+                onClick={() => onPlayInModal && onPlayInModal(r)}
+                className="flex items-center justify-between py-1.5 px-2.5 rounded-xl hover:bg-white/[0.04] transition-colors group cursor-pointer border border-transparent hover:border-white/5"
+                title="Play video on website"
+              >
+                <div className="flex-1 min-w-0 pr-2">
+                  <p className="text-xs sm:text-sm font-semibold truncate text-gray-200 group-hover:text-emerald-300 transition-colors">
+                    {r.title}
+                  </p>
+                  <p className="text-[11px] text-gray-400 truncate">{r.channel} • {r.category}</p>
                 </div>
-              );
-            })}
+                <span className="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0 flex items-center gap-1 group-hover:bg-emerald-500/20 transition-all">
+                  <Play size={10} fill="currentColor" /> Play
+                </span>
+              </div>
+            ))}
           </div>
         </div>
       </div>
@@ -256,21 +395,35 @@ export function Dashboard({ stats, onSimulate, onPlayInModal }: DashboardProps) 
   );
 }
 
-function StatCard({ icon, label, value, color }: { icon: React.ReactNode; label: string; value: string | number; color: string }) {
+function StatCard({
+  icon,
+  label,
+  value,
+  subtext,
+  color,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string | number;
+  subtext?: string;
+  color: 'indigo' | 'emerald' | 'amber' | 'purple' | 'cyan';
+}) {
   const bgMap: Record<string, string> = {
-    indigo: 'bg-indigo-500/10 border-indigo-500/20',
-    emerald: 'bg-emerald-500/10 border-emerald-500/20',
-    amber: 'bg-amber-500/10 border-amber-500/20',
-    purple: 'bg-purple-500/10 border-purple-500/20',
+    indigo: 'bg-indigo-500/10 border-indigo-500/20 text-indigo-400',
+    emerald: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400',
+    amber: 'bg-amber-500/10 border-amber-500/20 text-amber-400',
+    purple: 'bg-purple-500/10 border-purple-500/20 text-purple-400',
+    cyan: 'bg-cyan-500/10 border-cyan-500/20 text-cyan-400',
   };
 
   return (
-    <div className={`rounded-xl border p-4 ${bgMap[color] || bgMap.indigo}`}>
+    <div className={`rounded-2xl border p-4 transition-all hover:border-white/20 ${bgMap[color] || bgMap.indigo}`}>
       <div className="flex items-center gap-2 mb-2">
         {icon}
-        <span className="text-xs text-gray-400">{label}</span>
+        <span className="text-xs text-gray-300 font-medium truncate">{label}</span>
       </div>
-      <p className="text-xl font-bold truncate">{value}</p>
+      <p className="text-lg sm:text-xl font-bold text-white truncate">{value}</p>
+      {subtext && <p className="text-[10px] text-gray-400 mt-1 truncate">{subtext}</p>}
     </div>
   );
 }

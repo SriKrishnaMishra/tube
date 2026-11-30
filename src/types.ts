@@ -38,17 +38,13 @@ export interface DashboardStats {
 }
 
 export type TabId =
-  | 'landing'
   | 'channels'
   | 'roadmaps'
   | 'browser'
   | 'recommendations'
-  | 'discovery'
   | 'dashboard'
-  | 'tracking'
-  | 'blocking'
-  | 'analytics'
-  | 'settings';
+  | 'settings'
+  | 'landing';
 
 export interface RoadmapStep {
   id: string;

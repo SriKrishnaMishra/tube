@@ -4,14 +4,10 @@ import { generateMockRecords, computeStats, shouldBlock } from './store';
 import { THEMES } from './themeConfig';
 import { Sidebar } from './components/Sidebar';
 import { Dashboard } from './components/Dashboard';
-import { Tracking } from './components/Tracking';
-import { Blocking } from './components/Blocking';
-import { Analytics } from './components/Analytics';
 import { Settings } from './components/Settings';
 import { LandingHero } from './components/LandingHero';
 import { ContentBrowser } from './components/ContentBrowser';
 import { AIRecommendations } from './components/AIRecommendations';
-import { SmartDiscovery } from './components/SmartDiscovery';
 import { ChannelHub } from './components/ChannelHub';
 import { ThemeSelector } from './components/ThemeSelector';
 import { NotificationCenter } from './components/NotificationCenter';
@@ -261,8 +257,6 @@ export default function App() {
             onPlayInModal={(rec) => setActiveModalVideo(rec)}
           />
         );
-      case 'dashboard':
-        return <Dashboard stats={stats} onSimulate={addMockRecords} onPlayInModal={(rec) => setActiveModalVideo(rec)} />;
       case 'browser':
         return (
           <ContentBrowser
@@ -283,21 +277,14 @@ export default function App() {
             onPlayInModal={(rec) => setActiveModalVideo(rec)}
           />
         );
-      case 'discovery':
+      case 'dashboard':
         return (
-          <SmartDiscovery
-            records={filteredRecords}
-            rules={rules}
+          <Dashboard
             stats={stats}
+            onSimulate={addMockRecords}
             onPlayInModal={(rec) => setActiveModalVideo(rec)}
           />
         );
-      case 'tracking':
-        return <Tracking records={filteredRecords} total={records.length} blocked={rules.length} onPlayInModal={(rec) => setActiveModalVideo(rec)} />;
-      case 'blocking':
-        return <Blocking rules={rules} onAdd={addRule} onDelete={deleteRule} />;
-      case 'analytics':
-        return <Analytics stats={stats} records={filteredRecords} />;
       case 'settings':
         return <Settings onClear={clearAll} theme={theme} onToggleTheme={(t) => t ? setTheme(t) : toggleTheme()} />;
       default:
@@ -371,7 +358,19 @@ export default function App() {
                   <Menu size={20} />
                 </button>
                 <h1 className="text-sm font-semibold capitalize hidden md:block tracking-tight">
-                  {activeTab === 'channels' ? 'Channels & Playlists' : activeTab === 'roadmaps' ? 'Curriculum Roadmaps' : activeTab === 'browser' ? 'Content Browser' : activeTab}
+                  {activeTab === 'channels'
+                    ? 'Channels & Studios'
+                    : activeTab === 'roadmaps'
+                    ? 'Curriculum Roadmaps'
+                    : activeTab === 'browser'
+                    ? 'Content Browser'
+                    : activeTab === 'recommendations'
+                    ? 'AI Curations'
+                    : activeTab === 'dashboard'
+                    ? 'Dashboard & Stats'
+                    : activeTab === 'settings'
+                    ? 'Settings'
+                    : activeTab}
                 </h1>
               </div>
 

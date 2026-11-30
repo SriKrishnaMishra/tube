@@ -230,7 +230,7 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
           }}
         >
           <div
-            className="relative w-full max-w-md mx-auto rounded-3xl border border-white/15 bg-gradient-to-b from-[#131622] via-[#0f111a] to-[#0a0b12] shadow-2xl text-gray-200 overflow-hidden flex flex-col animate-in zoom-in-95 duration-150 my-auto"
+            className="relative w-full max-w-[420px] mx-auto rounded-3xl border border-white/15 bg-gradient-to-b from-[#131622] via-[#0f111a] to-[#0a0b12] shadow-2xl text-gray-200 overflow-hidden flex flex-col animate-in zoom-in-95 duration-150 my-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header: Spacious, Un-truncated, Minimalist Circular Close */}
@@ -343,13 +343,13 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
                   </div>
 
                   {/* Clean, Non-Overflowing QR Code Card */}
-                  <div className="p-4 rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.04] to-black/40 flex flex-col items-center text-center">
-                    <div className="w-44 h-44 sm:w-48 sm:h-48 p-2.5 bg-white rounded-2xl shadow-xl flex items-center justify-center mx-auto my-1 border-2 border-emerald-400/30 overflow-hidden">
+                  <div className="p-3.5 sm:p-4 rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.04] to-black/40 flex flex-col items-center text-center w-full overflow-hidden">
+                    <div className="w-36 h-36 xs:w-40 xs:h-40 sm:w-44 sm:h-44 max-w-[85%] p-2 sm:p-2.5 bg-white rounded-2xl shadow-xl flex items-center justify-center mx-auto my-1 border-2 border-emerald-400/30 overflow-hidden shrink-0">
                       {qrCodeDataUrl ? (
                         <img
                           src={qrCodeDataUrl}
                           alt="Scan QR Code to open on mobile"
-                          className="w-full h-full object-contain rounded-lg"
+                          className="w-full h-full object-contain rounded-lg block"
                         />
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center bg-gray-100 text-gray-700">
@@ -359,9 +359,9 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
                       )}
                     </div>
 
-                    <p className="text-[11px] sm:text-xs text-emerald-300 font-semibold mt-2.5 flex items-center justify-center gap-1.5 max-w-xs">
+                    <p className="text-[11px] sm:text-xs text-emerald-300 font-semibold mt-2.5 flex items-center justify-center gap-1.5 max-w-full px-2">
                       <QrCode size={13} className="shrink-0" />
-                      <span>
+                      <span className="truncate">
                         {urlMode === 'apk'
                           ? 'Scan with phone camera to download DevTube.apk'
                           : 'Point your camera to stream on phone'}
@@ -369,39 +369,39 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
                     </p>
 
                     {/* URL Bar & Actions (Responsive & Stackable) */}
-                    <div className="w-full mt-3">
+                    <div className="w-full mt-3 overflow-hidden">
                       {isEditingUrl ? (
-                        <div className="flex items-center gap-1.5 mb-2">
+                        <div className="flex items-center gap-1.5 mb-2 w-full">
                           <input
                             type="text"
                             value={customUrl || mobileUrl}
                             onChange={(e) => setCustomUrl(e.target.value)}
                             placeholder="https://..."
-                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-black/60 border border-white/20 text-xs text-white focus:outline-none focus:border-emerald-500 font-mono"
+                            className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-black/60 border border-white/20 text-xs text-white focus:outline-none focus:border-emerald-500 font-mono"
                           />
                           <button
                             onClick={() => setIsEditingUrl(false)}
-                            className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer shrink-0"
                           >
                             Save
                           </button>
                         </div>
                       ) : (
-                        <div className="p-2 sm:p-2.5 rounded-xl bg-black/60 border border-white/10 space-y-1.5">
+                        <div className="p-2 sm:p-2.5 rounded-xl bg-black/60 border border-white/10 space-y-1.5 w-full overflow-hidden">
                           <div className="text-[11px] font-mono text-emerald-300 truncate select-all text-left px-1">
                             {mobileUrl}
                           </div>
                           <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/5">
                             <button
                               onClick={() => setIsEditingUrl(!isEditingUrl)}
-                              className="text-[11px] text-indigo-400 hover:underline cursor-pointer"
+                              className="text-[11px] text-indigo-400 hover:underline cursor-pointer shrink-0"
                             >
                               Edit Link
                             </button>
-                            <div className="flex items-center gap-1.5 font-sans">
+                            <div className="flex items-center gap-1.5 font-sans shrink-0">
                               <button
                                 onClick={copyMobileLink}
-                                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+                                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center gap-1 text-[11px] font-semibold cursor-pointer shrink-0"
                               >
                                 {copied ? (
                                   <>
@@ -419,7 +419,7 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
                                 href={mobileUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors flex items-center gap-1 text-[11px] font-semibold cursor-pointer shrink-0"
                               >
                                 <ExternalLink size={11} />
                                 <span>Open</span>
