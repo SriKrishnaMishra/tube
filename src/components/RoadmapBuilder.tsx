@@ -370,7 +370,7 @@ export function RoadmapBuilder({ records, onPlayInModal }: RoadmapBuilderProps) 
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 text-xs text-gray-300 font-medium">
+            <div className="flex items-center justify-start sm:justify-end gap-3 text-xs text-gray-300 font-medium flex-wrap">
               <div className="flex items-center gap-1.5">
                 <Clock size={14} className="text-amber-400" />
                 <span>Est. {Math.round(totalDurationSecs / 3600)}h {Math.round((totalDurationSecs % 3600) / 60)}m</span>

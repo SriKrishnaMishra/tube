@@ -1414,7 +1414,7 @@ export function ChannelHub({
             </div>
 
             {/* Clean Segmented Control */}
-            <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#09090b] p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] self-start lg:self-auto flex-wrap">
+            <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#09090b] p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] self-stretch sm:self-auto overflow-x-auto scrollbar-none">
               <button
                 onClick={() => setActiveTab('creator-videos')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${

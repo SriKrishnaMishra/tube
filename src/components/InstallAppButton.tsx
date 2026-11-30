@@ -224,31 +224,31 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
       {/* Modern, Beautiful, Elegant Redesigned Mobile Scanner Modal */}
       {showModal && (
         <div
-          className="fixed inset-0 z-[100000] overflow-y-auto p-4 sm:p-6 bg-black/80 backdrop-blur-md flex items-center justify-center animate-in fade-in duration-150"
+          className="fixed inset-0 z-[100000] overflow-y-auto p-3 sm:p-6 bg-black/80 backdrop-blur-md flex items-center justify-center animate-in fade-in duration-150"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowModal(false);
           }}
         >
           <div
-            className="relative w-full max-w-lg mx-auto rounded-3xl border border-white/15 bg-gradient-to-b from-[#131622] via-[#0f111a] to-[#0a0b12] shadow-2xl text-gray-200 overflow-hidden flex flex-col animate-in zoom-in-95 duration-150"
+            className="relative w-full max-w-md mx-auto rounded-3xl border border-white/15 bg-gradient-to-b from-[#131622] via-[#0f111a] to-[#0a0b12] shadow-2xl text-gray-200 overflow-hidden flex flex-col animate-in zoom-in-95 duration-150 my-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header: Spacious, Un-truncated, Minimalist Circular Close */}
-            <div className="px-6 py-4 bg-[#161a29]/95 border-b border-white/10 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-lg shadow-emerald-500/20 shrink-0">
-                  {activeTab === 'mobile' ? <Smartphone size={20} /> : <Laptop size={20} />}
+            <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#161a29]/95 border-b border-white/10 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-lg shadow-emerald-500/20 shrink-0">
+                  {activeTab === 'mobile' ? <Smartphone size={18} /> : <Laptop size={18} />}
                 </div>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-base font-bold text-white truncate">
-                      {activeTab === 'mobile' ? 'Stream on Mobile Phone' : 'Install DevTube App'}
+                  <div className="flex items-center gap-1.5 sm:gap-2">
+                    <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                      {activeTab === 'mobile' ? 'Stream on Phone' : 'Install DevTube App'}
                     </h3>
-                    <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
+                    <span className="text-[9px] sm:text-[10px] font-extrabold uppercase px-1.5 sm:px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
                       PWA
                     </span>
                   </div>
-                  <p className="text-xs text-gray-400 truncate">
+                  <p className="text-[11px] text-gray-400 truncate">
                     100% ad-free full-screen stream on your device
                   </p>
                 </div>
@@ -257,185 +257,186 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
               {/* Minimalist, Circular Close Button */}
               <button
                 onClick={() => setShowModal(false)}
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-gray-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/10 hover:bg-white/20 text-gray-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
                 title="Close modal (Esc)"
               >
-                <X size={16} />
+                <X size={15} />
               </button>
             </div>
 
             {/* Modal Body */}
-            <div className="p-6 space-y-5">
+            <div className="p-4 sm:p-5 space-y-4">
               {/* Segmented Tab Switcher */}
-              <div className="flex items-center p-1 rounded-2xl bg-black/50 border border-white/10">
+              <div className="flex items-center p-1 rounded-2xl bg-black/50 border border-white/10 text-xs font-bold">
                 <button
                   onClick={() => setActiveTab('mobile')}
-                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  className={`flex-1 py-1.5 sm:py-2 px-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                     activeTab === 'mobile'
                       ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow'
                       : 'text-gray-400 hover:text-white'
                   }`}
                 >
-                  <Smartphone size={15} />
-                  <span>Mobile Phone (QR)</span>
+                  <Smartphone size={14} />
+                  <span>Mobile Phone</span>
                 </button>
 
                 <button
                   onClick={() => setActiveTab('laptop')}
-                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  className={`flex-1 py-1.5 sm:py-2 px-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                     activeTab === 'laptop'
                       ? 'bg-indigo-600 text-white shadow'
                       : 'text-gray-400 hover:text-white'
                   }`}
                 >
-                  <Laptop size={15} />
+                  <Laptop size={14} />
                   <span>Desktop / Laptop</span>
                 </button>
               </div>
 
               {/* TAB 1: Mobile Phone QR Scanner */}
               {activeTab === 'mobile' && (
-                <div className="space-y-4 animate-in fade-in duration-150">
-                  {/* Connection Selector (Always Visible: APK / Live Web / Local Wi-Fi) */}
-                  <div className="flex items-center justify-center gap-1.5 p-1.5 rounded-2xl bg-black/40 border border-white/10 text-[11px] sm:text-xs flex-wrap">
+                <div className="space-y-3.5 animate-in fade-in duration-150">
+                  {/* Connection Selector (APK / Live Web / Local Wi-Fi) */}
+                  <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-black/40 border border-white/10 text-[11px]">
                     <button
                       onClick={() => {
                         setCustomUrl('');
                         setUrlMode('apk');
                       }}
-                      className={`px-3 py-1.5 rounded-xl font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                      className={`py-1.5 px-2 rounded-lg font-bold transition-all flex items-center justify-center gap-1 cursor-pointer truncate ${
                         urlMode === 'apk'
                           ? 'bg-indigo-600 text-white shadow'
                           : 'text-gray-400 hover:text-white'
                       }`}
                     >
-                      <Download size={13} />
-                      <span>Android APK</span>
+                      <Download size={12} className="shrink-0" />
+                      <span className="truncate">APK</span>
                     </button>
                     <button
                       onClick={() => {
                         setCustomUrl('');
                         setUrlMode('cloudflare');
                       }}
-                      className={`px-3 py-1.5 rounded-xl font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                      className={`py-1.5 px-2 rounded-lg font-bold transition-all flex items-center justify-center gap-1 cursor-pointer truncate ${
                         urlMode === 'cloudflare'
                           ? 'bg-emerald-600 text-white shadow'
                           : 'text-gray-400 hover:text-white'
                       }`}
                     >
-                      <Sparkles size={13} className="text-emerald-300" />
-                      <span>{cloudflareUrl ? 'Cloudflare Tunnel' : 'Live Web'}</span>
+                      <Sparkles size={12} className="text-emerald-300 shrink-0" />
+                      <span className="truncate">{cloudflareUrl ? 'Tunnel' : 'Web'}</span>
                     </button>
                     <button
                       onClick={() => {
                         setCustomUrl('');
                         setUrlMode('local');
                       }}
-                      className={`px-3 py-1.5 rounded-xl font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                      className={`py-1.5 px-2 rounded-lg font-bold transition-all flex items-center justify-center gap-1 cursor-pointer truncate ${
                         urlMode === 'local'
                           ? 'bg-slate-700 text-white shadow'
                           : 'text-gray-400 hover:text-white'
                       }`}
                     >
-                      <Wifi size={13} />
-                      <span>Local Wi-Fi</span>
+                      <Wifi size={12} className="shrink-0" />
+                      <span className="truncate">Wi-Fi</span>
                     </button>
                   </div>
 
-                  {/* High Contrast Clean QR Code Card */}
-                  <div className="p-5 rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.04] to-black/40 flex flex-col items-center text-center">
-                    <div className="relative w-52 h-52 sm:w-56 sm:h-56 p-3 bg-white rounded-2xl shadow-2xl flex items-center justify-center mx-auto my-1 border-2 border-emerald-400/30 shrink-0">
+                  {/* Clean, Non-Overflowing QR Code Card */}
+                  <div className="p-4 rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.04] to-black/40 flex flex-col items-center text-center">
+                    <div className="w-44 h-44 sm:w-48 sm:h-48 p-2.5 bg-white rounded-2xl shadow-xl flex items-center justify-center mx-auto my-1 border-2 border-emerald-400/30 overflow-hidden">
                       {qrCodeDataUrl ? (
                         <img
                           src={qrCodeDataUrl}
                           alt="Scan QR Code to open on mobile"
-                          className="w-full h-full object-contain rounded-xl"
+                          className="w-full h-full object-contain rounded-lg"
                         />
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center bg-gray-100 text-gray-700">
-                          <RefreshCw className="animate-spin text-emerald-600 mb-2" size={24} />
-                          <span className="text-xs font-semibold">Generating QR...</span>
+                          <RefreshCw className="animate-spin text-emerald-600 mb-2" size={20} />
+                          <span className="text-[11px] font-semibold">Generating QR...</span>
                         </div>
                       )}
                     </div>
 
-                    <p className="text-xs text-emerald-300 font-semibold mt-3 flex items-center gap-1.5">
-                      <QrCode size={14} />
+                    <p className="text-[11px] sm:text-xs text-emerald-300 font-semibold mt-2.5 flex items-center justify-center gap-1.5 max-w-xs">
+                      <QrCode size={13} className="shrink-0" />
                       <span>
                         {urlMode === 'apk'
                           ? 'Scan with phone camera to download DevTube.apk'
-                          : 'Point your phone camera to stream immediately'}
+                          : 'Point your camera to stream on phone'}
                       </span>
                     </p>
 
-                    {/* URL Bar & Instant Actions */}
-                    <div className="w-full mt-4">
+                    {/* URL Bar & Actions (Responsive & Stackable) */}
+                    <div className="w-full mt-3">
                       {isEditingUrl ? (
-                        <div className="flex items-center gap-2 mb-2">
+                        <div className="flex items-center gap-1.5 mb-2">
                           <input
                             type="text"
                             value={customUrl || mobileUrl}
                             onChange={(e) => setCustomUrl(e.target.value)}
                             placeholder="https://..."
-                            className="flex-1 px-3 py-2 rounded-xl bg-black/60 border border-white/20 text-xs text-white focus:outline-none focus:border-emerald-500 font-mono"
+                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-black/60 border border-white/20 text-xs text-white focus:outline-none focus:border-emerald-500 font-mono"
                           />
                           <button
                             onClick={() => setIsEditingUrl(false)}
-                            className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer"
                           >
                             Save
                           </button>
                         </div>
                       ) : (
-                        <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-black/60 border border-white/10 text-xs font-mono text-emerald-300">
-                          <span className="truncate select-all px-1.5 text-[11px]">{mobileUrl}</span>
-                          <div className="flex items-center gap-1.5 shrink-0 font-sans">
+                        <div className="p-2 sm:p-2.5 rounded-xl bg-black/60 border border-white/10 space-y-1.5">
+                          <div className="text-[11px] font-mono text-emerald-300 truncate select-all text-left px-1">
+                            {mobileUrl}
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/5">
                             <button
-                              onClick={copyMobileLink}
-                              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer"
-                              title="Copy Link to Clipboard"
+                              onClick={() => setIsEditingUrl(!isEditingUrl)}
+                              className="text-[11px] text-indigo-400 hover:underline cursor-pointer"
                             >
-                              {copied ? (
-                                <>
-                                  <Check size={12} className="text-emerald-400" />
-                                  <span className="text-emerald-400">Copied</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy size={12} />
-                                  <span>Copy</span>
-                                </>
-                              )}
+                              Edit Link
                             </button>
-                            <a
-                              href={mobileUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer"
-                              title="Open in new tab"
-                            >
-                              <ExternalLink size={12} />
-                              <span>Open</span>
-                            </a>
+                            <div className="flex items-center gap-1.5 font-sans">
+                              <button
+                                onClick={copyMobileLink}
+                                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+                              >
+                                {copied ? (
+                                  <>
+                                    <Check size={11} className="text-emerald-400" />
+                                    <span className="text-emerald-400">Copied</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy size={11} />
+                                    <span>Copy</span>
+                                  </>
+                                )}
+                              </button>
+                              <a
+                                href={mobileUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+                              >
+                                <ExternalLink size={11} />
+                                <span>Open</span>
+                              </a>
+                            </div>
                           </div>
                         </div>
                       )}
 
-                      <div className="flex items-center justify-between text-[11px] text-gray-400 mt-2 px-1">
-                        <button
-                          onClick={() => setIsEditingUrl(!isEditingUrl)}
-                          className="text-indigo-400 hover:underline cursor-pointer"
-                        >
-                          {isEditingUrl ? 'Cancel' : 'Edit IP / Port'}
-                        </button>
-
+                      <div className="flex items-center justify-end text-[11px] text-gray-400 mt-2 px-1">
                         {qrCodeDataUrl && (
                           <a
                             href={qrCodeDataUrl}
                             download="DevTube-Mobile-QR.png"
-                            className="text-gray-400 hover:text-emerald-300 transition-colors flex items-center gap-1 font-medium"
+                            className="text-gray-400 hover:text-emerald-300 transition-colors flex items-center gap-1 font-medium text-[11px]"
                           >
-                            <Download size={12} />
+                            <Download size={11} />
                             <span>Download QR PNG</span>
                           </a>
                         )}
@@ -443,50 +444,50 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
                     </div>
                   </div>
 
-                  {/* Clean 3-Step Visual Installation Guide */}
-                  <div className="grid grid-cols-3 gap-2.5 text-center">
-                    <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/5 flex flex-col items-center">
-                      <div className="w-7 h-7 rounded-full bg-emerald-500/20 text-emerald-400 font-bold text-xs flex items-center justify-center mb-1.5">
+                  {/* Clean Responsive 3-Step Guide */}
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex flex-col items-center">
+                      <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 font-bold text-xs flex items-center justify-center mb-1">
                         1
                       </div>
                       <span className="text-xs font-bold text-white">Scan QR</span>
-                      <span className="text-[10px] text-gray-400 mt-0.5">Camera App</span>
+                      <span className="text-[10px] text-gray-400">Camera App</span>
                     </div>
 
-                    <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/5 flex flex-col items-center">
-                      <div className="w-7 h-7 rounded-full bg-cyan-500/20 text-cyan-400 font-bold text-xs flex items-center justify-center mb-1.5">
+                    <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex flex-col items-center">
+                      <div className="w-6 h-6 rounded-full bg-cyan-500/20 text-cyan-400 font-bold text-xs flex items-center justify-center mb-1">
                         2
                       </div>
                       <span className="text-xs font-bold text-white">Open Link</span>
-                      <span className="text-[10px] text-gray-400 mt-0.5">Chrome / Safari</span>
+                      <span className="text-[10px] text-gray-400">Browser</span>
                     </div>
 
-                    <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/5 flex flex-col items-center">
-                      <div className="w-7 h-7 rounded-full bg-purple-500/20 text-purple-400 font-bold text-xs flex items-center justify-center mb-1.5">
+                    <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex flex-col items-center">
+                      <div className="w-6 h-6 rounded-full bg-purple-500/20 text-purple-400 font-bold text-xs flex items-center justify-center mb-1">
                         3
                       </div>
-                      <span className="text-xs font-bold text-white">Add to Home</span>
-                      <span className="text-[10px] text-gray-400 mt-0.5">Ad-free stream</span>
+                      <span className="text-xs font-bold text-white">Add Home</span>
+                      <span className="text-[10px] text-gray-400">Ad-Free</span>
                     </div>
                   </div>
 
-                  {/* Standalone APK Info (Works 24/7 even when Laptop is OFF) */}
-                  <div className="p-3.5 rounded-2xl border border-indigo-500/30 bg-indigo-500/10 flex items-center justify-between gap-3">
+                  {/* Standalone APK Info */}
+                  <div className="p-3 rounded-2xl border border-indigo-500/30 bg-indigo-500/10 flex items-center justify-between gap-2.5">
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                        <span>Android APK (Works When Laptop Is Off)</span>
+                      <div className="text-xs font-bold text-white flex items-center gap-1.5 truncate">
+                        <span>Android APK (Offline Capable)</span>
                       </div>
-                      <p className="text-[11px] text-gray-300 mt-0.5">
-                        Download <code className="text-indigo-300 font-mono">DevTube.apk</code> directly to run 100% standalone on Android.
+                      <p className="text-[11px] text-gray-300 mt-0.5 line-clamp-1">
+                        Runs standalone even when laptop is turned off.
                       </p>
                     </div>
                     <a
                       href="https://github.com/SriKrishnaMishra/tube/releases/latest/download/DevTube.apk"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 flex items-center gap-1"
+                      className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 flex items-center gap-1 cursor-pointer shadow-sm"
                     >
-                      <Download size={12} />
+                      <Download size={11} />
                       <span>Get APK</span>
                     </a>
                   </div>
@@ -495,12 +496,12 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
 
               {/* TAB 2: Laptop / Desktop Install */}
               {activeTab === 'laptop' && (
-                <div className="space-y-3.5 animate-in fade-in duration-150">
+                <div className="space-y-3 animate-in fade-in duration-150">
                   <div className="p-4 rounded-2xl border border-indigo-500/30 bg-indigo-500/10">
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-2">
                         <Laptop size={16} className="text-indigo-400" />
-                        <h4 className="text-xs font-bold text-white">Chrome / Edge App Install</h4>
+                        <h4 className="text-xs font-bold text-white">Browser App Install</h4>
                       </div>
                       {deferredPrompt && (
                         <button
@@ -512,7 +513,7 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
                       )}
                     </div>
                     <p className="text-xs text-gray-300 leading-relaxed">
-                      Click the <strong>Install App icon (🖥️ ⬇️)</strong> in your browser address bar (top right) or menu ⋮ → <strong>&quot;Install DevTube as app&quot;</strong>.
+                      Click the <strong>Install App icon (🖥️ ⬇️)</strong> in your browser address bar or menu ⋮ → <strong>&quot;Install DevTube as app&quot;</strong>.
                     </p>
                     <p className="text-[10px] text-emerald-400 mt-2 font-semibold">
                       ✓ Creates desktop shortcut & runs in distraction-free window without browser tabs.

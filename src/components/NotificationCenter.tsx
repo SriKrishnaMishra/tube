@@ -99,7 +99,7 @@ export function NotificationCenter({ onOpenVideo }: NotificationCenterProps) {
 
       {/* Notification Dropdown Panel */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl border border-white/15 bg-[#0f111a] shadow-2xl z-[9999] overflow-hidden text-gray-200 animate-in fade-in slide-in-from-top-2 duration-150">
+        <div className="fixed sm:absolute left-2 sm:left-auto right-2 sm:right-0 mt-2 max-w-[calc(100vw-16px)] sm:w-96 rounded-2xl border border-white/15 bg-[#0f111a] shadow-2xl z-[9999] overflow-hidden text-gray-200 animate-in fade-in slide-in-from-top-2 duration-150">
           {/* Header */}
           <div className="p-3.5 border-b border-white/10 bg-slate-900/80 flex items-center justify-between">
             <div className="flex items-center gap-2">

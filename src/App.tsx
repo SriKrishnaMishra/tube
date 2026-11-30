@@ -391,7 +391,7 @@ export default function App() {
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                   onClick={loadAllCatalogRecords}
-                  className="text-xs px-2.5 py-1.5 rounded-lg border border-black/10 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/5 transition-colors font-medium flex items-center gap-1.5 cursor-pointer shrink-0"
+                  className="hidden sm:flex text-xs px-2.5 py-1.5 rounded-lg border border-black/10 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/5 transition-colors font-medium items-center gap-1.5 cursor-pointer shrink-0"
                   title="Sync and reload catalog"
                 >
                   <RotateCcw size={13} className="text-emerald-500" />

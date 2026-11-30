@@ -523,7 +523,7 @@ export function VideoPlayerModal({
             <h3 className="text-xs sm:text-sm font-bold text-white truncate">{activeRecord.title}</h3>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {/* Aspect Ratio Mode Switch (16:9 Standard vs 9:16 Dev Shorts Reel) */}
             <button
               onClick={() => setAspectRatio((prev) => (prev === '16:9' ? '9:16' : '16:9'))}
@@ -535,18 +535,18 @@ export function VideoPlayerModal({
               title="Toggle 16:9 Standard vs 9:16 Dev Shorts Reel mode"
             >
               {aspectRatio === '9:16' ? <Smartphone size={13} className="text-rose-400" /> : <Monitor size={13} />}
-              <span className="hidden sm:inline">{aspectRatio === '9:16' ? '9:16 Shorts' : '16:9 Cinema'}</span>
+              <span className="hidden md:inline">{aspectRatio === '9:16' ? '9:16 Shorts' : '16:9 Cinema'}</span>
             </button>
 
-            {/* Next Video Quick Button */}
+            {/* Next Video Quick Button (Hidden on tiny screens to prevent wrapping) */}
             {relatedVideos.length > 0 && (
               <button
                 onClick={handleNextVideo}
-                className="px-2.5 py-1 rounded-lg bg-emerald-600/30 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer shadow-sm"
+                className="hidden sm:flex px-2.5 py-1 rounded-lg bg-emerald-600/30 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 text-xs font-bold transition-all items-center gap-1 cursor-pointer shadow-sm"
                 title="Play next related video on website"
               >
                 <SkipForward size={12} />
-                <span className="hidden sm:inline">Next</span>
+                <span className="hidden md:inline">Next</span>
               </button>
             )}
 
@@ -554,7 +554,7 @@ export function VideoPlayerModal({
             <div className="flex items-center rounded-xl bg-black/50 border border-white/10 p-0.5 text-[11px]">
               <button
                 onClick={() => setPlayerMode('standard-yt')}
-                className={`px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
+                className={`px-2 sm:px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
                   playerMode === 'standard-yt'
                     ? 'bg-indigo-600 text-white shadow-sm'
                     : 'text-gray-400 hover:text-white'
@@ -566,7 +566,7 @@ export function VideoPlayerModal({
               </button>
               <button
                 onClick={() => setPlayerMode('clean-yt')}
-                className={`px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
+                className={`px-2 sm:px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
                   playerMode === 'clean-yt'
                     ? 'bg-emerald-600 text-white shadow-sm'
                     : 'text-gray-400 hover:text-white'
@@ -574,11 +574,11 @@ export function VideoPlayerModal({
                 title="Privacy-Enhanced No-Cookie Stream"
               >
                 <ShieldCheck size={11} className="text-emerald-300" />
-                <span>No-Cookie</span>
+                <span className="hidden sm:inline">No-Cookie</span>
               </button>
               <button
                 onClick={() => setPlayerMode('adfree')}
-                className={`px-2.5 py-1 rounded-lg font-medium transition-all flex items-center gap-1 cursor-pointer ${
+                className={`hidden sm:flex px-2.5 py-1 rounded-lg font-medium transition-all items-center gap-1 cursor-pointer ${
                   playerMode === 'adfree'
                     ? 'bg-purple-600 text-white shadow-sm font-bold'
                     : 'text-gray-400 hover:text-white'
@@ -593,17 +593,17 @@ export function VideoPlayerModal({
             {playerMode === 'adfree' && (
               <button
                 onClick={rotateMirror}
-                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 hover:text-indigo-300 transition-colors border border-white/10 text-[11px] cursor-pointer"
+                className="hidden sm:block p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 hover:text-indigo-300 transition-colors border border-white/10 text-[11px] cursor-pointer"
                 title="Rotate to Next Mirror"
               >
                 <RefreshCw size={13} />
               </button>
             )}
 
-            {/* View Mode Toggles */}
+            {/* View Mode Toggles (Desktop only) */}
             <button
               onClick={() => setViewMode(viewMode === 'theater' ? 'modal' : 'theater')}
-              className={`p-1.5 rounded-lg transition-colors border text-[11px] flex items-center gap-1 cursor-pointer ${
+              className={`hidden md:flex p-1.5 rounded-lg transition-colors border text-[11px] items-center gap-1 cursor-pointer ${
                 viewMode === 'theater'
                   ? 'bg-indigo-600 text-white border-indigo-400'
                   : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
@@ -611,16 +611,16 @@ export function VideoPlayerModal({
               title="Toggle Theater Mode (T)"
             >
               <Tv size={13} />
-              <span className="hidden md:inline">Theater</span>
+              <span>Theater</span>
             </button>
 
             <button
               onClick={() => setViewMode('mini')}
-              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 border border-white/10 transition-colors text-[11px] flex items-center gap-1 cursor-pointer"
+              className="hidden sm:flex p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 border border-white/10 transition-colors text-[11px] items-center gap-1 cursor-pointer"
               title="Minimize to Corner Mini-Player (M)"
             >
               <Minimize2 size={13} />
-              <span className="hidden md:inline">Mini</span>
+              <span className="hidden lg:inline">Mini</span>
             </button>
 
             <button
