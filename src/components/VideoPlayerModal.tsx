@@ -502,28 +502,28 @@ export function VideoPlayerModal({
       }}
     >
       <div
-        className={`relative w-full my-auto rounded-3xl border border-indigo-500/30 bg-[#0c0d18] shadow-2xl shadow-indigo-500/10 overflow-hidden text-gray-100 flex flex-col transition-all duration-300 max-h-[96vh] ${
+        className={`relative w-full my-auto rounded-3xl border border-white/10 bg-[#0f111a] shadow-2xl text-gray-100 flex flex-col transition-all duration-300 max-h-[96vh] ${
           viewMode === 'theater' ? 'max-w-6xl w-[95vw]' : 'max-w-4xl'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="flex flex-wrap items-center justify-between px-4 sm:px-5 py-3 border-b border-white/10 bg-slate-900/95 gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-between px-4 sm:px-5 py-3 border-b border-white/10 bg-[#131622]/95 backdrop-blur-md gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0 flex items-center gap-1">
-              <ShieldCheck size={11} className="text-emerald-400" />
-              Ad-Free On Website
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0 flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
+              Ad-Free Stream
             </span>
             {activeRecord.playlistTitle && (
-              <span className="hidden sm:inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-bold border border-rose-500/30 truncate max-w-xs shrink-0">
+              <span className="hidden sm:inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-medium border border-indigo-500/30 truncate max-w-xs shrink-0">
                 <ListVideo size={10} />
                 {activeRecord.playlistTitle}
               </span>
             )}
-            <h3 className="text-xs sm:text-sm font-bold text-white truncate">{activeRecord.title}</h3>
+            <h3 className="text-xs sm:text-sm font-semibold text-white truncate">{activeRecord.title}</h3>
           </div>
 
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Aspect Ratio Mode Switch (16:9 Standard vs 9:16 Dev Shorts Reel) */}
             <button
               onClick={() => setAspectRatio((prev) => (prev === '16:9' ? '9:16' : '16:9'))}
@@ -538,11 +538,11 @@ export function VideoPlayerModal({
               <span className="hidden md:inline">{aspectRatio === '9:16' ? '9:16 Shorts' : '16:9 Cinema'}</span>
             </button>
 
-            {/* Next Video Quick Button (Hidden on tiny screens to prevent wrapping) */}
+            {/* Next Video Quick Button */}
             {relatedVideos.length > 0 && (
               <button
                 onClick={handleNextVideo}
-                className="hidden sm:flex px-2.5 py-1 rounded-lg bg-emerald-600/30 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 text-xs font-bold transition-all items-center gap-1 cursor-pointer shadow-sm"
+                className="hidden sm:flex px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white border border-white/10 text-xs font-medium transition-colors items-center gap-1 cursor-pointer"
                 title="Play next related video on website"
               >
                 <SkipForward size={12} />
@@ -554,7 +554,7 @@ export function VideoPlayerModal({
             <div className="flex items-center rounded-xl bg-black/50 border border-white/10 p-0.5 text-[11px]">
               <button
                 onClick={() => setPlayerMode('standard-yt')}
-                className={`px-2 sm:px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
+                className={`px-2 sm:px-2.5 py-1 rounded-lg font-semibold transition-all flex items-center gap-1 cursor-pointer ${
                   playerMode === 'standard-yt'
                     ? 'bg-indigo-600 text-white shadow-sm'
                     : 'text-gray-400 hover:text-white'
@@ -566,7 +566,7 @@ export function VideoPlayerModal({
               </button>
               <button
                 onClick={() => setPlayerMode('clean-yt')}
-                className={`px-2 sm:px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
+                className={`px-2 sm:px-2.5 py-1 rounded-lg font-semibold transition-all flex items-center gap-1 cursor-pointer ${
                   playerMode === 'clean-yt'
                     ? 'bg-emerald-600 text-white shadow-sm'
                     : 'text-gray-400 hover:text-white'
@@ -580,7 +580,7 @@ export function VideoPlayerModal({
                 onClick={() => setPlayerMode('adfree')}
                 className={`hidden sm:flex px-2.5 py-1 rounded-lg font-medium transition-all items-center gap-1 cursor-pointer ${
                   playerMode === 'adfree'
-                    ? 'bg-purple-600 text-white shadow-sm font-bold'
+                    ? 'bg-purple-600 text-white shadow-sm font-semibold'
                     : 'text-gray-400 hover:text-white'
                 }`}
                 title="Alternative Proxy Stream (Piped / Invidious)"
@@ -630,7 +630,7 @@ export function VideoPlayerModal({
                 setCopied(true);
                 setTimeout(() => setCopied(false), 2000);
               }}
-              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white text-[11px] font-bold transition-colors border border-white/10 flex items-center gap-1 cursor-pointer"
+              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white text-[11px] font-semibold transition-colors border border-white/10 flex items-center gap-1 cursor-pointer"
               title="Copy DevTube in-portal video link"
             >
               {copied ? <Check size={12} className="text-emerald-400" /> : <Share2 size={12} />}
@@ -639,10 +639,10 @@ export function VideoPlayerModal({
 
             <button
               onClick={handleClose}
-              className="p-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-600 text-white transition-colors cursor-pointer"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
               title="Close Player (Esc)"
             >
-              <X size={16} />
+              <X size={15} />
             </button>
           </div>
         </div>

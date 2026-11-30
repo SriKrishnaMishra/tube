@@ -233,9 +233,9 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
       {/* Search Input Bar */}
       <div className="relative flex items-center">
         <Search
-          size={16}
+          size={15}
           className={`absolute left-3.5 transition-colors ${
-            isOpen ? 'text-indigo-400' : 'text-gray-400'
+            isOpen ? 'text-indigo-400' : 'text-slate-400 dark:text-zinc-500'
           }`}
         />
         <input
@@ -249,8 +249,8 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
             setSelectedIndex(0);
           }}
           onKeyDown={handleKeyDown}
-          placeholder="Paste ANY YouTube link (e.g. watch?v=...) or search topic..."
-          className="w-full pl-10 pr-20 py-2.5 rounded-xl bg-slate-900/95 dark:bg-slate-900/95 bg-white border border-indigo-500/40 text-xs text-gray-900 dark:text-white placeholder-gray-400 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/30 transition-all shadow-md"
+          placeholder="Search videos, creators, or paste any YouTube URL..."
+          className="w-full pl-9 pr-20 py-2 rounded-xl bg-slate-100 dark:bg-[#11131c] border border-slate-200 dark:border-white/[0.08] text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-zinc-500 outline-none focus:border-indigo-500 dark:focus:border-indigo-500/60 transition-all shadow-sm"
         />
 
         <div className="absolute right-2 flex items-center gap-1.5">
@@ -261,13 +261,13 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                 setFetchedMeta(null);
                 inputRef.current?.focus();
               }}
-              className="p-1 rounded-md text-gray-400 hover:text-white hover:bg-white/10"
+              className="p-1 rounded-md text-slate-400 hover:text-slate-200 hover:bg-white/10 transition-colors"
               title="Clear search"
             >
               <X size={12} />
             </button>
           ) : (
-            <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-black/40 border border-white/10 text-[10px] font-mono text-gray-400 shadow-sm">
+            <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-200 dark:bg-white/5 border border-slate-300 dark:border-white/10 text-[10px] font-mono text-slate-500 dark:text-zinc-400">
               <span className="text-[9px]">Ctrl</span> K
             </kbd>
           )}
@@ -283,8 +283,8 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                   setIsOpen(false);
                 }
               }}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition-all shadow active:scale-95"
-              title="Play Ad-Free in portal"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold transition-all shadow cursor-pointer active:scale-95"
+              title="Play on website"
             >
               <Play size={10} fill="currentColor" />
               <span>Play</span>
@@ -295,12 +295,11 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
 
       {/* Autocomplete & Instant Search Results Dropdown */}
       {isOpen && (
-        <div className="absolute left-0 right-0 mt-2 rounded-2xl border border-indigo-500/40 bg-[#0d0f1e] text-white shadow-[0_20px_60px_rgba(0,0,0,0.85)] z-[9999] overflow-hidden divide-y divide-white/10 opacity-100">
+        <div className="absolute left-0 right-0 mt-2 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0f111a] text-slate-900 dark:text-white shadow-2xl z-[9999] overflow-hidden divide-y divide-slate-100 dark:divide-white/[0.06] opacity-100">
           {/* Quick Filter Chips */}
-          <div className="p-2.5 bg-slate-900 flex items-center gap-1.5 overflow-x-auto scrollbar-none">
-            <span className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider shrink-0 flex items-center gap-1">
-              <Flame size={12} className="text-amber-400" />
-              Quick:
+          <div className="p-2 bg-slate-50 dark:bg-[#131622] flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+            <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 shrink-0 px-1">
+              Suggestions:
             </span>
             {quickPills.map((pill) => (
               <button
@@ -309,7 +308,7 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                   setQuery(pill);
                   inputRef.current?.focus();
                 }}
-                className="text-[11px] font-medium px-2 py-0.5 rounded-lg bg-white/5 hover:bg-indigo-600/30 text-gray-300 hover:text-white border border-white/5 hover:border-indigo-400/40 transition-colors whitespace-nowrap"
+                className="text-[11px] font-medium px-2 py-0.5 rounded-lg bg-white dark:bg-white/5 hover:bg-indigo-50 dark:hover:bg-white/10 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-white/5 transition-colors whitespace-nowrap cursor-pointer"
               >
                 {pill}
               </button>
@@ -325,10 +324,10 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                   setIsOpen(false);
                 }
               }}
-              className="m-2 p-3 rounded-xl bg-gradient-to-r from-rose-950/80 via-purple-950/70 to-slate-900 border border-rose-500/50 hover:border-rose-400 flex items-center justify-between gap-3 cursor-pointer transition-all shadow-lg group"
+              className="m-2 p-3 rounded-xl bg-slate-50 dark:bg-[#161926] border border-slate-200 dark:border-white/10 hover:border-indigo-500/40 flex items-center justify-between gap-3 cursor-pointer transition-all group"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-rose-400/80 bg-black shrink-0 shadow">
+                <div className="w-10 h-10 rounded-full overflow-hidden border border-slate-200 dark:border-white/15 bg-black shrink-0">
                   <img
                     src={
                       KNOWN_CREATOR_AVATARS[matchedCreator.name.toLowerCase()] ||
@@ -342,16 +341,12 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                   />
                 </div>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-rose-500/30 text-rose-300 border border-rose-500/40 flex items-center gap-0.5">
-                      <UserCheck size={9} />
-                      YOUTUBE CREATOR
-                    </span>
-                    <span className="text-xs font-extrabold text-white truncate">{matchedCreator.name}</span>
-                    <span className="text-[10px] text-rose-400 font-mono">{matchedCreator.handle}</span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white truncate">{matchedCreator.name}</span>
+                    <span className="text-[11px] text-indigo-600 dark:text-indigo-400 font-mono">{matchedCreator.handle}</span>
                   </div>
-                  <p className="text-[11px] text-gray-300 mt-0.5 truncate">
-                    Browse all structured courses, playlists & full video catalog from {matchedCreator.name}
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                    Browse masterclasses & playlists
                   </p>
                 </div>
               </div>
@@ -364,22 +359,22 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                     setIsOpen(false);
                   }
                 }}
-                className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-rose-600 to-pink-600 group-hover:from-rose-500 group-hover:to-pink-500 text-white text-xs font-bold shrink-0 transition-all flex items-center gap-1.5 shadow cursor-pointer"
+                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
               >
                 <ListVideo size={13} />
-                <span>View All Playlists & Videos</span>
+                <span>Open Studio</span>
               </button>
             </div>
           )}
 
           {/* Results List */}
-          <div className="max-h-84 overflow-y-auto p-2 space-y-1.5 bg-[#0d0f1e]">
+          <div className="max-h-84 overflow-y-auto p-2 space-y-1 bg-white dark:bg-[#0f111a]">
             {results.length === 0 ? (
-              <div className="p-4 text-center text-gray-400">
+              <div className="p-4 text-center text-slate-500 dark:text-zinc-400">
                 {liveResults.length > 0 ? (
-                  <div className="space-y-1.5 text-left">
-                    <p className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider px-2 pb-1">
-                      Live YouTube Results (Click to Stream In-Portal)
+                  <div className="space-y-1 text-left">
+                    <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 px-2 pb-1">
+                      Live YouTube Results (Click to Stream)
                     </p>
                     {liveResults.slice(0, 6).map((item) => (
                       <div
@@ -388,7 +383,7 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                           if (onPlayInModal) onPlayInModal(item);
                           setIsOpen(false);
                         }}
-                        className="flex items-center gap-3 p-2 rounded-xl hover:bg-indigo-600/20 cursor-pointer transition-colors border border-transparent hover:border-indigo-500/30"
+                        className="flex items-center gap-3 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer transition-colors border border-transparent hover:border-slate-200 dark:hover:border-white/10"
                       >
                         <img
                           src={item.thumbnailUrl || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`}
@@ -396,10 +391,10 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                           className="w-16 h-10 rounded-lg object-cover bg-black shrink-0"
                         />
                         <div className="flex-1 min-w-0">
-                          <p className="text-xs font-semibold text-white truncate">{item.title}</p>
-                          <p className="text-[10px] text-gray-400 truncate">{item.channel} • 0 Ads In-Portal</p>
+                          <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{item.title}</p>
+                          <p className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">{item.channel} • Ad-free stream</p>
                         </div>
-                        <span className="px-2 py-1 rounded-lg bg-emerald-600/20 text-emerald-400 text-[10px] font-bold shrink-0">
+                        <span className="px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold shrink-0">
                           ▶ Play
                         </span>
                       </div>
@@ -407,12 +402,12 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                   </div>
                 ) : (
                   <div className="py-3">
-                    <p className="text-xs font-semibold text-white mb-1">No exact local video match</p>
-                    <p className="text-[11px] text-gray-400 mb-3">Search live YouTube directly inside DevTube with 0 ads.</p>
+                    <p className="text-xs font-semibold text-slate-800 dark:text-white mb-1">No exact local video match</p>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 mb-3">Search live YouTube directly inside DevTube.</p>
                     <button
                       onClick={() => handleLiveYouTubeSearch(query)}
                       disabled={isSearchingLive}
-                      className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md"
+                      className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                     >
                       <Globe size={13} />
                       <span>{isSearchingLive ? 'Searching Live YouTube...' : `Search Live YouTube for "${query}"`}</span>
@@ -435,17 +430,17 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                       setIsOpen(false);
                     }}
                     onMouseEnter={() => setSelectedIndex(index)}
-                    className={`flex items-center justify-between p-2.5 rounded-xl transition-all cursor-pointer ${
+                    className={`flex items-center justify-between p-2 rounded-xl transition-all cursor-pointer ${
                       isDirect
-                        ? 'bg-gradient-to-r from-emerald-950/70 to-indigo-950/60 border-2 border-emerald-500/70 shadow-lg shadow-emerald-500/20'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-500/40 shadow-sm'
                         : isSelected
-                        ? 'bg-indigo-600/30 border border-indigo-500/50'
-                        : 'hover:bg-white/5 border border-transparent'
+                        ? 'bg-slate-100 dark:bg-white/[0.08] border border-slate-200 dark:border-white/10'
+                        : 'hover:bg-slate-50 dark:hover:bg-white/5 border border-transparent'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0 pr-2">
                       {/* Video Thumbnail */}
-                      <div className="relative w-18 h-11 rounded-lg overflow-hidden bg-black shrink-0 border border-white/15">
+                      <div className="relative w-16 h-10 rounded-lg overflow-hidden bg-black shrink-0 border border-slate-200 dark:border-white/10">
                         <img
                           src={res.record.thumbnailUrl}
                           alt={res.record.title}

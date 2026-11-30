@@ -724,7 +724,7 @@ export function ContentBrowser({
               return (
                 <div
                   key={record.id}
-                  className="group rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111116] hover:border-indigo-500/40 hover:shadow-lg transition-all duration-200 flex flex-col justify-between overflow-hidden"
+                  className="group rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#11131c] hover:border-indigo-500/40 dark:hover:border-indigo-500/40 hover:shadow-xl transition-all duration-200 flex flex-col justify-between overflow-hidden"
                 >
                   <div>
                     {/* 16:9 Cinema Thumbnail */}
@@ -732,7 +732,7 @@ export function ContentBrowser({
                       onClick={() => {
                         if (onPlayInModal) onPlayInModal(record);
                       }}
-                      className="w-full aspect-video bg-zinc-950 overflow-hidden relative cursor-pointer"
+                      className="w-full aspect-video bg-black overflow-hidden relative cursor-pointer"
                     >
                       <img
                         src={record.thumbnailUrl || `https://i.ytimg.com/vi/${record.videoId}/hqdefault.jpg`}
@@ -748,22 +748,22 @@ export function ContentBrowser({
                         }}
                         className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                       />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent opacity-60 group-hover:opacity-40 transition-opacity" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent opacity-50 group-hover:opacity-30 transition-opacity" />
 
                       <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-                        <div className="w-11 h-11 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow-xl">
-                          <Play size={18} fill="white" className="ml-0.5" />
+                        <div className="w-10 h-10 rounded-full bg-indigo-600/90 hover:bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-black/50 backdrop-blur-sm transform group-hover:scale-105 transition-transform">
+                          <Play size={16} fill="white" className="ml-0.5" />
                         </div>
                       </div>
 
                       {isResumable ? (
-                        <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-indigo-600/90 backdrop-blur-sm text-[10px] font-mono font-bold text-white flex items-center gap-1 shadow">
+                        <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-indigo-600/95 backdrop-blur-sm text-[10px] font-mono font-semibold text-white flex items-center gap-1 shadow">
                           <Play size={8} fill="currentColor" /> {formatDuration(progress.currentTime)}
                         </span>
                       ) : null}
 
                       {record.duration && (
-                        <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 backdrop-blur-sm text-[10px] font-mono font-medium text-white">
+                        <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/85 backdrop-blur-sm text-[10px] font-mono text-white">
                           {Math.floor(record.duration / 60)}:{String(record.duration % 60).padStart(2, '0')}
                         </span>
                       )}
@@ -780,60 +780,52 @@ export function ContentBrowser({
                     </div>
 
                     <div className="p-3.5 pb-2">
-                      {/* Clean Category Chip */}
-                      <div className="flex items-center gap-1.5 flex-wrap mb-1.5">
-                        {record.domain && (
-                          <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-zinc-300">
-                            {record.domain}
-                          </span>
-                        )}
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
-                          {record.category}
-                        </span>
-                      </div>
-
-                      {/* Title & Channel */}
+                      {/* Title */}
                       <h3
                         onClick={() => {
                           if (onPlayInModal) onPlayInModal(record);
                         }}
-                        className="text-sm font-semibold line-clamp-2 text-slate-900 dark:text-zinc-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors leading-snug cursor-pointer"
+                        className="text-xs sm:text-sm font-semibold line-clamp-2 text-slate-900 dark:text-zinc-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors leading-snug cursor-pointer"
+                        title={record.title}
                       >
                         {record.title}
                       </h3>
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400 mt-1.5 font-medium">
-                        <User size={11} />
-                        <span className="truncate">{record.channel}</span>
+
+                      <div className="flex items-center justify-between gap-2 mt-2 text-[11px] text-slate-500 dark:text-zinc-400">
+                        <span className="truncate font-medium hover:text-slate-700 dark:hover:text-zinc-200">{record.channel}</span>
+                        <span className="truncate text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-white/5 shrink-0">
+                          {record.category}
+                        </span>
                       </div>
                     </div>
                   </div>
 
                   {/* Minimal Footer */}
-                  <div className="px-3.5 py-2.5 border-t border-slate-100 dark:border-white/[0.06] flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
-                    <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
-                      <ShieldCheck size={12} />
-                      Ad-free
+                  <div className="px-3.5 py-2 border-t border-slate-100 dark:border-white/[0.05] flex items-center justify-between text-[11px]">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
+                      Ad-Free
                     </span>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
                           handleDeleteVideo(record.id || record.videoId, record.title);
                         }}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                        className="p-1 text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
                         title="Remove video"
                       >
-                        <Trash2 size={13} />
+                        <Trash2 size={12} />
                       </button>
 
                       {onPlayInModal && (
                         <button
                           onClick={() => onPlayInModal(record)}
-                          className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"
+                          className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 font-semibold flex items-center gap-1 cursor-pointer transition-colors"
                         >
-                          <Play size={11} fill="currentColor" />
-                          <span>{isResumable ? 'Resume' : 'Watch'}</span>
+                          <Play size={10} fill="currentColor" />
+                          <span>{isResumable ? 'Resume' : 'Play'}</span>
                         </button>
                       )}
                     </div>

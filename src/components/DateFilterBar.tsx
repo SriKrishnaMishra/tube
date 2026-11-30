@@ -17,63 +17,42 @@ export function DateFilterBar({ filter, onChange }: DateFilterBarProps) {
     label: string;
     sub: string;
     icon: React.ReactNode;
-    activeGradient: string;
-    inactiveBorder: string;
-    accentColor: string;
   }[] = [
     {
       id: 'all',
       label: 'All Time',
       sub: 'Full catalog',
-      icon: <Globe size={15} className="text-indigo-400" />,
-      activeGradient: 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-500/40 border-indigo-400',
-      inactiveBorder: 'hover:border-indigo-500/50 hover:bg-indigo-500/10',
-      accentColor: 'text-indigo-400',
+      icon: <Globe size={14} />,
     },
     {
       id: 'today',
       label: 'Today',
       sub: '< 24 hours',
-      icon: <Zap size={15} className="text-emerald-400" />,
-      activeGradient: 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-lg shadow-emerald-500/40 border-emerald-400',
-      inactiveBorder: 'hover:border-emerald-500/50 hover:bg-emerald-500/10',
-      accentColor: 'text-emerald-400',
+      icon: <Zap size={14} />,
     },
     {
       id: 'week',
       label: 'Past 7 Days',
-      sub: 'Weekly fresh',
-      icon: <Calendar size={15} className="text-cyan-400" />,
-      activeGradient: 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/40 border-cyan-400',
-      inactiveBorder: 'hover:border-cyan-500/50 hover:bg-cyan-500/10',
-      accentColor: 'text-cyan-400',
+      sub: 'This week',
+      icon: <Calendar size={14} />,
     },
     {
       id: 'month',
       label: 'Past 30 Days',
-      sub: 'Monthly',
-      icon: <Moon size={15} className="text-purple-400" />,
-      activeGradient: 'bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white shadow-lg shadow-purple-500/40 border-purple-400',
-      inactiveBorder: 'hover:border-purple-500/50 hover:bg-purple-500/10',
-      accentColor: 'text-purple-400',
+      sub: 'This month',
+      icon: <Moon size={14} />,
     },
     {
       id: 'quarter',
       label: 'This Quarter',
       sub: '90 days',
-      icon: <Trophy size={15} className="text-amber-400" />,
-      activeGradient: 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-lg shadow-amber-500/40 border-amber-400',
-      inactiveBorder: 'hover:border-amber-500/50 hover:bg-amber-500/10',
-      accentColor: 'text-amber-400',
+      icon: <Trophy size={14} />,
     },
     {
       id: 'custom',
       label: 'Custom Date',
       sub: 'Pick range',
-      icon: <Settings size={15} className="text-rose-400" />,
-      activeGradient: 'bg-gradient-to-r from-rose-500 to-pink-600 text-white shadow-lg shadow-rose-500/40 border-rose-400',
-      inactiveBorder: 'hover:border-rose-500/50 hover:bg-rose-500/10',
-      accentColor: 'text-rose-400',
+      icon: <Settings size={14} />,
     },
   ];
 
@@ -98,55 +77,56 @@ export function DateFilterBar({ filter, onChange }: DateFilterBarProps) {
   };
 
   return (
-    <div className="rounded-2xl border border-indigo-500/20 bg-gradient-to-br from-indigo-950/20 via-slate-900/40 to-purple-950/20 p-5 backdrop-blur-xl shadow-xl space-y-4">
+    <div className="rounded-2xl border border-slate-200 dark:border-white/[0.07] bg-white dark:bg-[#11131c] p-4 sm:p-5 shadow-sm space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-md shadow-indigo-500/30">
-            <Calendar size={16} className="text-white" />
+          <div className="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center">
+            <Calendar size={16} />
           </div>
           <div>
-            <span className="text-sm font-bold text-white flex items-center gap-1.5">
-              Customized Date & Recency Filter
-              <Sparkles size={13} className="text-amber-400" />
+            <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              Freshness & Recency Filter
             </span>
-            <p className="text-[11px] text-indigo-300/80">
-              Filter recommendations by temporal freshness and customize decay weight
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+              Tune temporal decay weights and stream recent engineering masterclasses
             </p>
           </div>
         </div>
 
         <button
           onClick={() => setShowRecencyTuner(!showRecencyTuner)}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
             showRecencyTuner
-              ? 'bg-gradient-to-r from-indigo-600 to-purple-600 border-indigo-400 text-white shadow-md shadow-indigo-500/30'
-              : 'border-white/10 bg-white/5 text-gray-300 hover:border-indigo-400/50 hover:bg-white/10'
+              ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
+              : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-zinc-300 hover:border-indigo-500/40'
           }`}
         >
           <Sliders size={13} />
-          <span>Recency Weight: {Math.round(filter.recencyWeight * 100)}%</span>
+          <span>Decay Weight: {Math.round(filter.recencyWeight * 100)}%</span>
         </button>
       </div>
 
-      {/* Preset pills with rich colorful gradients */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
+      {/* Preset pills */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
         {presets.map((p) => {
           const isActive = filter.preset === p.id;
           return (
             <button
               key={p.id}
               onClick={() => handlePresetSelect(p.id)}
-              className={`p-3 rounded-xl text-left transition-all border ${
+              className={`p-2.5 rounded-xl text-left transition-all border cursor-pointer ${
                 isActive
-                  ? `${p.activeGradient} scale-[1.02] ring-2 ring-white/20`
-                  : `bg-slate-900/60 border-white/10 text-gray-300 ${p.inactiveBorder} hover:scale-[1.01]`
+                  ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
+                  : 'bg-slate-50 dark:bg-white/[0.03] border-slate-200 dark:border-white/[0.06] text-slate-700 dark:text-zinc-300 hover:border-indigo-500/40'
               }`}
             >
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold">{p.label}</span>
-                {p.icon}
+              <div className="flex items-center justify-between mb-0.5">
+                <span className="text-xs font-semibold">{p.label}</span>
+                <span className={isActive ? 'text-white' : 'text-slate-400 dark:text-zinc-500'}>
+                  {p.icon}
+                </span>
               </div>
-              <div className={`text-[10px] ${isActive ? 'text-white/80' : 'text-gray-400'} truncate font-medium`}>
+              <div className={`text-[10px] ${isActive ? 'text-indigo-100' : 'text-slate-500 dark:text-zinc-400'} truncate font-medium`}>
                 {p.sub}
               </div>
             </button>
@@ -198,14 +178,14 @@ export function DateFilterBar({ filter, onChange }: DateFilterBarProps) {
 
       {/* Recency Tuning Slider */}
       {showRecencyTuner && (
-        <div className="pt-3 border-t border-white/10 p-3 rounded-xl bg-slate-900/70 border border-indigo-500/30 flex flex-col sm:flex-row sm:items-center gap-4 animate-in fade-in">
+        <div className="pt-3 border-t border-slate-200 dark:border-white/10 p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10 flex flex-col sm:flex-row sm:items-center gap-4 animate-in fade-in">
           <div className="flex-1">
-            <div className="flex justify-between text-xs font-medium text-gray-300 mb-2">
-              <span className="text-emerald-400">🌲 All-Time Classics</span>
-              <span className="text-indigo-400 font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-500/30">
-                {Math.round(filter.recencyWeight * 100)}% Freshness Weight
+            <div className="flex justify-between text-xs font-medium text-slate-700 dark:text-gray-300 mb-2">
+              <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Classics</span>
+              <span className="text-indigo-600 dark:text-indigo-400 font-bold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-500/20 border border-indigo-200 dark:border-indigo-500/30">
+                {Math.round(filter.recencyWeight * 100)}% Freshness Bias
               </span>
-              <span className="text-amber-400">⚡ Latest Uploads</span>
+              <span className="text-amber-600 dark:text-amber-400 font-semibold">Latest Uploads</span>
             </div>
             <input
               type="range"
@@ -219,11 +199,11 @@ export function DateFilterBar({ filter, onChange }: DateFilterBarProps) {
                   recencyWeight: parseFloat(e.target.value),
                 })
               }
-              className="w-full accent-indigo-500 h-2 bg-slate-800 rounded-lg cursor-pointer"
+              className="w-full accent-indigo-500 h-2 bg-slate-200 dark:bg-slate-800 rounded-lg cursor-pointer"
             />
           </div>
-          <div className="text-[11px] text-indigo-300 max-w-xs leading-relaxed font-medium">
-            ✨ Higher weight elevates recent uploads (last 72 hours) to top ranking slots.
+          <div className="text-[11px] text-slate-500 dark:text-zinc-400 max-w-xs leading-relaxed font-medium">
+            Higher weight elevates masterclasses released within the past 72 hours.
           </div>
         </div>
       )}

@@ -978,13 +978,13 @@ export function ChannelHub({
     return (
       <div
         key={`${opts?.playlistContext?.id || 'vid'}-${vid.id || vid.videoId}`}
-        className="group rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111116] hover:border-indigo-500/40 dark:hover:border-indigo-500/40 hover:shadow-lg transition-all duration-200 flex flex-col justify-between overflow-hidden"
+        className="group rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#11131c] hover:border-indigo-500/40 dark:hover:border-indigo-500/40 hover:shadow-xl transition-all duration-200 flex flex-col justify-between overflow-hidden"
       >
         <div>
           {/* 16:9 Cinema Thumbnail */}
           <div
             onClick={() => onPlayInModal && onPlayInModal(playTarget)}
-            className="w-full aspect-video bg-zinc-950 overflow-hidden relative cursor-pointer"
+            className="w-full aspect-video bg-black overflow-hidden relative cursor-pointer"
           >
             <img
               src={vid.thumbnailUrl || `https://i.ytimg.com/vi/${vid.videoId}/hqdefault.jpg`}
@@ -1000,38 +1000,38 @@ export function ChannelHub({
                 }
               }}
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-60 group-hover:opacity-40 transition-opacity" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent opacity-50 group-hover:opacity-30 transition-opacity" />
 
-            {/* Subtle Center Play Trigger */}
+            {/* Center Play Button Overlay */}
             <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-              <div className="w-11 h-11 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow-xl">
-                <Play size={18} fill="white" className="ml-0.5" />
+              <div className="w-10 h-10 rounded-full bg-indigo-600/90 hover:bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-black/50 backdrop-blur-sm transform group-hover:scale-105 transition-transform">
+                <Play size={16} fill="white" className="ml-0.5" />
               </div>
             </div>
 
             {typeof opts?.episodeIndex === 'number' && (
-              <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-sm text-[10px] font-mono font-semibold text-white">
+              <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-sm text-[10px] font-mono font-medium text-white">
                 EP {String(opts.episodeIndex + 1).padStart(2, '0')}
               </span>
             )}
 
             {isResumable ? (
-              <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-indigo-600/90 backdrop-blur-sm text-[10px] font-mono font-bold text-white flex items-center gap-1 shadow">
+              <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-indigo-600/95 backdrop-blur-sm text-[10px] font-mono font-semibold text-white flex items-center gap-1 shadow">
                 <Play size={8} fill="currentColor" /> {formatDuration(watchProgress.currentTime)}
               </span>
             ) : opts?.accentTag ? (
-              <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-indigo-600/90 backdrop-blur-sm text-[10px] font-medium text-white">
+              <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-indigo-600/90 backdrop-blur-sm text-[10px] font-medium text-white">
                 {opts.accentTag}
               </span>
             ) : null}
 
             {vid.duration && (
-              <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 backdrop-blur-sm text-[10px] font-mono font-medium text-white">
+              <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/85 backdrop-blur-sm text-[10px] font-mono text-white">
                 {Math.floor(vid.duration / 60)}:{String(vid.duration % 60).padStart(2, '0')}
               </span>
             )}
 
-            {/* Bottom Watch Progress Bar */}
+            {/* Watch Progress Line */}
             {watchProgress && watchProgress.progressPercent > 0 && (
               <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/60 z-10">
                 <div
@@ -1042,47 +1042,48 @@ export function ChannelHub({
             )}
           </div>
 
-          {/* Card Content */}
+          {/* Card Meta */}
           <div className="p-3.5 pb-2">
             <h4
               onClick={() => onPlayInModal && onPlayInModal(playTarget)}
-              className="text-sm font-semibold text-slate-900 dark:text-zinc-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 line-clamp-2 leading-snug cursor-pointer transition-colors"
+              className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-zinc-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 line-clamp-2 leading-snug cursor-pointer transition-colors"
               title={vid.title}
             >
               {vid.title}
             </h4>
-            <div className="flex items-center gap-2 mt-1.5 text-[11px] text-slate-500 dark:text-zinc-400">
-              <span className="truncate font-medium">{vid.channel}</span>
-              <span>•</span>
-              <span className="truncate">{vid.category}</span>
+            <div className="flex items-center justify-between gap-2 mt-2 text-[11px] text-slate-500 dark:text-zinc-400">
+              <span className="truncate font-medium hover:text-slate-700 dark:hover:text-zinc-200">{vid.channel}</span>
+              <span className="truncate text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-white/5 shrink-0">
+                {vid.category}
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Minimal Footer */}
-        <div className="px-3.5 py-2.5 border-t border-slate-100 dark:border-white/[0.06] flex items-center justify-between">
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-            <ShieldCheck size={12} />
-            Ad-free
+        {/* Minimal Bottom Bar */}
+        <div className="px-3.5 py-2 border-t border-slate-100 dark:border-white/[0.05] flex items-center justify-between text-[11px]">
+          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
+            Ad-Free
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <button
               onClick={(e) => {
                 e.stopPropagation();
                 handleDeleteVideo(vid.id || vid.videoId, vid.title, opts?.playlistContext?.id);
               }}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
-              title="Remove video"
+              className="p-1 text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
+              title="Remove from view"
             >
-              <Trash2 size={13} />
+              <Trash2 size={12} />
             </button>
             {onPlayInModal && (
               <button
                 onClick={() => onPlayInModal(playTarget)}
-                className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"
+                className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 font-semibold flex items-center gap-1 cursor-pointer transition-colors"
               >
-                <Play size={11} fill="currentColor" />
-                <span>{isResumable ? 'Resume' : 'Watch'}</span>
+                <Play size={10} fill="currentColor" />
+                <span>{isResumable ? 'Resume' : 'Play'}</span>
               </button>
             )}
           </div>
@@ -1325,12 +1326,12 @@ export function ChannelHub({
                   setSelectedChannelId(ch.id);
                   setSelectedPlaylistId('all');
                 }}
-                className={`relative group text-left rounded-2xl border transition-all cursor-pointer flex items-center gap-2.5 ${
-                  showAllGrid ? 'p-2.5 flex-col text-center' : 'px-3 py-2 shrink-0 min-w-[175px] max-w-[210px]'
+                className={`relative group text-left rounded-xl border transition-all cursor-pointer flex items-center gap-2.5 ${
+                  showAllGrid ? 'p-2.5 flex-col text-center' : 'px-3 py-2 shrink-0 min-w-[170px] max-w-[210px]'
                 } ${
                   isSelected
-                    ? 'bg-indigo-50 dark:bg-indigo-500/15 border-indigo-500 ring-1 ring-indigo-500/30 shadow-sm'
-                    : 'bg-white dark:bg-[#111116] border-slate-200 dark:border-white/[0.08] hover:border-indigo-500/40'
+                    ? 'bg-indigo-50/80 dark:bg-indigo-950/40 border-indigo-500 shadow-sm'
+                    : 'bg-white dark:bg-[#11131c] border-slate-200 dark:border-white/[0.07] hover:border-indigo-500/30'
                 }`}
               >
                 {ch.id.startsWith('chan-') && (
