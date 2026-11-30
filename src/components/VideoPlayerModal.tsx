@@ -82,6 +82,8 @@ export function VideoPlayerModal({
   const [duration, setDuration] = useState<number>(600);
   const [hasResumedBanner, setHasResumedBanner] = useState<boolean>(false);
   const [iframeKey, setIframeKey] = useState<number>(1);
+  const [isEnded, setIsEnded] = useState<boolean>(false);
+  const [autoPlayCountdown, setAutoPlayCountdown] = useState<number | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
   // Developer Notes & Scratchpad
@@ -114,6 +116,8 @@ export function VideoPlayerModal({
         setHasResumedBanner(false);
       }
 
+      setIsEnded(false);
+      setAutoPlayCountdown(null);
       setDuration(record.duration || progress?.duration || 600);
       setNotesDoc(getVideoNotes(vidId, record.title, record.channel));
       setAiSummary(null);
@@ -121,7 +125,7 @@ export function VideoPlayerModal({
     }
   }, [record]);
 
-  // YouTube IFrame postMessage listener for real-time playback position
+  // YouTube IFrame postMessage listener for real-time playback position & end state
   useEffect(() => {
     const handleWindowMessage = (e: MessageEvent) => {
       try {
@@ -133,6 +137,16 @@ export function VideoPlayerModal({
           if (typeof data.info.duration === 'number' && data.info.duration > 0) {
             setDuration(Math.floor(data.info.duration));
           }
+          // YouTube API sends playerState: 0 when video reaches the end
+          if (data.info.playerState === 0) {
+            setIsEnded(true);
+            setAutoPlayCountdown(6);
+          }
+        } else if (data && (data.event === 'onStateChange' || data.event === 'stateChange')) {
+          if (data.info === 0 || data.data === 0) {
+            setIsEnded(true);
+            setAutoPlayCountdown(6);
+          }
         }
       } catch {
         // Non-JSON postMessage from other origins
@@ -142,6 +156,16 @@ export function VideoPlayerModal({
     window.addEventListener('message', handleWindowMessage);
     return () => window.removeEventListener('message', handleWindowMessage);
   }, []);
+
+  // Time-based completion detection (triggers end-screen 2 seconds before end if player doesn't fire event)
+  useEffect(() => {
+    if (currentTime > 10 && duration > 0 && currentTime >= duration - 2) {
+      if (!isEnded) {
+        setIsEnded(true);
+        setAutoPlayCountdown(6);
+      }
+    }
+  }, [currentTime, duration, isEnded]);
 
   // Periodic watch progress auto-save (every 6 seconds while video is loaded)
   useEffect(() => {
@@ -204,6 +228,8 @@ export function VideoPlayerModal({
 
   // Restart video from 0:00
   const handleRestartFromBeginning = () => {
+    setIsEnded(false);
+    setAutoPlayCountdown(null);
     setResumeTime(0);
     setCurrentTime(0);
     setHasResumedBanner(false);
@@ -380,6 +406,8 @@ export function VideoPlayerModal({
 
   const handlePlayRelated = (newRec: ContentRecord) => {
     saveCurrentProgress();
+    setIsEnded(false);
+    setAutoPlayCountdown(null);
     setActiveRecord(newRec);
     if (onSelectVideo) {
       onSelectVideo(newRec);
@@ -391,6 +419,21 @@ export function VideoPlayerModal({
       handlePlayRelated(relatedVideos[0]);
     }
   };
+
+  // Auto-play countdown timer when video reaches the end
+  useEffect(() => {
+    if (!isEnded || autoPlayCountdown === null) return;
+    if (autoPlayCountdown <= 0) {
+      if (relatedVideos.length > 0) {
+        handlePlayRelated(relatedVideos[0]);
+      }
+      return;
+    }
+    const timer = setTimeout(() => {
+      setAutoPlayCountdown((prev) => (prev !== null && prev > 0 ? prev - 1 : null));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [isEnded, autoPlayCountdown, relatedVideos]);
 
   const PROXY_MIRRORS = [
     `https://piped.video/embed/${activeRecord.videoId}`,
@@ -473,7 +516,7 @@ export function VideoPlayerModal({
             src={currentEmbedUrl}
             title={activeRecord.title}
             referrerPolicy="no-referrer-when-downgrade"
-            sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-popups allow-popups-to-escape-sandbox allow-storage-access-by-user-activation"
+            sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-storage-access-by-user-activation"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             allowFullScreen
             className="w-full h-full border-0"
@@ -698,11 +741,161 @@ export function VideoPlayerModal({
                 src={currentEmbedUrl}
                 title={activeRecord.title}
                 referrerPolicy="no-referrer-when-downgrade"
-                sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-popups allow-popups-to-escape-sandbox allow-storage-access-by-user-activation"
+                sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-storage-access-by-user-activation"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 allowFullScreen
                 className="w-full h-full border-0"
               />
+
+              {/* DevTube In-Portal Recommendations & Next Up Overlay (Zero YouTube Redirection) */}
+              {isEnded && (
+                <div className="absolute inset-0 z-30 bg-gradient-to-t from-black via-[#090b14]/95 to-black/90 backdrop-blur-md flex flex-col justify-between p-3 sm:p-5 text-white animate-in fade-in duration-200 overflow-y-auto">
+                  {/* Top Header */}
+                  <div className="flex items-center justify-between pb-2 border-b border-white/10 shrink-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                      <h4 className="text-xs sm:text-sm font-bold text-white truncate flex items-center gap-1.5">
+                        <Sparkles size={14} className="text-emerald-400 shrink-0" />
+                        <span>Next Up Masterclass • Stream In-Portal (Zero YouTube Redirection)</span>
+                      </h4>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {autoPlayCountdown !== null && relatedVideos.length > 0 && (
+                        <div className="flex items-center gap-1.5 bg-indigo-600/30 border border-indigo-500/40 px-2.5 py-1 rounded-xl text-[11px]">
+                          <Clock size={11} className="text-indigo-400 animate-spin" />
+                          <span className="font-mono font-bold text-indigo-300">
+                            Auto-play in {autoPlayCountdown}s
+                          </span>
+                          <button
+                            onClick={() => setAutoPlayCountdown(null)}
+                            className="ml-1 text-[10px] text-gray-300 hover:text-white underline cursor-pointer"
+                          >
+                            Pause
+                          </button>
+                        </div>
+                      )}
+
+                      <button
+                        onClick={() => {
+                          setIsEnded(false);
+                          setAutoPlayCountdown(null);
+                        }}
+                        className="p-1 rounded-lg bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white transition-colors cursor-pointer"
+                        title="Dismiss overlay"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Main Grid: Primary Next Video + Secondary Cards */}
+                  <div className="my-auto py-2 grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
+                    {/* Featured #1 Next Up Masterclass */}
+                    {relatedVideos.length > 0 && (
+                      <div
+                        onClick={() => handlePlayRelated(relatedVideos[0])}
+                        className="md:col-span-7 rounded-2xl border border-indigo-500/40 bg-gradient-to-br from-indigo-950/60 via-slate-900 to-black p-3 sm:p-4 hover:border-emerald-400/60 hover:shadow-2xl hover:shadow-emerald-500/10 transition-all cursor-pointer group flex flex-col justify-between"
+                      >
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                            <Sparkles size={10} /> Up Next Recommended
+                          </span>
+                          {relatedVideos[0].duration && (
+                            <span className="text-[10px] font-mono text-gray-300 bg-black/60 px-2 py-0.5 rounded-md">
+                              {formatDuration(relatedVideos[0].duration)}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="relative w-full aspect-video rounded-xl overflow-hidden mb-2.5 bg-black">
+                          <img
+                            src={relatedVideos[0].thumbnailUrl || `https://i.ytimg.com/vi/${relatedVideos[0].videoId}/hqdefault.jpg`}
+                            alt={relatedVideos[0].title}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                          <div className="absolute inset-0 bg-black/30 group-hover:bg-black/10 transition-colors flex items-center justify-center">
+                            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-xl group-hover:scale-110 transition-transform">
+                              <Play size={22} fill="black" className="ml-0.5" />
+                            </div>
+                          </div>
+                        </div>
+
+                        <h5 className="text-xs sm:text-sm font-bold text-white line-clamp-2 group-hover:text-emerald-300 transition-colors mb-1">
+                          {relatedVideos[0].title}
+                        </h5>
+                        <p className="text-[11px] text-gray-400 truncate mb-3">{relatedVideos[0].channel}</p>
+
+                        <button className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer">
+                          <Play size={13} fill="currentColor" />
+                          <span>▶ Stream Next on Website (Zero YouTube Redirection)</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Secondary Related Grid (Up to 3 videos) */}
+                    <div className="md:col-span-5 flex flex-col gap-2.5">
+                      <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1">
+                        <ListVideo size={12} className="text-indigo-400" />
+                        <span>More Masterclasses in Series</span>
+                      </div>
+
+                      {relatedVideos.slice(1, 4).map((rel) => (
+                        <div
+                          key={rel.id || rel.videoId}
+                          onClick={() => handlePlayRelated(rel)}
+                          className="p-2 sm:p-2.5 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] hover:border-indigo-400/50 transition-all cursor-pointer flex items-center gap-2.5 group"
+                        >
+                          <div className="relative w-20 h-14 sm:w-24 sm:h-16 rounded-lg overflow-hidden bg-black shrink-0">
+                            <img
+                              src={rel.thumbnailUrl || `https://i.ytimg.com/vi/${rel.videoId}/hqdefault.jpg`}
+                              alt={rel.title}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                            />
+                            {rel.duration && (
+                              <span className="absolute bottom-0.5 right-0.5 px-1 py-0.2 rounded bg-black/85 text-[8px] font-mono text-white">
+                                {formatDuration(rel.duration)}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <h6 className="text-[11px] sm:text-xs font-semibold text-gray-200 line-clamp-2 leading-tight group-hover:text-indigo-300 transition-colors">
+                              {rel.title}
+                            </h6>
+                            <span className="text-[10px] text-gray-400 truncate block mt-0.5">{rel.channel}</span>
+                            <span className="text-[9px] text-emerald-400 font-bold flex items-center gap-0.5 mt-0.5">
+                              <Play size={7} fill="currentColor" /> Play on DevTube
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Bottom Action Footer */}
+                  <div className="flex items-center justify-between pt-2 border-t border-white/10 shrink-0 text-xs">
+                    <button
+                      onClick={handleRestartFromBeginning}
+                      className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-gray-200 hover:text-white font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <RotateCcw size={12} />
+                      <span>Replay Current Video</span>
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setIsEnded(false);
+                        setActiveTab('related');
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/40 font-semibold transition-colors cursor-pointer flex items-center gap-1"
+                    >
+                      <ListVideo size={12} />
+                      <span>View All {relatedVideos.length} Related</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -722,6 +915,22 @@ export function VideoPlayerModal({
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  setIsEnded((prev) => !prev);
+                  setAutoPlayCountdown(null);
+                }}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors flex items-center gap-1 cursor-pointer ${
+                  isEnded
+                    ? 'bg-emerald-600 text-white border-emerald-500'
+                    : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
+                }`}
+                title="Toggle in-portal next up recommendations overlay"
+              >
+                <Sparkles size={11} className={isEnded ? 'text-white' : 'text-emerald-400'} />
+                <span>{isEnded ? 'Hide Next Up' : 'Next Up Masterclasses'}</span>
+              </button>
+
               <button
                 onClick={() => {
                   setShowAddBookmark(true);

@@ -1096,12 +1096,12 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       id: 'pl-3blue1brown-masterclass',
       channelId: '3blue1brown',
       channelName: '3Blue1Brown',
-      title: 'Essence of Linear Algebra & Neural Networks',
-      description: 'Hand-picked, high-impact curriculum from 3Blue1Brown covering Machine Learning fundamentals.',
+      title: 'Essence of Neural Networks & Transformers Masterclass',
+      description: 'Hand-picked, high-impact curriculum from 3Blue1Brown covering Machine Learning, Neural Networks, Attention, and Large Language Models.',
       playlistId: 'PL-3blue1brown',
       playlistUrl: 'https://www.youtube.com/@3blue1brown',
       thumbnailUrl: 'https://i.ytimg.com/vi/aircAruvnKk/hqdefault.jpg',
-      videoCount: 3,
+      videoCount: 8,
       videos: [
         {
           id: 'rec-3blue1brown-1',
@@ -1113,10 +1113,10 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           domain: 'AI & Machine Learning',
           category: 'Deep Learning (CNN, RNN, Transformers)',
           subcategoryId: 2,
-          duration: 1140,
+          duration: 1152,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['3blue1brown', 'deep learning (cnn, rnn, transformers)']
+          tags: ['3blue1brown', 'deep learning', 'neural networks', 'ai']
         },
         {
           id: 'rec-3blue1brown-2',
@@ -1128,13 +1128,88 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           domain: 'AI & Machine Learning',
           category: 'Deep Learning (CNN, RNN, Transformers)',
           subcategoryId: 2,
-          duration: 1260,
+          duration: 1261,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['3blue1brown', 'deep learning (cnn, rnn, transformers)']
+          tags: ['3blue1brown', 'gradient descent', 'neural networks', 'optimization']
         },
         {
           id: 'rec-3blue1brown-3',
+          videoId: 'Ilg3gGewQ5U',
+          url: 'https://www.youtube.com/watch?v=Ilg3gGewQ5U',
+          thumbnailUrl: 'https://i.ytimg.com/vi/Ilg3gGewQ5U/hqdefault.jpg',
+          title: "What is backpropagation really doing? | Deep Learning Chapter 3",
+          channel: '3Blue1Brown',
+          domain: 'AI & Machine Learning',
+          category: 'Deep Learning (CNN, RNN, Transformers)',
+          subcategoryId: 2,
+          duration: 835,
+          timestamp: Date.now() - 10800000,
+          source: 'home',
+          tags: ['3blue1brown', 'backpropagation', 'deep learning']
+        },
+        {
+          id: 'rec-3blue1brown-4',
+          videoId: 'tIeHLnjs5U8',
+          url: 'https://www.youtube.com/watch?v=tIeHLnjs5U8',
+          thumbnailUrl: 'https://i.ytimg.com/vi/tIeHLnjs5U8/hqdefault.jpg',
+          title: "Backpropagation calculus | Deep Learning Chapter 4",
+          channel: '3Blue1Brown',
+          domain: 'AI & Machine Learning',
+          category: 'Deep Learning (CNN, RNN, Transformers)',
+          subcategoryId: 2,
+          duration: 617,
+          timestamp: Date.now() - 14400000,
+          source: 'home',
+          tags: ['3blue1brown', 'calculus', 'backpropagation', 'derivatives']
+        },
+        {
+          id: 'rec-3blue1brown-5',
+          videoId: 'wjZofJX0v4U',
+          url: 'https://www.youtube.com/watch?v=wjZofJX0v4U',
+          thumbnailUrl: 'https://i.ytimg.com/vi/wjZofJX0v4U/hqdefault.jpg',
+          title: "Transformers, the tech behind LLMs | Deep Learning Chapter 5",
+          channel: '3Blue1Brown',
+          domain: 'AI & Machine Learning',
+          category: 'Generative AI & LLMs',
+          subcategoryId: 5,
+          duration: 1634,
+          timestamp: Date.now() - 18000000,
+          source: 'home',
+          tags: ['3blue1brown', 'transformers', 'llm', 'generative ai']
+        },
+        {
+          id: 'rec-3blue1brown-6',
+          videoId: 'eMlx5fFNoYc',
+          url: 'https://www.youtube.com/watch?v=eMlx5fFNoYc',
+          thumbnailUrl: 'https://i.ytimg.com/vi/eMlx5fFNoYc/hqdefault.jpg',
+          title: "Attention in transformers, visually explained | Deep Learning Chapter 6",
+          channel: '3Blue1Brown',
+          domain: 'AI & Machine Learning',
+          category: 'Generative AI & LLMs',
+          subcategoryId: 5,
+          duration: 1600,
+          timestamp: Date.now() - 21600000,
+          source: 'home',
+          tags: ['3blue1brown', 'attention', 'transformers', 'self-attention']
+        },
+        {
+          id: 'rec-3blue1brown-7',
+          videoId: 'LPZh9BOjkQs',
+          url: 'https://www.youtube.com/watch?v=LPZh9BOjkQs',
+          thumbnailUrl: 'https://i.ytimg.com/vi/LPZh9BOjkQs/hqdefault.jpg',
+          title: "Large Language Models explained briefly | Deep Learning",
+          channel: '3Blue1Brown',
+          domain: 'AI & Machine Learning',
+          category: 'Generative AI & LLMs',
+          subcategoryId: 5,
+          duration: 478,
+          timestamp: Date.now() - 25200000,
+          source: 'home',
+          tags: ['3blue1brown', 'llm', 'large language models', 'gpt']
+        },
+        {
+          id: 'rec-3blue1brown-8',
           videoId: 'fNk_zzaMoSs',
           url: 'https://www.youtube.com/watch?v=fNk_zzaMoSs',
           thumbnailUrl: 'https://i.ytimg.com/vi/fNk_zzaMoSs/hqdefault.jpg',
@@ -1144,9 +1219,9 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           category: 'Machine Learning fundamentals',
           subcategoryId: 1,
           duration: 590,
-          timestamp: Date.now() - 10800000,
+          timestamp: Date.now() - 28800000,
           source: 'home',
-          tags: ['3blue1brown', 'machine learning fundamentals']
+          tags: ['3blue1brown', 'machine learning fundamentals', 'vectors', 'linear algebra']
         },
       ]
     }
