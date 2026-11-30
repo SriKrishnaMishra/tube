@@ -1,7 +1,6 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   X,
-  ExternalLink,
   ThumbsUp,
   Eye,
   Clock,
@@ -18,15 +17,47 @@ import {
   SkipForward,
   Sparkles,
   Search,
+  FileText,
+  Bookmark,
+  Download,
+  Plus,
+  Trash2,
+  Smartphone,
+  Monitor,
+  RotateCcw,
+  Code2,
+  CheckCircle2,
 } from 'lucide-react';
 import { ContentRecord } from '../types';
 import { extractYouTubeVideoId } from '../universalYouTubeSearch';
+import {
+  saveWatchProgress,
+  getWatchProgress,
+  formatDuration,
+} from '../utils/watchHistory';
+import {
+  getVideoNotes,
+  saveVideoNotes,
+  addTimestampBookmark,
+  deleteTimestampBookmark,
+  exportNotesAsMarkdown,
+  VideoNoteDoc,
+} from '../utils/devNotes';
 
 interface VideoPlayerModalProps {
   record: ContentRecord | null;
   onClose: () => void;
   allRecords?: ContentRecord[];
   onSelectVideo?: (record: ContentRecord) => void;
+}
+
+interface AiSummaryData {
+  overview: string;
+  prerequisites: string[];
+  keyTakeaways: string[];
+  codeSnippets: string[];
+  difficulty: string;
+  engine?: string;
 }
 
 export function VideoPlayerModal({
@@ -39,10 +70,147 @@ export function VideoPlayerModal({
   const [playerMode, setPlayerMode] = useState<'standard-yt' | 'clean-yt' | 'adfree'>('standard-yt');
   const [mirrorIndex, setMirrorIndex] = useState(0);
   const [viewMode, setViewMode] = useState<'modal' | 'theater' | 'mini'>('modal');
+  const [aspectRatio, setAspectRatio] = useState<'16:9' | '9:16'>('16:9');
+  const [activeTab, setActiveTab] = useState<'related' | 'notes' | 'ai-summary'>('related');
   const [copied, setCopied] = useState(false);
   const [customInput, setCustomInput] = useState('');
   const [inputError, setInputError] = useState<string | null>(null);
 
+  // Playback & Watch Progress tracking
+  const [resumeTime, setResumeTime] = useState<number>(0);
+  const [currentTime, setCurrentTime] = useState<number>(0);
+  const [duration, setDuration] = useState<number>(600);
+  const [hasResumedBanner, setHasResumedBanner] = useState<boolean>(false);
+  const [iframeKey, setIframeKey] = useState<number>(1);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  // Developer Notes & Scratchpad
+  const [notesDoc, setNotesDoc] = useState<VideoNoteDoc | null>(null);
+  const [newBookmarkText, setNewBookmarkText] = useState('');
+  const [newBookmarkCode, setNewBookmarkCode] = useState('');
+  const [showAddBookmark, setShowAddBookmark] = useState(false);
+
+  // AI Summary State
+  const [aiSummary, setAiSummary] = useState<AiSummaryData | null>(null);
+  const [loadingAi, setLoadingAi] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  // Initialize playback & resume time on record change
+  useEffect(() => {
+    setActiveRecord(record);
+    if (record) {
+      const vidId = record.videoId;
+      const progress = getWatchProgress(vidId);
+      const isShort = (record.url || '').includes('/shorts/') || (record.title || '').toLowerCase().includes('#shorts');
+      setAspectRatio(isShort ? '9:16' : '16:9');
+
+      if (progress && progress.currentTime > 8 && !progress.completed) {
+        setResumeTime(Math.floor(progress.currentTime));
+        setCurrentTime(Math.floor(progress.currentTime));
+        setHasResumedBanner(true);
+      } else {
+        setResumeTime(0);
+        setCurrentTime(0);
+        setHasResumedBanner(false);
+      }
+
+      setDuration(record.duration || progress?.duration || 600);
+      setNotesDoc(getVideoNotes(vidId, record.title, record.channel));
+      setAiSummary(null);
+      setIframeKey((k) => k + 1);
+    }
+  }, [record]);
+
+  // YouTube IFrame postMessage listener for real-time playback position
+  useEffect(() => {
+    const handleWindowMessage = (e: MessageEvent) => {
+      try {
+        const data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+        if (data && data.event === 'infoDelivery' && data.info) {
+          if (typeof data.info.currentTime === 'number') {
+            setCurrentTime(Math.floor(data.info.currentTime));
+          }
+          if (typeof data.info.duration === 'number' && data.info.duration > 0) {
+            setDuration(Math.floor(data.info.duration));
+          }
+        }
+      } catch {
+        // Non-JSON postMessage from other origins
+      }
+    };
+
+    window.addEventListener('message', handleWindowMessage);
+    return () => window.removeEventListener('message', handleWindowMessage);
+  }, []);
+
+  // Periodic watch progress auto-save (every 6 seconds while video is loaded)
+  useEffect(() => {
+    if (!activeRecord) return;
+    const interval = setInterval(() => {
+      if (currentTime > 0) {
+        saveWatchProgress({
+          videoId: activeRecord.videoId,
+          title: activeRecord.title,
+          channel: activeRecord.channel,
+          thumbnailUrl: activeRecord.thumbnailUrl,
+          category: activeRecord.category,
+          domain: activeRecord.domain,
+          duration,
+          currentTime,
+        });
+      }
+    }, 6000);
+
+    return () => clearInterval(interval);
+  }, [activeRecord, currentTime, duration]);
+
+  // Save on modal close or unmount
+  const saveCurrentProgress = useCallback(() => {
+    if (activeRecord && currentTime > 3) {
+      saveWatchProgress({
+        videoId: activeRecord.videoId,
+        title: activeRecord.title,
+        channel: activeRecord.channel,
+        thumbnailUrl: activeRecord.thumbnailUrl,
+        category: activeRecord.category,
+        domain: activeRecord.domain,
+        duration,
+        currentTime,
+      });
+    }
+  }, [activeRecord, currentTime, duration]);
+
+  const handleClose = () => {
+    saveCurrentProgress();
+    onClose();
+  };
+
+  // Seek video to specific timestamp
+  const seekToTimestamp = (seconds: number) => {
+    const targetSeconds = Math.max(0, Math.floor(seconds));
+    setCurrentTime(targetSeconds);
+    setResumeTime(targetSeconds);
+
+    // Try posting message to YouTube iframe API
+    if (iframeRef.current && iframeRef.current.contentWindow) {
+      iframeRef.current.contentWindow.postMessage(
+        JSON.stringify({ event: 'command', func: 'seekTo', args: [targetSeconds, true] }),
+        '*'
+      );
+    }
+    // Force iframe reload at start timestamp if direct command doesn't apply
+    setIframeKey((prev) => prev + 1);
+  };
+
+  // Restart video from 0:00
+  const handleRestartFromBeginning = () => {
+    setResumeTime(0);
+    setCurrentTime(0);
+    setHasResumedBanner(false);
+    seekToTimestamp(0);
+  };
+
+  // Custom YouTube URL/ID resolver
   const handlePlayCustomInput = () => {
     const trimmed = customInput.trim();
     if (!trimmed) return;
@@ -67,15 +235,102 @@ export function VideoPlayerModal({
       source: 'search',
       tags: ['custom-stream'],
     };
+    saveCurrentProgress();
     setActiveRecord(newRecord);
     setCustomInput('');
     if (onSelectVideo) onSelectVideo(newRecord);
   };
 
-  // Sync prop changes to activeRecord
-  useEffect(() => {
-    setActiveRecord(record);
-  }, [record]);
+  // Fetch Groq AI Key Takeaways
+  const handleFetchAiSummary = async () => {
+    if (!activeRecord) return;
+    setLoadingAi(true);
+    setAiError(null);
+    try {
+      const res = await fetch('/api/video/summarize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          videoId: activeRecord.videoId,
+          title: activeRecord.title,
+          channel: activeRecord.channel,
+          category: activeRecord.category,
+          domain: activeRecord.domain,
+        }),
+      });
+
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data && data.success) {
+        setAiSummary(data);
+      } else {
+        throw new Error('Could not parse summary data');
+      }
+    } catch (err: any) {
+      console.warn('AI Summary fetch failed:', err);
+      setAiError('Could not load AI summary. Tap to retry or use local scratchpad.');
+    } finally {
+      setLoadingAi(false);
+    }
+  };
+
+  // Save AI Takeaways directly into personal notes
+  const handleCopyAiToNotes = () => {
+    if (!aiSummary || !notesDoc) return;
+    const bulletText = [
+      `### 🤖 AI Study Notes`,
+      `**Overview:** ${aiSummary.overview}`,
+      `**Level:** ${aiSummary.difficulty}`,
+      '',
+      `**Key Takeaways:**`,
+      ...aiSummary.keyTakeaways.map((t) => `- ${t}`),
+      '',
+      `**Code / Terminal:**`,
+      ...aiSummary.codeSnippets.map((c) => `\`\`\`bash\n${c}\n\`\`\``),
+    ].join('\n');
+
+    const updatedContent = notesDoc.content ? `${notesDoc.content}\n\n${bulletText}` : bulletText;
+    const updatedDoc: VideoNoteDoc = {
+      ...notesDoc,
+      content: updatedContent,
+      updatedAt: Date.now(),
+    };
+    saveVideoNotes(updatedDoc);
+    setNotesDoc(updatedDoc);
+    setActiveTab('notes');
+  };
+
+  // Add Timestamp Bookmark
+  const handleAddBookmark = () => {
+    if (!activeRecord) return;
+    const bookmark = addTimestampBookmark(
+      activeRecord.videoId,
+      activeRecord.title,
+      activeRecord.channel,
+      currentTime,
+      newBookmarkText || `Note at ${formatDuration(currentTime)}`,
+      newBookmarkCode
+    );
+    setNotesDoc(getVideoNotes(activeRecord.videoId, activeRecord.title, activeRecord.channel));
+    setNewBookmarkText('');
+    setNewBookmarkCode('');
+    setShowAddBookmark(false);
+  };
+
+  // Delete Bookmark
+  const handleDeleteBookmark = (bmId: string) => {
+    if (!activeRecord) return;
+    deleteTimestampBookmark(activeRecord.videoId, bmId);
+    setNotesDoc(getVideoNotes(activeRecord.videoId, activeRecord.title, activeRecord.channel));
+  };
+
+  // Notes content change
+  const handleNotesChange = (text: string) => {
+    if (!notesDoc) return;
+    const updated = { ...notesDoc, content: text, updatedAt: Date.now() };
+    setNotesDoc(updated);
+    saveVideoNotes(updated);
+  };
 
   // Compute related videos from the same creator and category
   const relatedVideos = useMemo(() => {
@@ -84,18 +339,15 @@ export function VideoPlayerModal({
     const curChannel = (activeRecord.channel || '').toLowerCase();
     const curCategory = (activeRecord.category || '').toLowerCase();
 
-    // 1. Same channel videos first
     const sameChannel = allRecords.filter(
       (r) => r.videoId !== curId && (r.channel || '').toLowerCase() === curChannel
     );
-    // 2. Same category videos next
     const sameCategory = allRecords.filter(
       (r) =>
         r.videoId !== curId &&
         (r.channel || '').toLowerCase() !== curChannel &&
         (r.category || '').toLowerCase() === curCategory
     );
-    // 3. Other catalog videos
     const others = allRecords.filter(
       (r) =>
         r.videoId !== curId &&
@@ -113,7 +365,7 @@ export function VideoPlayerModal({
 
       if (e.key === 'Escape') {
         if (viewMode === 'theater') setViewMode('modal');
-        else onClose();
+        else handleClose();
       } else if (e.key.toLowerCase() === 't') {
         setViewMode((prev) => (prev === 'theater' ? 'modal' : 'theater'));
       } else if (e.key.toLowerCase() === 'm') {
@@ -122,11 +374,12 @@ export function VideoPlayerModal({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, viewMode]);
+  }, [handleClose, viewMode]);
 
   if (!activeRecord) return null;
 
   const handlePlayRelated = (newRec: ContentRecord) => {
+    saveCurrentProgress();
     setActiveRecord(newRec);
     if (onSelectVideo) {
       onSelectVideo(newRec);
@@ -147,12 +400,13 @@ export function VideoPlayerModal({
 
   const youtubeUrl = activeRecord.url || `https://www.youtube.com/watch?v=${activeRecord.videoId}`;
   const originParam = typeof window !== 'undefined' && window.location.origin ? `&origin=${encodeURIComponent(window.location.origin)}` : '';
+  const startParam = resumeTime > 0 ? `&start=${resumeTime}` : '';
 
-  // Standard YouTube Player (Ensures maximum playback compatibility across all creators & networks)
-  const standardYtUrl = `https://www.youtube.com/embed/${activeRecord.videoId}?autoplay=1&modestbranding=1&rel=0&iv_load_policy=3&playsinline=1&controls=1&enablejsapi=1${originParam}`;
+  // Standard YouTube Player
+  const standardYtUrl = `https://www.youtube.com/embed/${activeRecord.videoId}?autoplay=1&modestbranding=1&rel=0&iv_load_policy=3&playsinline=1&controls=1&enablejsapi=1${startParam}${originParam}`;
 
-  // Reliable YouTube No-Cookie Player (Alternative privacy-focused stream)
-  const noCookieUrl = `https://www.youtube-nocookie.com/embed/${activeRecord.videoId}?autoplay=1&modestbranding=1&rel=0&iv_load_policy=3&playsinline=1&controls=1&enablejsapi=1${originParam}`;
+  // Reliable YouTube No-Cookie Player
+  const noCookieUrl = `https://www.youtube-nocookie.com/embed/${activeRecord.videoId}?autoplay=1&modestbranding=1&rel=0&iv_load_policy=3&playsinline=1&controls=1&enablejsapi=1${startParam}${originParam}`;
 
   // Alternative open source proxy stream
   const proxyUrl = PROXY_MIRRORS[mirrorIndex % PROXY_MIRRORS.length];
@@ -168,11 +422,10 @@ export function VideoPlayerModal({
     setMirrorIndex((prev) => (prev + 1) % PROXY_MIRRORS.length);
   };
 
-  // Mini-Player Dock (Bottom-Right corner so user can browse portal while watching)
+  // Mini-Player Dock
   if (viewMode === 'mini') {
     return (
-      <div className="fixed bottom-5 right-5 z-[99999] w-80 sm:w-96 rounded-2xl border border-emerald-500/50 bg-[#0c0d18] shadow-2xl shadow-emerald-500/20 overflow-hidden text-gray-100 flex flex-col animate-in slide-in-from-bottom-5 duration-200">
-        {/* Mini Header */}
+      <div className="fixed bottom-5 right-5 z-[99999] w-80 sm:w-96 rounded-2xl border border-indigo-500/50 bg-[#0c0d18] shadow-2xl shadow-indigo-500/20 overflow-hidden text-gray-100 flex flex-col animate-in slide-in-from-bottom-5 duration-200">
         <div className="flex items-center justify-between px-3 py-2 bg-slate-900/95 border-b border-white/10 gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
@@ -204,7 +457,7 @@ export function VideoPlayerModal({
               <Tv size={13} />
             </button>
             <button
-              onClick={onClose}
+              onClick={handleClose}
               className="p-1 rounded-md hover:bg-white/10 text-gray-400 hover:text-white transition-colors"
               title="Close Video"
             >
@@ -213,10 +466,10 @@ export function VideoPlayerModal({
           </div>
         </div>
 
-        {/* Video Player Frame */}
         <div className="relative w-full aspect-video bg-black">
           <iframe
-            key={currentEmbedUrl}
+            key={`${currentEmbedUrl}-${iframeKey}`}
+            ref={iframeRef}
             src={currentEmbedUrl}
             title={activeRecord.title}
             referrerPolicy="no-referrer-when-downgrade"
@@ -227,7 +480,6 @@ export function VideoPlayerModal({
           />
         </div>
 
-        {/* Mini Footer */}
         <div className="px-3 py-1.5 bg-slate-900/90 text-[10px] flex items-center justify-between text-gray-400">
           <span className="truncate">{activeRecord.channel}</span>
           <span className="text-emerald-400 font-semibold flex items-center gap-1">
@@ -246,17 +498,17 @@ export function VideoPlayerModal({
         viewMode === 'theater' ? 'bg-black/95' : 'bg-black/85'
       }`}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) handleClose();
       }}
     >
       <div
-        className={`relative w-full my-auto rounded-3xl border border-emerald-500/30 bg-[#0c0d18] shadow-2xl shadow-emerald-500/10 overflow-hidden text-gray-100 flex flex-col transition-all duration-300 max-h-[95vh] ${
+        className={`relative w-full my-auto rounded-3xl border border-indigo-500/30 bg-[#0c0d18] shadow-2xl shadow-indigo-500/10 overflow-hidden text-gray-100 flex flex-col transition-all duration-300 max-h-[96vh] ${
           viewMode === 'theater' ? 'max-w-6xl w-[95vw]' : 'max-w-4xl'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="flex flex-wrap items-center justify-between px-4 sm:px-5 py-3 border-b border-white/10 bg-slate-900/90 gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-between px-4 sm:px-5 py-3 border-b border-white/10 bg-slate-900/95 gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0 flex items-center gap-1">
               <ShieldCheck size={11} className="text-emerald-400" />
@@ -272,6 +524,20 @@ export function VideoPlayerModal({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Aspect Ratio Mode Switch (16:9 Standard vs 9:16 Dev Shorts Reel) */}
+            <button
+              onClick={() => setAspectRatio((prev) => (prev === '16:9' ? '9:16' : '16:9'))}
+              className={`p-1.5 rounded-lg border text-[11px] font-medium transition-colors flex items-center gap-1 cursor-pointer ${
+                aspectRatio === '9:16'
+                  ? 'bg-rose-600/30 text-rose-300 border-rose-500/50'
+                  : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
+              }`}
+              title="Toggle 16:9 Standard vs 9:16 Dev Shorts Reel mode"
+            >
+              {aspectRatio === '9:16' ? <Smartphone size={13} className="text-rose-400" /> : <Monitor size={13} />}
+              <span className="hidden sm:inline">{aspectRatio === '9:16' ? '9:16 Shorts' : '16:9 Cinema'}</span>
+            </button>
+
             {/* Next Video Quick Button */}
             {relatedVideos.length > 0 && (
               <button
@@ -290,13 +556,13 @@ export function VideoPlayerModal({
                 onClick={() => setPlayerMode('standard-yt')}
                 className={`px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer ${
                   playerMode === 'standard-yt'
-                    ? 'bg-emerald-600 text-white shadow-sm'
+                    ? 'bg-indigo-600 text-white shadow-sm'
                     : 'text-gray-400 hover:text-white'
                 }`}
-                title="Universal YouTube Stream (Fixes 'Video Unavailable')"
+                title="Universal YouTube Stream"
               >
                 <Play size={11} />
-                <span>Standard HD</span>
+                <span>HD</span>
               </button>
               <button
                 onClick={() => setPlayerMode('clean-yt')}
@@ -314,7 +580,7 @@ export function VideoPlayerModal({
                 onClick={() => setPlayerMode('adfree')}
                 className={`px-2.5 py-1 rounded-lg font-medium transition-all flex items-center gap-1 cursor-pointer ${
                   playerMode === 'adfree'
-                    ? 'bg-indigo-600 text-white shadow-sm font-bold'
+                    ? 'bg-purple-600 text-white shadow-sm font-bold'
                     : 'text-gray-400 hover:text-white'
                 }`}
                 title="Alternative Proxy Stream (Piped / Invidious)"
@@ -327,7 +593,7 @@ export function VideoPlayerModal({
             {playerMode === 'adfree' && (
               <button
                 onClick={rotateMirror}
-                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 hover:text-emerald-300 transition-colors border border-white/10 text-[11px] cursor-pointer"
+                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 hover:text-indigo-300 transition-colors border border-white/10 text-[11px] cursor-pointer"
                 title="Rotate to Next Mirror"
               >
                 <RefreshCw size={13} />
@@ -337,7 +603,7 @@ export function VideoPlayerModal({
             {/* View Mode Toggles */}
             <button
               onClick={() => setViewMode(viewMode === 'theater' ? 'modal' : 'theater')}
-              className={`p-1.5 rounded-lg transition-colors border text-[11px] flex items-center gap-1 ${
+              className={`p-1.5 rounded-lg transition-colors border text-[11px] flex items-center gap-1 cursor-pointer ${
                 viewMode === 'theater'
                   ? 'bg-indigo-600 text-white border-indigo-400'
                   : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
@@ -350,8 +616,8 @@ export function VideoPlayerModal({
 
             <button
               onClick={() => setViewMode('mini')}
-              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 border border-white/10 transition-colors text-[11px] flex items-center gap-1"
-              title="Minimize to Corner Mini-Player (M) to browse while watching"
+              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 border border-white/10 transition-colors text-[11px] flex items-center gap-1 cursor-pointer"
+              title="Minimize to Corner Mini-Player (M)"
             >
               <Minimize2 size={13} />
               <span className="hidden md:inline">Mini</span>
@@ -371,7 +637,7 @@ export function VideoPlayerModal({
             </button>
 
             <button
-              onClick={onClose}
+              onClick={handleClose}
               className="p-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-600 text-white transition-colors cursor-pointer"
               title="Close Player (Esc)"
             >
@@ -380,72 +646,96 @@ export function VideoPlayerModal({
           </div>
         </div>
 
-        {/* Scrollable Container (Video + Details + Related Masterclasses Shelf) */}
-        <div className="overflow-y-auto max-h-[calc(95vh-60px)]">
-          {/* Video Player Frame with sandbox to prevent parent window redirect */}
-          <div className={`relative w-full aspect-video bg-black ${viewMode === 'theater' ? 'max-h-[70vh]' : ''}`}>
-            <iframe
-              key={currentEmbedUrl}
-              src={currentEmbedUrl}
-              title={activeRecord.title}
-              referrerPolicy="no-referrer-when-downgrade"
-              sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-popups allow-popups-to-escape-sandbox allow-storage-access-by-user-activation"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-              allowFullScreen
-              className="w-full h-full border-0"
-            />
-          </div>
-
-          {/* Stream Switch & Troubleshooting Bar */}
-          <div className="px-4 py-2.5 bg-black/70 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <span className="text-gray-300 flex items-center gap-1.5 font-medium">
-              <ShieldCheck size={13} className="text-emerald-400" />
-              <span>Streaming on website. If video says &quot;Unavailable&quot;, switch stream:</span>
-            </span>
+        {/* Watch Progress / Resume Playback Banner */}
+        {hasResumedBanner && resumeTime > 0 && (
+          <div className="px-4 py-2 bg-gradient-to-r from-indigo-950/80 via-slate-900 to-indigo-950/80 border-b border-indigo-500/30 flex items-center justify-between text-xs text-indigo-200">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-indigo-400 animate-ping shrink-0" />
+              <span>
+                Resumed playback at <strong className="text-white font-mono">{formatDuration(resumeTime)}</strong>{' '}
+                ({Math.round((resumeTime / (duration || 600)) * 100)}% completed)
+              </span>
+            </div>
             <div className="flex items-center gap-2">
               <button
-                onClick={() => setPlayerMode('standard-yt')}
-                className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1 ${
-                  playerMode === 'standard-yt'
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'bg-white/10 hover:bg-white/20 text-gray-200'
-                }`}
-                title="Universal YouTube Stream (Fixes 'Video unavailable' instantly)"
+                onClick={handleRestartFromBeginning}
+                className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-white text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors"
               >
-                <span>▶ Standard Stream</span>
+                <RotateCcw size={11} />
+                <span>Restart from 0:00</span>
               </button>
               <button
-                onClick={() => setPlayerMode('clean-yt')}
-                className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1 ${
-                  playerMode === 'clean-yt'
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'bg-white/10 hover:bg-white/20 text-gray-200'
-                }`}
-                title="Privacy-Enhanced No-Cookie Stream"
+                onClick={() => setHasResumedBanner(false)}
+                className="text-gray-400 hover:text-white p-0.5 cursor-pointer"
               >
-                <span>🛡️ Ad-Free HD</span>
+                <X size={12} />
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* Scrollable Container (Video + Details + Tabs) */}
+        <div className="overflow-y-auto max-h-[calc(96vh-60px)]">
+          {/* Video Player Frame with aspect ratio switch */}
+          <div
+            className={`relative w-full bg-black flex items-center justify-center ${
+              aspectRatio === '9:16'
+                ? 'py-2 bg-zinc-950'
+                : 'aspect-video'
+            } ${viewMode === 'theater' && aspectRatio === '16:9' ? 'max-h-[72vh]' : ''}`}
+          >
+            <div
+              className={`relative ${
+                aspectRatio === '9:16'
+                  ? 'w-[340px] max-w-full aspect-[9/16] rounded-2xl overflow-hidden border border-white/10 shadow-2xl'
+                  : 'w-full h-full'
+              }`}
+            >
+              <iframe
+                key={`${currentEmbedUrl}-${iframeKey}`}
+                ref={iframeRef}
+                src={currentEmbedUrl}
+                title={activeRecord.title}
+                referrerPolicy="no-referrer-when-downgrade"
+                sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-popups allow-popups-to-escape-sandbox allow-storage-access-by-user-activation"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
+                className="w-full h-full border-0"
+              />
+            </div>
+          </div>
+
+          {/* Quick Playback & Timestamp Action Bar */}
+          <div className="px-4 py-2 bg-black/60 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex items-center gap-3 text-gray-300">
+              <span className="flex items-center gap-1 text-emerald-400 font-medium">
+                <ShieldCheck size={13} />
+                <span>In-Portal Ad-Free</span>
+              </span>
+              {currentTime > 0 && (
+                <span className="font-mono text-gray-400 flex items-center gap-1">
+                  <Clock size={11} className="text-indigo-400" />
+                  <span>{formatDuration(currentTime)} / {formatDuration(duration)}</span>
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
               <button
                 onClick={() => {
-                  if (playerMode === 'adfree') {
-                    rotateMirror();
-                  } else {
-                    setPlayerMode('adfree');
-                  }
+                  setShowAddBookmark(true);
+                  setActiveTab('notes');
                 }}
-                className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1 ${
-                  playerMode === 'adfree'
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'bg-white/10 hover:bg-white/20 text-gray-200'
-                }`}
-                title="Alternative Open-Source Mirror (Click to cycle mirrors)"
+                className="px-2.5 py-1 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/40 text-[11px] font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+                title="Add developer note linked to current timestamp"
               >
-                <span>⚡ Proxy Stream {playerMode === 'adfree' ? `(#${(mirrorIndex % PROXY_MIRRORS.length) + 1})` : ''}</span>
+                <Bookmark size={11} />
+                <span>+ Bookmark at {formatDuration(currentTime)}</span>
               </button>
             </div>
           </div>
 
-          {/* Universal YouTube Player Input Bar (Play ANY video on YouTube right here) */}
+          {/* Universal YouTube Player Input Bar */}
           <div className="px-4 py-2 bg-[#0c0d18] border-t border-white/10 flex items-center gap-2">
             <Search size={14} className="text-emerald-400 shrink-0" />
             <input
@@ -463,26 +753,25 @@ export function VideoPlayerModal({
             )}
             <button
               onClick={handlePlayCustomInput}
-              className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 shadow"
+              className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 shadow"
             >
               Stream Now
             </button>
           </div>
 
-          {/* Video Details & Ad-Free Shield Status Footer */}
+          {/* Video Metadata Row */}
           <div className="p-3.5 bg-slate-900/90 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-            <div className="flex items-center gap-3">
-              <div>
-                <div className="font-bold text-white flex items-center gap-1.5">
-                  <span className="text-emerald-300 font-extrabold">{activeRecord.channel}</span>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/10 text-gray-300">
-                    #{activeRecord.subcategoryId || 1} {activeRecord.category}
+            <div>
+              <div className="font-bold text-white flex items-center gap-1.5 flex-wrap">
+                <span className="text-indigo-300 font-extrabold">{activeRecord.channel}</span>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/10 text-gray-300">
+                  #{activeRecord.subcategoryId || 1} {activeRecord.category}
+                </span>
+                {activeRecord.domain && (
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-medium border border-indigo-500/30">
+                    {activeRecord.domain}
                   </span>
-                </div>
-                <div className="text-[11px] text-emerald-400 flex items-center gap-1 mt-0.5">
-                  <ShieldCheck size={12} />
-                  <span>Zero commercial interruption • Direct on website stream</span>
-                </div>
+                )}
               </div>
             </div>
 
@@ -499,76 +788,395 @@ export function VideoPlayerModal({
                   {activeRecord.likes.toLocaleString()} likes
                 </span>
               )}
-              {activeRecord.duration && (
+              {duration > 0 && (
                 <span className="flex items-center gap-1">
                   <Clock size={12} className="text-amber-400" />
-                  {Math.floor(activeRecord.duration / 60)}:{String(activeRecord.duration % 60).padStart(2, '0')}
+                  {formatDuration(duration)}
                 </span>
               )}
             </div>
           </div>
 
-          {/* Related Videos & Next Up Shelf (Plays 100% on Website without YouTube Redirect) */}
-          {relatedVideos.length > 0 && (
-            <div className="p-4 sm:p-5 bg-[#0a0b12] border-t border-white/10 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                  <h4 className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
-                    <span>Related Masterclasses from {activeRecord.channel} & Related Topics</span>
-                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                      Plays on Website (No YouTube Redirect)
-                    </span>
-                  </h4>
+          {/* IN-MODAL TABS: Next Up / Developer Notes / AI Takeaways */}
+          <div className="bg-[#090a10] border-t border-white/10">
+            <div className="flex items-center border-b border-white/10 px-4 gap-2 bg-slate-900/40">
+              <button
+                onClick={() => setActiveTab('related')}
+                className={`py-3 px-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  activeTab === 'related'
+                    ? 'border-indigo-500 text-indigo-400'
+                    : 'border-transparent text-gray-400 hover:text-gray-200'
+                }`}
+              >
+                <ListVideo size={14} />
+                <span>Next Up & Related ({relatedVideos.length})</span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab('notes')}
+                className={`py-3 px-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  activeTab === 'notes'
+                    ? 'border-indigo-500 text-indigo-400'
+                    : 'border-transparent text-gray-400 hover:text-gray-200'
+                }`}
+              >
+                <FileText size={14} />
+                <span>Developer Notes & Timestamps {notesDoc?.bookmarks.length ? `(${notesDoc.bookmarks.length})` : ''}</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  setActiveTab('ai-summary');
+                  if (!aiSummary && !loadingAi) {
+                    handleFetchAiSummary();
+                  }
+                }}
+                className={`py-3 px-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  activeTab === 'ai-summary'
+                    ? 'border-indigo-500 text-indigo-400'
+                    : 'border-transparent text-gray-400 hover:text-gray-200'
+                }`}
+              >
+                <Sparkles size={14} className="text-amber-400" />
+                <span>AI Key Takeaways</span>
+              </button>
+            </div>
+
+            {/* TAB 1: Related Masterclasses Carousel */}
+            {activeTab === 'related' && (
+              <div className="p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                    <h4 className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
+                      <span>Curriculum Stream: Next Up from {activeRecord.channel}</span>
+                    </h4>
+                  </div>
+                  <span className="text-[11px] text-gray-400 hidden sm:inline">
+                    Click any card to stream instantly
+                  </span>
                 </div>
 
-                <span className="text-[11px] text-gray-400 hidden sm:inline">
-                  Click any video to stream instantly
-                </span>
-              </div>
-
-              {/* Horizontal Scrollable Carousel of Related Videos */}
-              <div className="flex items-stretch gap-3 overflow-x-auto pb-2 scrollbar-thin">
-                {relatedVideos.map((rel) => (
-                  <div
-                    key={rel.id || rel.videoId}
-                    onClick={() => handlePlayRelated(rel)}
-                    className="w-56 shrink-0 p-2.5 rounded-xl border border-white/10 bg-slate-900/80 hover:bg-slate-800 hover:border-emerald-500/50 transition-all cursor-pointer group flex flex-col justify-between shadow-md"
-                  >
-                    <div>
-                      <div className="relative w-full h-28 rounded-lg bg-black overflow-hidden mb-2">
-                        <img
-                          src={rel.thumbnailUrl || `https://i.ytimg.com/vi/${rel.videoId}/hqdefault.jpg`}
-                          alt={rel.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                        />
-                        <div className="absolute inset-0 bg-black/30 group-hover:bg-black/0 transition-colors" />
-                        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                          <div className="w-9 h-9 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-lg">
-                            <Play size={14} fill="black" className="ml-0.5" />
+                <div className="flex items-stretch gap-3 overflow-x-auto pb-2 scrollbar-thin">
+                  {relatedVideos.map((rel) => {
+                    const relProgress = getWatchProgress(rel.videoId);
+                    return (
+                      <div
+                        key={rel.id || rel.videoId}
+                        onClick={() => handlePlayRelated(rel)}
+                        className="w-56 shrink-0 p-2.5 rounded-xl border border-white/10 bg-slate-900/80 hover:bg-slate-800 hover:border-indigo-500/50 transition-all cursor-pointer group flex flex-col justify-between shadow-md"
+                      >
+                        <div>
+                          <div className="relative w-full h-28 rounded-lg bg-black overflow-hidden mb-2">
+                            <img
+                              src={rel.thumbnailUrl || `https://i.ytimg.com/vi/${rel.videoId}/hqdefault.jpg`}
+                              alt={rel.title}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                            />
+                            <div className="absolute inset-0 bg-black/30 group-hover:bg-black/0 transition-colors" />
+                            <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                              <div className="w-9 h-9 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow-lg">
+                                <Play size={14} fill="white" className="ml-0.5" />
+                              </div>
+                            </div>
+                            {rel.duration && (
+                              <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
+                                {formatDuration(rel.duration)}
+                              </span>
+                            )}
+                            {/* Watch Progress bar */}
+                            {relProgress && relProgress.progressPercent > 0 && (
+                              <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/50">
+                                <div
+                                  className="h-full bg-indigo-500"
+                                  style={{ width: `${relProgress.progressPercent}%` }}
+                                />
+                              </div>
+                            )}
                           </div>
+                          <h5 className="text-xs font-bold text-white line-clamp-2 leading-tight group-hover:text-indigo-300 transition-colors">
+                            {rel.title}
+                          </h5>
                         </div>
-                        {rel.duration && (
-                          <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
-                            {Math.floor(rel.duration / 60)}:{String(rel.duration % 60).padStart(2, '0')}
+                        <div className="mt-2 pt-2 border-t border-white/5 flex items-center justify-between text-[10px] text-gray-400">
+                          <span className="truncate max-w-[120px]">{rel.channel}</span>
+                          <span className="text-indigo-400 font-bold flex items-center gap-0.5">
+                            <Play size={8} fill="currentColor" /> Play Here
                           </span>
-                        )}
+                        </div>
                       </div>
-                      <h5 className="text-xs font-bold text-white line-clamp-2 leading-tight group-hover:text-emerald-300 transition-colors">
-                        {rel.title}
-                      </h5>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: Developer Notes & Timestamps */}
+            {activeTab === 'notes' && notesDoc && (
+              <div className="p-4 sm:p-5 space-y-4">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                      <FileText size={16} className="text-indigo-400" />
+                      <span>Developer Scratchpad & Timestamp Anchors</span>
+                    </h4>
+                    <p className="text-[11px] text-gray-400 mt-0.5">
+                      Notes are auto-saved locally. Click any timestamp to jump the video directly to that code concept.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setShowAddBookmark((v) => !v)}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
+                    >
+                      <Plus size={13} />
+                      <span>Bookmark ({formatDuration(currentTime)})</span>
+                    </button>
+                    <button
+                      onClick={() => exportNotesAsMarkdown(notesDoc)}
+                      className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-gray-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors border border-white/10"
+                      title="Download as .md file"
+                    >
+                      <Download size={13} />
+                      <span>Export .md</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Add Bookmark Form */}
+                {showAddBookmark && (
+                  <div className="p-3.5 rounded-xl border border-indigo-500/30 bg-indigo-950/20 space-y-2.5 animate-in fade-in">
+                    <div className="flex items-center justify-between text-xs font-bold text-indigo-300">
+                      <span>Anchor Note at {formatDuration(currentTime)}</span>
+                      <button onClick={() => setShowAddBookmark(false)} className="text-gray-400 hover:text-white">
+                        <X size={14} />
+                      </button>
                     </div>
-                    <div className="mt-2 pt-2 border-t border-white/5 flex items-center justify-between text-[10px] text-gray-400">
-                      <span className="truncate max-w-[120px]">{rel.channel}</span>
-                      <span className="text-emerald-400 font-bold flex items-center gap-0.5">
-                        <Play size={8} fill="currentColor" /> Play Here
-                      </span>
+                    <input
+                      type="text"
+                      value={newBookmarkText}
+                      onChange={(e) => setNewBookmarkText(e.target.value)}
+                      placeholder="Note takeaway (e.g. Setting up Docker compose & environment vars)..."
+                      className="w-full px-3 py-1.5 rounded-lg bg-black/60 border border-white/10 text-xs text-white placeholder-gray-500 outline-none focus:border-indigo-500"
+                    />
+                    <textarea
+                      value={newBookmarkCode}
+                      onChange={(e) => setNewBookmarkCode(e.target.value)}
+                      placeholder="Optional code snippet or CLI command..."
+                      rows={2}
+                      className="w-full px-3 py-1.5 rounded-lg bg-black/60 border border-white/10 text-xs text-emerald-300 font-mono placeholder-gray-500 outline-none focus:border-indigo-500"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        onClick={() => setShowAddBookmark(false)}
+                        className="px-2.5 py-1 text-xs text-gray-400 hover:text-white"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={handleAddBookmark}
+                        className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Save Anchor
+                      </button>
                     </div>
                   </div>
-                ))}
+                )}
+
+                {/* List of Timestamp Bookmarks */}
+                {notesDoc.bookmarks.length > 0 && (
+                  <div className="space-y-2">
+                    <h5 className="text-xs font-semibold text-gray-400">Timestamped Bookmarks</h5>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {notesDoc.bookmarks.map((bm) => (
+                        <div
+                          key={bm.id}
+                          className="p-2.5 rounded-xl bg-slate-900/80 border border-white/10 flex items-start justify-between gap-2 group hover:border-indigo-500/40 transition-colors"
+                        >
+                          <div
+                            onClick={() => seekToTimestamp(bm.timestamp)}
+                            className="flex-1 min-w-0 cursor-pointer"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[10px] font-mono font-bold flex items-center gap-0.5">
+                                <Play size={8} fill="currentColor" /> {bm.formattedTime}
+                              </span>
+                              <span className="text-xs font-medium text-white truncate">{bm.text}</span>
+                            </div>
+                            {bm.codeSnippet && (
+                              <pre className="mt-1 text-[10px] font-mono text-emerald-400 bg-black/60 p-1 rounded overflow-x-auto">
+                                {bm.codeSnippet}
+                              </pre>
+                            )}
+                          </div>
+                          <button
+                            onClick={() => handleDeleteBookmark(bm.id)}
+                            className="text-gray-500 hover:text-rose-400 p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                            title="Delete anchor"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Freeform Markdown Notes Textarea */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-gray-400">
+                    <span>Personal Scratchpad (Markdown supported)</span>
+                    <span className="text-[10px]">Saved to browser storage</span>
+                  </div>
+                  <textarea
+                    value={notesDoc.content}
+                    onChange={(e) => handleNotesChange(e.target.value)}
+                    placeholder="Type personal takeaways, architecture notes, or code patterns here..."
+                    rows={4}
+                    className="w-full p-3 rounded-xl bg-black/60 border border-white/10 text-xs text-gray-200 placeholder-gray-500 outline-none focus:border-indigo-500 font-mono transition-colors"
+                  />
+                </div>
               </div>
-            </div>
-          )}
+            )}
+
+            {/* TAB 3: Groq AI Video Takeaways & Key Concepts */}
+            {activeTab === 'ai-summary' && (
+              <div className="p-4 sm:p-5 space-y-4">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center border border-amber-500/30">
+                      <Sparkles size={16} />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                        <span>AI Video Takeaways & Technical Summary</span>
+                        {aiSummary?.difficulty && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-bold border border-indigo-500/30">
+                            {aiSummary.difficulty}
+                          </span>
+                        )}
+                      </h4>
+                      <p className="text-[11px] text-gray-400">
+                        Synthesized core prerequisites, architectural takeaways, and terminal commands.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {aiSummary && (
+                      <button
+                        onClick={handleCopyAiToNotes}
+                        className="px-3 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/40 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <FileText size={12} />
+                        <span>Save to My Notes</span>
+                      </button>
+                    )}
+                    <button
+                      onClick={handleFetchAiSummary}
+                      disabled={loadingAi}
+                      className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-gray-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors border border-white/10 disabled:opacity-50"
+                    >
+                      <RefreshCw size={12} className={loadingAi ? 'animate-spin text-amber-400' : ''} />
+                      <span>{loadingAi ? 'Generating...' : 'Regenerate'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {loadingAi && (
+                  <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
+                    <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+                    <p className="text-xs text-gray-400">Synthesizing developer key takeaways with Groq LLM...</p>
+                  </div>
+                )}
+
+                {aiError && !loadingAi && (
+                  <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-950/20 text-xs text-rose-300 flex items-center justify-between">
+                    <span>{aiError}</span>
+                    <button
+                      onClick={handleFetchAiSummary}
+                      className="px-2.5 py-1 rounded bg-rose-600 text-white font-bold cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {aiSummary && !loadingAi && (
+                  <div className="space-y-4 animate-in fade-in duration-200">
+                    {/* Overview */}
+                    <div className="p-3.5 rounded-xl bg-slate-900/90 border border-white/10">
+                      <h5 className="text-xs font-bold text-indigo-300 mb-1">Architecture & Tutorial Overview</h5>
+                      <p className="text-xs text-gray-200 leading-relaxed">{aiSummary.overview}</p>
+                    </div>
+
+                    {/* Prerequisites */}
+                    {aiSummary.prerequisites.length > 0 && (
+                      <div>
+                        <h5 className="text-xs font-semibold text-gray-400 mb-2">Prerequisites</h5>
+                        <div className="flex flex-wrap gap-1.5">
+                          {aiSummary.prerequisites.map((p, idx) => (
+                            <span
+                              key={idx}
+                              className="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-gray-300 flex items-center gap-1"
+                            >
+                              <CheckCircle2 size={11} className="text-emerald-400 shrink-0" />
+                              <span>{p}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Core Takeaways */}
+                    {aiSummary.keyTakeaways.length > 0 && (
+                      <div className="space-y-2">
+                        <h5 className="text-xs font-semibold text-gray-400">Core Technical Takeaways</h5>
+                        <div className="space-y-2">
+                          {aiSummary.keyTakeaways.map((t, idx) => (
+                            <div
+                              key={idx}
+                              className="p-3 rounded-xl bg-slate-900/60 border border-white/10 flex items-start gap-2.5"
+                            >
+                              <span className="w-5 h-5 rounded-full bg-indigo-500/20 text-indigo-400 text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 border border-indigo-500/30">
+                                {idx + 1}
+                              </span>
+                              <span className="text-xs text-gray-200 leading-snug">{t}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Code Snippets / Commands */}
+                    {aiSummary.codeSnippets.length > 0 && (
+                      <div className="space-y-2">
+                        <h5 className="text-xs font-semibold text-gray-400 flex items-center gap-1.5">
+                          <Code2 size={13} className="text-emerald-400" />
+                          <span>Code & Terminal Quickstart</span>
+                        </h5>
+                        <div className="space-y-1.5">
+                          {aiSummary.codeSnippets.map((c, idx) => (
+                            <div key={idx} className="relative group">
+                              <pre className="p-3 rounded-xl bg-black/80 border border-white/10 text-xs font-mono text-emerald-300 overflow-x-auto">
+                                {c}
+                              </pre>
+                              <button
+                                onClick={() => navigator.clipboard.writeText(c)}
+                                className="absolute right-2 top-2 px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] text-gray-300 transition-colors"
+                              >
+                                Copy
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -26,6 +26,12 @@ import { ContentRecord, TrackedChannel, ChannelPlaylist } from '../types';
 import { getAffinityCategories } from '../taxonomy';
 import { extractYouTubeVideoId, fetchYouTubeOEmbed } from '../universalYouTubeSearch';
 import { DEFAULT_CURATED_CHANNELS, DEFAULT_CURATED_PLAYLISTS } from './curatedChannels';
+import {
+  useWatchHistory,
+  getWatchProgress,
+  formatDuration,
+  watchItemToContentRecord,
+} from '../utils/watchHistory';
 
 function formatCreatorName(raw: string): string {
   return raw
@@ -288,6 +294,7 @@ export function ChannelHub({
   const [showAddCreatorForm, setShowAddCreatorForm] = useState(false);
   const [showAllGrid, setShowAllGrid] = useState(false);
   const [selectedDomainFilter, setSelectedDomainFilter] = useState<string>('All');
+  const { history: watchHistory, clear: clearWatchHistory } = useWatchHistory();
 
   // Deleted videos state
   const [deletedIds, setDeletedIds] = useState<string[]>(() => {
@@ -514,7 +521,7 @@ export function ChannelHub({
 
   // Available domain filters derived from channels
   const domainFilters = useMemo(() => {
-    const domains = new Set<string>(['All']);
+    const domains = new Set<string>(['All', '⚡ Dev Shorts']);
     channels.forEach((c) => {
       if (c.domain) domains.add(c.domain);
     });
@@ -524,7 +531,14 @@ export function ChannelHub({
   // Filter channels according to domain pill + live search query
   const filteredChannels = useMemo(() => {
     return channels.filter((c) => {
-      const matchesDomain = selectedDomainFilter === 'All' || c.domain === selectedDomainFilter;
+      let matchesDomain = selectedDomainFilter === 'All' || c.domain === selectedDomainFilter;
+      if (selectedDomainFilter === '⚡ Dev Shorts') {
+        matchesDomain =
+          Boolean(c.tags?.some((t) => t.includes('shorts') || t.includes('100s'))) ||
+          ['fireship', 'bytebytego', 'web dev simplified', 'theo'].some((k) =>
+            c.name.toLowerCase().includes(k)
+          );
+      }
       if (!matchesDomain) return false;
       if (!creatorSearchQuery.trim()) return true;
       const q = creatorSearchQuery.toLowerCase().trim();
@@ -958,6 +972,9 @@ export function ChannelHub({
         }
       : vid;
 
+    const watchProgress = getWatchProgress(vid.videoId);
+    const isResumable = watchProgress && watchProgress.currentTime > 5 && !watchProgress.completed;
+
     return (
       <div
         key={`${opts?.playlistContext?.id || 'vid'}-${vid.id || vid.videoId}`}
@@ -998,16 +1015,30 @@ export function ChannelHub({
               </span>
             )}
 
-            {opts?.accentTag && (
+            {isResumable ? (
+              <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-indigo-600/90 backdrop-blur-sm text-[10px] font-mono font-bold text-white flex items-center gap-1 shadow">
+                <Play size={8} fill="currentColor" /> {formatDuration(watchProgress.currentTime)}
+              </span>
+            ) : opts?.accentTag ? (
               <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-indigo-600/90 backdrop-blur-sm text-[10px] font-medium text-white">
                 {opts.accentTag}
               </span>
-            )}
+            ) : null}
 
             {vid.duration && (
               <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 backdrop-blur-sm text-[10px] font-mono font-medium text-white">
                 {Math.floor(vid.duration / 60)}:{String(vid.duration % 60).padStart(2, '0')}
               </span>
+            )}
+
+            {/* Bottom Watch Progress Bar */}
+            {watchProgress && watchProgress.progressPercent > 0 && (
+              <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/60 z-10">
+                <div
+                  className="h-full bg-indigo-500 transition-all duration-300"
+                  style={{ width: `${watchProgress.progressPercent}%` }}
+                />
+              </div>
             )}
           </div>
 
@@ -1048,10 +1079,10 @@ export function ChannelHub({
             {onPlayInModal && (
               <button
                 onClick={() => onPlayInModal(playTarget)}
-                className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"
               >
                 <Play size={11} fill="currentColor" />
-                <span>Watch</span>
+                <span>{isResumable ? 'Resume' : 'Watch'}</span>
               </button>
             )}
           </div>
@@ -1185,6 +1216,74 @@ export function ChannelHub({
           </button>
         ))}
       </div>
+
+      {/* Continue Watching / In-Progress Videos Shelf */}
+      {watchHistory.length > 0 && (
+        <div className="p-4 sm:p-5 rounded-2xl border border-indigo-500/20 bg-indigo-50/30 dark:bg-indigo-950/20 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-pulse" />
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <span>Continue Watching</span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-bold border border-indigo-500/30">
+                  {watchHistory.length} in progress
+                </span>
+              </h3>
+            </div>
+            <button
+              onClick={clearWatchHistory}
+              className="text-[11px] text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
+            >
+              Clear History
+            </button>
+          </div>
+
+          <div className="flex items-stretch gap-3 overflow-x-auto pb-2 scrollbar-thin">
+            {watchHistory.map((item) => (
+              <div
+                key={item.videoId}
+                onClick={() => onPlayInModal && onPlayInModal(watchItemToContentRecord(item))}
+                className="w-56 shrink-0 p-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111116] hover:border-indigo-500/50 hover:shadow-lg transition-all cursor-pointer group flex flex-col justify-between"
+              >
+                <div>
+                  <div className="relative w-full aspect-video rounded-lg bg-black overflow-hidden mb-2">
+                    <img
+                      src={item.thumbnailUrl || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`}
+                      alt={item.title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                    />
+                    <div className="absolute inset-0 bg-black/30 group-hover:bg-black/0 transition-colors" />
+                    <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="w-9 h-9 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow-lg">
+                        <Play size={14} fill="white" className="ml-0.5" />
+                      </div>
+                    </div>
+                    <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
+                      {formatDuration(item.currentTime)} / {formatDuration(item.duration)}
+                    </span>
+                    {/* Progress Bar */}
+                    <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/60">
+                      <div
+                        className="h-full bg-indigo-500"
+                        style={{ width: `${item.progressPercent}%` }}
+                      />
+                    </div>
+                  </div>
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white line-clamp-2 leading-tight group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                    {item.title}
+                  </h4>
+                </div>
+                <div className="mt-2 pt-2 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px] text-slate-500 dark:text-zinc-400">
+                  <span className="truncate max-w-[120px]">{item.channel}</span>
+                  <span className="text-indigo-600 dark:text-indigo-400 font-bold flex items-center gap-0.5">
+                    <Play size={8} fill="currentColor" /> Resume
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Empty Search Fallback */}
       {filteredChannels.length === 0 && creatorSearchQuery.trim() && (

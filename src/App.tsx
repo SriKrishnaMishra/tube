@@ -17,6 +17,7 @@ import { ThemeSelector } from './components/ThemeSelector';
 import { NotificationCenter } from './components/NotificationCenter';
 import { GlobalSearch } from './components/GlobalSearch';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
+import { RoadmapBuilder } from './components/RoadmapBuilder';
 import { Menu, RotateCcw, Sun, Moon } from 'lucide-react';
 
 export default function App() {
@@ -182,6 +183,13 @@ export default function App() {
         );
       case 'landing':
         return <LandingHero onGetStarted={() => setActiveTab('dashboard')} />;
+      case 'roadmaps':
+        return (
+          <RoadmapBuilder
+            records={filteredRecords}
+            onPlayInModal={(rec) => setActiveModalVideo(rec)}
+          />
+        );
       case 'dashboard':
         return <Dashboard stats={stats} onSimulate={addMockRecords} onPlayInModal={(rec) => setActiveModalVideo(rec)} />;
       case 'browser':
@@ -292,7 +300,7 @@ export default function App() {
                   <Menu size={20} />
                 </button>
                 <h1 className="text-sm font-semibold capitalize hidden md:block tracking-tight">
-                  {activeTab === 'channels' ? 'Channels & Playlists' : activeTab === 'browser' ? 'Content Browser' : activeTab}
+                  {activeTab === 'channels' ? 'Channels & Playlists' : activeTab === 'roadmaps' ? 'Curriculum Roadmaps' : activeTab === 'browser' ? 'Content Browser' : activeTab}
                 </h1>
               </div>
 

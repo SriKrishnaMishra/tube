@@ -40,14 +40,39 @@ export interface DashboardStats {
 export type TabId =
   | 'landing'
   | 'channels'
+  | 'roadmaps'
+  | 'browser'
+  | 'recommendations'
+  | 'discovery'
   | 'dashboard'
   | 'tracking'
   | 'blocking'
   | 'analytics'
-  | 'browser'
-  | 'recommendations'
-  | 'discovery'
   | 'settings';
+
+export interface RoadmapStep {
+  id: string;
+  videoId: string;
+  title: string;
+  channel: string;
+  thumbnailUrl?: string;
+  category?: string;
+  duration?: number;
+  completed?: boolean;
+  notes?: string;
+  addedAt: number;
+}
+
+export interface CurriculumRoadmap {
+  id: string;
+  title: string;
+  description: string;
+  domain: string;
+  targetRole: string;
+  steps: RoadmapStep[];
+  createdAt: number;
+  updatedAt: number;
+}
 
 export interface ChannelPlaylist {
   id: string;

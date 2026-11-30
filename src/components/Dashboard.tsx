@@ -1,6 +1,7 @@
 import { DashboardStats } from '../types';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-import { TrendingUp, Video, ShieldOff, Zap, RefreshCw } from 'lucide-react';
+import { TrendingUp, Video, ShieldOff, Zap, RefreshCw, Play, Clock } from 'lucide-react';
+import { useWatchHistory, watchItemToContentRecord, formatDuration } from '../utils/watchHistory';
 
 interface DashboardProps {
   stats: DashboardStats | null;
@@ -11,6 +12,8 @@ interface DashboardProps {
 const COLORS = ['#6366f1', '#8b5cf6', '#a78bfa', '#c4b5fd', '#818cf8', '#4f46e5'];
 
 export function Dashboard({ stats, onSimulate, onPlayInModal }: DashboardProps) {
+  const { history: watchHistory, clear: clearHistory } = useWatchHistory();
+
   if (!stats) return <div className="text-center py-20 text-gray-500">Loading...</div>;
 
   return (
@@ -23,12 +26,79 @@ export function Dashboard({ stats, onSimulate, onPlayInModal }: DashboardProps) 
         </div>
         <button
           onClick={onSimulate}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors"
+          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors cursor-pointer"
         >
           <RefreshCw size={14} />
           Simulate Activity
         </button>
       </div>
+
+      {/* Continue Watching Shelf (Appears when user has watched videos) */}
+      {watchHistory.length > 0 && (
+        <div className="p-4 sm:p-5 rounded-2xl border border-indigo-500/20 bg-indigo-50/20 dark:bg-indigo-950/20 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-pulse" />
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <span>Continue Watching</span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400 font-bold border border-indigo-500/30">
+                  {watchHistory.length} in progress
+                </span>
+              </h3>
+            </div>
+            <button
+              onClick={clearHistory}
+              className="text-xs text-gray-400 hover:text-rose-400 cursor-pointer"
+            >
+              Clear
+            </button>
+          </div>
+
+          <div className="flex items-stretch gap-3 overflow-x-auto pb-2 scrollbar-thin">
+            {watchHistory.slice(0, 10).map((item) => (
+              <div
+                key={item.videoId}
+                onClick={() => onPlayInModal && onPlayInModal(watchItemToContentRecord(item))}
+                className="w-56 shrink-0 p-2.5 rounded-xl border border-white/10 bg-slate-900/60 hover:border-indigo-500/50 hover:bg-slate-900 transition-all cursor-pointer group flex flex-col justify-between"
+              >
+                <div>
+                  <div className="relative w-full aspect-video rounded-lg bg-black overflow-hidden mb-2">
+                    <img
+                      src={item.thumbnailUrl || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`}
+                      alt={item.title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                    />
+                    <div className="absolute inset-0 bg-black/30 group-hover:bg-black/0 transition-colors" />
+                    <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow-lg">
+                        <Play size={12} fill="white" className="ml-0.5" />
+                      </div>
+                    </div>
+                    <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
+                      {formatDuration(item.currentTime)}
+                    </span>
+                    <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/60">
+                      <div
+                        className="h-full bg-indigo-500"
+                        style={{ width: `${item.progressPercent}%` }}
+                      />
+                    </div>
+                  </div>
+                  <h4 className="text-xs font-bold text-white line-clamp-2 leading-tight group-hover:text-indigo-300 transition-colors">
+                    {item.title}
+                  </h4>
+                </div>
+                <div className="mt-2 pt-2 border-t border-white/5 flex items-center justify-between text-[10px] text-gray-400">
+                  <span className="truncate max-w-[110px]">{item.channel}</span>
+                  <span className="text-indigo-400 font-bold flex items-center gap-0.5">
+                    <Play size={8} fill="currentColor" /> Resume
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

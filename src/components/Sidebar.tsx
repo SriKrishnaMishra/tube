@@ -12,6 +12,7 @@ import {
   Sparkles,
   Search,
   Tv,
+  Map,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -22,6 +23,7 @@ interface SidebarProps {
 
 const navItems: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'channels', label: 'Channels & Playlists', icon: <Tv size={18} className="text-rose-400" /> },
+  { id: 'roadmaps', label: 'Curriculum Roadmaps', icon: <Map size={18} className="text-amber-400" /> },
   { id: 'browser', label: 'Content Browser', icon: <Search size={18} /> },
   { id: 'recommendations', label: 'AI Recommendations', icon: <Sparkles size={18} /> },
   { id: 'discovery', label: 'Smart Discovery', icon: <Compass size={18} /> },

@@ -26,6 +26,7 @@ import {
   fetchYouTubeOEmbed,
   generateIntelligentFallbackCards,
 } from '../universalYouTubeSearch';
+import { getWatchProgress, formatDuration } from '../utils/watchHistory';
 
 interface ContentBrowserProps {
   records: ContentRecord[];
@@ -717,6 +718,9 @@ export function ContentBrowser({
                 record.url ||
                 `https://www.youtube.com/watch?v=${record.videoId}`;
 
+              const progress = getWatchProgress(record.videoId);
+              const isResumable = progress && progress.currentTime > 5 && !progress.completed;
+
               return (
                 <div
                   key={record.id}
@@ -752,10 +756,26 @@ export function ContentBrowser({
                         </div>
                       </div>
 
+                      {isResumable ? (
+                        <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-indigo-600/90 backdrop-blur-sm text-[10px] font-mono font-bold text-white flex items-center gap-1 shadow">
+                          <Play size={8} fill="currentColor" /> {formatDuration(progress.currentTime)}
+                        </span>
+                      ) : null}
+
                       {record.duration && (
                         <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 backdrop-blur-sm text-[10px] font-mono font-medium text-white">
                           {Math.floor(record.duration / 60)}:{String(record.duration % 60).padStart(2, '0')}
                         </span>
+                      )}
+
+                      {/* Progress bar */}
+                      {progress && progress.progressPercent > 0 && (
+                        <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/60 z-10">
+                          <div
+                            className="h-full bg-indigo-500"
+                            style={{ width: `${progress.progressPercent}%` }}
+                          />
+                        </div>
                       )}
                     </div>
 
@@ -810,10 +830,10 @@ export function ContentBrowser({
                       {onPlayInModal && (
                         <button
                           onClick={() => onPlayInModal(record)}
-                          className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"
                         >
                           <Play size={11} fill="currentColor" />
-                          <span>Watch</span>
+                          <span>{isResumable ? 'Resume' : 'Watch'}</span>
                         </button>
                       )}
                     </div>
