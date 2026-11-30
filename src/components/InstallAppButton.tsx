@@ -56,7 +56,7 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
   const [allIps, setAllIps] = useState<string[]>(['10.92.107.204']);
   const [port, setPort] = useState<number>(3000);
   const [cloudflareUrl, setCloudflareUrl] = useState<string>('');
-  const [urlMode, setUrlMode] = useState<'cloudflare' | 'local'>('cloudflare');
+  const [urlMode, setUrlMode] = useState<'apk' | 'cloudflare' | 'local'>('apk');
   const [customUrl, setCustomUrl] = useState<string>('');
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
@@ -73,7 +73,6 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
         if (data.port) setPort(data.port);
         if (data.cloudflareUrl) {
           setCloudflareUrl(data.cloudflareUrl);
-          setUrlMode('cloudflare');
         }
       }
     } catch (e) {
@@ -85,10 +84,14 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
     fetchNetworkInfo();
   }, [fetchNetworkInfo]);
 
+  const APK_RELEASE_URL = 'https://github.com/SriKrishnaMishra/tube/releases/latest/download/DevTube.apk';
+
   // Determine active mobile URL
   const activeBaseUrl =
-    urlMode === 'cloudflare' && cloudflareUrl
-      ? cloudflareUrl
+    urlMode === 'apk'
+      ? APK_RELEASE_URL
+      : urlMode === 'cloudflare'
+      ? cloudflareUrl || (typeof window !== 'undefined' ? window.location.origin : `http://${detectedIp}:${port}`)
       : `http://${detectedIp}:${port}`;
 
   const mobileUrl = customUrl.trim() || activeBaseUrl;
@@ -293,33 +296,51 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
               {/* TAB 1: Mobile Phone QR Scanner */}
               {activeTab === 'mobile' && (
                 <div className="space-y-4 animate-in fade-in duration-150">
-                  {/* Connection Selector */}
-                  {cloudflareUrl && (
-                    <div className="flex items-center justify-center gap-2 p-1.5 rounded-2xl bg-black/40 border border-white/10 text-xs">
-                      <button
-                        onClick={() => setUrlMode('cloudflare')}
-                        className={`px-3 py-1.5 rounded-xl font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                          urlMode === 'cloudflare'
-                            ? 'bg-emerald-600 text-white shadow'
-                            : 'text-gray-400 hover:text-white'
-                        }`}
-                      >
-                        <Sparkles size={13} className="text-emerald-300" />
-                        <span>Cloudflare HTTPS (Global)</span>
-                      </button>
-                      <button
-                        onClick={() => setUrlMode('local')}
-                        className={`px-3 py-1.5 rounded-xl font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                          urlMode === 'local'
-                            ? 'bg-indigo-600 text-white shadow'
-                            : 'text-gray-400 hover:text-white'
-                        }`}
-                      >
-                        <Wifi size={13} />
-                        <span>Local Wi-Fi</span>
-                      </button>
-                    </div>
-                  )}
+                  {/* Connection Selector (Always Visible: APK / Live Web / Local Wi-Fi) */}
+                  <div className="flex items-center justify-center gap-1.5 p-1.5 rounded-2xl bg-black/40 border border-white/10 text-[11px] sm:text-xs flex-wrap">
+                    <button
+                      onClick={() => {
+                        setCustomUrl('');
+                        setUrlMode('apk');
+                      }}
+                      className={`px-3 py-1.5 rounded-xl font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                        urlMode === 'apk'
+                          ? 'bg-indigo-600 text-white shadow'
+                          : 'text-gray-400 hover:text-white'
+                      }`}
+                    >
+                      <Download size={13} />
+                      <span>Android APK</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setCustomUrl('');
+                        setUrlMode('cloudflare');
+                      }}
+                      className={`px-3 py-1.5 rounded-xl font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                        urlMode === 'cloudflare'
+                          ? 'bg-emerald-600 text-white shadow'
+                          : 'text-gray-400 hover:text-white'
+                      }`}
+                    >
+                      <Sparkles size={13} className="text-emerald-300" />
+                      <span>{cloudflareUrl ? 'Cloudflare Tunnel' : 'Live Web'}</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setCustomUrl('');
+                        setUrlMode('local');
+                      }}
+                      className={`px-3 py-1.5 rounded-xl font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                        urlMode === 'local'
+                          ? 'bg-slate-700 text-white shadow'
+                          : 'text-gray-400 hover:text-white'
+                      }`}
+                    >
+                      <Wifi size={13} />
+                      <span>Local Wi-Fi</span>
+                    </button>
+                  </div>
 
                   {/* High Contrast Clean QR Code Card */}
                   <div className="p-5 rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.04] to-black/40 flex flex-col items-center text-center">
@@ -340,7 +361,11 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
 
                     <p className="text-xs text-emerald-300 font-semibold mt-3 flex items-center gap-1.5">
                       <QrCode size={14} />
-                      <span>Point your phone camera to stream immediately</span>
+                      <span>
+                        {urlMode === 'apk'
+                          ? 'Scan with phone camera to download DevTube.apk'
+                          : 'Point your phone camera to stream immediately'}
+                      </span>
                     </p>
 
                     {/* URL Bar & Instant Actions */}
