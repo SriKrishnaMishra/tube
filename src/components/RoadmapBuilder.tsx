@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import confetti from 'canvas-confetti';
 import {
   Map,
@@ -531,8 +532,8 @@ export function RoadmapBuilder({ records, onPlayInModal }: RoadmapBuilderProps) 
       )}
 
       {/* Modal: Create Roadmap */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-[99999] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+      {showCreateModal && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[99999] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="w-full max-w-md rounded-3xl border border-indigo-500/30 bg-[#0c0d18] text-white p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold flex items-center gap-2">
@@ -613,12 +614,13 @@ export function RoadmapBuilder({ records, onPlayInModal }: RoadmapBuilderProps) 
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Modal: Add Video Step */}
-      {showAddVideoModal && (
-        <div className="fixed inset-0 z-[99999] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+      {showAddVideoModal && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[99999] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="w-full max-w-md rounded-3xl border border-indigo-500/30 bg-[#0c0d18] text-white p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold flex items-center gap-2">
@@ -672,7 +674,8 @@ export function RoadmapBuilder({ records, onPlayInModal }: RoadmapBuilderProps) 
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

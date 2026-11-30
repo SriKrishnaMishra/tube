@@ -47,6 +47,7 @@ import { rankRecommendations } from '../recommendationEngine';
 import { TaxonomyBar } from './TaxonomyBar';
 import { DateFilterBar } from './DateFilterBar';
 import { DOMAINS, getCategoryById } from '../taxonomy';
+import { formatDuration } from '../utils/watchHistory';
 
 interface AIRecommendationsProps {
   stats: DashboardStats | null;
@@ -1140,7 +1141,7 @@ export function AIRecommendations({
                       {/* Duration Tag */}
                       {rec.duration && (
                         <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-black/85 text-[10px] font-mono font-bold text-white shadow">
-                          {Math.floor(rec.duration / 60)}:{String(rec.duration % 60).padStart(2, '0')}
+                          {formatDuration(rec.duration)}
                         </span>
                       )}
                     </div>

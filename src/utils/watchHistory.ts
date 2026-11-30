@@ -128,13 +128,61 @@ export function clearWatchHistory(): void {
 }
 
 /**
- * Format seconds into HH:MM:SS or MM:SS string.
+ * Format seconds, numeric string, or ISO-8601 duration into standard H:MM:SS or M:SS string.
+ * Correctly displays multi-hour masterclasses (e.g. 21600s -> 6:00:00, 13900s -> 3:51:40).
  */
-export function formatDuration(seconds: number): string {
-  if (!seconds || isNaN(seconds) || seconds < 0) return '0:00';
-  const hrs = Math.floor(seconds / 3600);
-  const mins = Math.floor((seconds % 3600) / 60);
-  const secs = Math.floor(seconds % 60);
+export function formatDuration(input?: number | string | null): string {
+  if (input === undefined || input === null || input === '') return '0:00';
+
+  let totalSeconds = 0;
+
+  if (typeof input === 'number') {
+    if (isNaN(input) || input < 0) return '0:00';
+    totalSeconds = Math.round(input);
+  } else if (typeof input === 'string') {
+    const trimmed = input.trim();
+    if (!trimmed) return '0:00';
+
+    // If it's already a formatted time like "1:23:45" or "14:20"
+    if (trimmed.includes(':')) {
+      const parts = trimmed.split(':').map((p) => parseInt(p, 10));
+      if (parts.every((p) => !isNaN(p))) {
+        if (parts.length === 3) {
+          totalSeconds = parts[0] * 3600 + parts[1] * 60 + parts[2];
+        } else if (parts.length === 2) {
+          totalSeconds = parts[0] * 60 + parts[1];
+        } else {
+          return trimmed;
+        }
+      } else {
+        return trimmed;
+      }
+    }
+    // ISO 8601 duration (e.g. PT1H30M15S)
+    else if (trimmed.startsWith('P') || trimmed.startsWith('p')) {
+      const match = trimmed.toUpperCase().match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+      if (match) {
+        const hrs = parseInt(match[1] || '0', 10);
+        const mins = parseInt(match[2] || '0', 10);
+        const secs = parseInt(match[3] || '0', 10);
+        totalSeconds = hrs * 3600 + mins * 60 + secs;
+      } else {
+        const parsed = Number(trimmed);
+        if (!isNaN(parsed)) totalSeconds = Math.round(parsed);
+      }
+    } else {
+      const parsed = Number(trimmed);
+      if (!isNaN(parsed) && parsed >= 0) {
+        totalSeconds = Math.round(parsed);
+      } else {
+        return '0:00';
+      }
+    }
+  }
+
+  const hrs = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = Math.floor(totalSeconds % 60);
 
   if (hrs > 0) {
     return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;

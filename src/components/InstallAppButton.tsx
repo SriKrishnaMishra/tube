@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import {
   Download,
@@ -221,10 +222,10 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
         </button>
       )}
 
-      {/* Modern, Beautiful, Elegant Redesigned Mobile Scanner Modal */}
-      {showModal && (
+      {/* Modern, Beautiful, Elegant Redesigned Mobile Scanner Modal (Portaled to document.body to avoid sidebar CSS transform trapping) */}
+      {showModal && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[100000] overflow-y-auto p-3 sm:p-6 bg-black/80 backdrop-blur-md flex items-center justify-center animate-in fade-in duration-150"
+          className="fixed inset-0 z-[100000] overflow-y-auto p-3 sm:p-6 bg-black/85 backdrop-blur-md flex items-center justify-center animate-in fade-in duration-150"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowModal(false);
           }}
@@ -344,7 +345,7 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
 
                   {/* Clean, Non-Overflowing QR Code Card */}
                   <div className="p-3.5 sm:p-4 rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.04] to-black/40 flex flex-col items-center text-center w-full overflow-hidden">
-                    <div className="w-36 h-36 xs:w-40 xs:h-40 sm:w-44 sm:h-44 max-w-[85%] p-2 sm:p-2.5 bg-white rounded-2xl shadow-xl flex items-center justify-center mx-auto my-1 border-2 border-emerald-400/30 overflow-hidden shrink-0">
+                    <div className="w-40 h-40 sm:w-44 sm:h-44 max-w-[85%] p-2.5 bg-white rounded-2xl shadow-xl flex items-center justify-center mx-auto my-1 border-2 border-emerald-400/30 overflow-hidden shrink-0">
                       {qrCodeDataUrl ? (
                         <img
                           src={qrCodeDataUrl}
@@ -451,7 +452,7 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
                         1
                       </div>
                       <span className="text-xs font-bold text-white">Scan QR</span>
-                      <span className="text-[10px] text-gray-400">Camera App</span>
+                      <span className="text-[10px] text-gray-400">Camera</span>
                     </div>
 
                     <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex flex-col items-center">
@@ -544,7 +545,8 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

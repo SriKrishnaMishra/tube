@@ -764,7 +764,7 @@ export function ContentBrowser({
 
                       {record.duration && (
                         <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/85 backdrop-blur-sm text-[10px] font-mono text-white">
-                          {Math.floor(record.duration / 60)}:{String(record.duration % 60).padStart(2, '0')}
+                          {formatDuration(record.duration)}
                         </span>
                       )}
 

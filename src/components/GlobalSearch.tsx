@@ -3,6 +3,7 @@ import { Search, Play, ExternalLink, X, Flame, ShieldCheck, Globe, Link2, Sparkl
 import { ContentRecord } from '../types';
 import { RealtimeSearchEngine, SearchResult } from '../searchEngine';
 import { extractYouTubeVideoId, fetchYouTubeOEmbed, searchUniversalYouTube } from '../universalYouTubeSearch';
+import { formatDuration } from '../utils/watchHistory';
 
 interface GlobalSearchProps {
   records: ContentRecord[];
@@ -455,7 +456,7 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                         />
                         {res.record.duration && (
                           <span className="absolute bottom-0.5 right-0.5 px-1 py-0.2 rounded bg-black/80 text-[8px] font-mono text-white">
-                            {Math.floor(res.record.duration / 60)}:{String(res.record.duration % 60).padStart(2, '0')}
+                            {formatDuration(res.record.duration)}
                           </span>
                         )}
                       </div>
