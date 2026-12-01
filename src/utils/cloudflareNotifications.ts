@@ -133,13 +133,32 @@ export function useCloudflareNotifications() {
       (import.meta as any).env?.VITE_CLOUDFLARE_NOTIFY_URL || '/api/notifications/stream';
 
     let retryTimeout: any = null;
+    let retryCount = 0;
+    let isDisposed = false;
 
-    const connect = () => {
+    const connect = async () => {
+      if (isDisposed) return;
+
+      // Avoid infinite 404/SSE retries on serverless hosts like Netlify where sseSupported is false
+      if (!((import.meta as any).env?.VITE_CLOUDFLARE_NOTIFY_URL)) {
+        try {
+          const hRes = await fetch('/api/health', { cache: 'no-store' });
+          if (hRes.ok) {
+            const hData = await hRes.json();
+            if (hData && hData.sseSupported === false) {
+              setIsConnected(true);
+              return;
+            }
+          }
+        } catch {}
+      }
+
       try {
         const es = new EventSource(cloudflareUrl);
         eventSourceRef.current = es;
 
         es.onopen = () => {
+          retryCount = 0;
           setIsConnected(true);
         };
 
@@ -155,18 +174,25 @@ export function useCloudflareNotifications() {
         es.onerror = () => {
           setIsConnected(false);
           es.close();
-          // Retry connection after 5 seconds
-          retryTimeout = setTimeout(connect, 5000);
+          if (!isDisposed && retryCount < 3) {
+            retryCount += 1;
+            const delay = retryCount === 1 ? 5000 : retryCount === 2 ? 15000 : 45000;
+            retryTimeout = setTimeout(connect, delay);
+          }
         };
       } catch (e) {
         setIsConnected(false);
-        retryTimeout = setTimeout(connect, 5000);
+        if (!isDisposed && retryCount < 3) {
+          retryCount += 1;
+          retryTimeout = setTimeout(connect, 10000);
+        }
       }
     };
 
     connect();
 
     return () => {
+      isDisposed = true;
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
       }

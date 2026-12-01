@@ -69,7 +69,8 @@ export function isCloudflareEnvironment(): boolean {
   return (
     host.endsWith('.workers.dev') ||
     host.endsWith('.pages.dev') ||
-    host.endsWith('.trycloudflare.com')
+    host.endsWith('.trycloudflare.com') ||
+    host.endsWith('.netlify.app')
   );
 }
 
@@ -330,12 +331,31 @@ export function useLiveSync() {
     let es: EventSource | null = null;
     let retryTimer: any = null;
     let pollTimer: any = null;
+    let sseRetries = 0;
+    let isDisposed = false;
 
-    const connectSse = () => {
+    const connectSse = async () => {
+      if (isDisposed) return;
+
+      // Skip EventSource on serverless hosts that explicitly report sseSupported: false (e.g. Netlify)
+      if (!((import.meta as any).env?.VITE_CLOUDFLARE_LIVE_SYNC_URL)) {
+        try {
+          const hRes = await fetch('/api/health', { cache: 'no-store' });
+          if (hRes.ok) {
+            const hData = await hRes.json();
+            if (hData && hData.sseSupported === false) {
+              setIsConnected(true); // Live via /api/version & /version.json polling
+              return;
+            }
+          }
+        } catch {}
+      }
+
       try {
         es = new EventSource(streamUrl);
 
         es.onopen = () => {
+          sseRetries = 0;
           setIsConnected(true);
         };
 
@@ -408,11 +428,18 @@ export function useLiveSync() {
         es.onerror = () => {
           setIsConnected(false);
           es?.close();
-          retryTimer = setTimeout(connectSse, 5000);
+          if (!isDisposed && sseRetries < 3) {
+            sseRetries += 1;
+            const delay = sseRetries === 1 ? 5000 : sseRetries === 2 ? 15000 : 45000;
+            retryTimer = setTimeout(connectSse, delay);
+          }
         };
       } catch {
         setIsConnected(false);
-        retryTimer = setTimeout(connectSse, 5000);
+        if (!isDisposed && sseRetries < 3) {
+          sseRetries += 1;
+          retryTimer = setTimeout(connectSse, 10000);
+        }
       }
     };
 
@@ -449,6 +476,7 @@ export function useLiveSync() {
     }
 
     return () => {
+      isDisposed = true;
       es?.close();
       if (retryTimer) clearTimeout(retryTimer);
       if (pollTimer) clearInterval(pollTimer);

@@ -12,6 +12,7 @@ const config = {
       'youtu.be',
       '*.workers.dev',
       '*.pages.dev',
+      '*.netlify.app',
       '*.trycloudflare.com',
       '*.github.io',
     ],

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { TabId, ThemeMode, ContentRecord, BlockRule, DashboardStats } from './types';
 import { generateMockRecords, computeStats, shouldBlock } from './store';
 import { THEMES } from './themeConfig';
@@ -150,9 +150,11 @@ export default function App() {
     return () => window.removeEventListener(CUSTOM_VIDEOS_UPDATED_EVENT, handleCustomVideosUpdated);
   }, []);
 
+  const deepLinkHandledRef = useRef(false);
+
   // Universal YouTube URL Interceptor & Deep Linking (?v=VIDEO_ID or ?url=URL)
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || deepLinkHandledRef.current || records.length === 0) return;
     const params = new URLSearchParams(window.location.search);
     const targetQuery =
       params.get('v') ||
@@ -161,10 +163,18 @@ export default function App() {
       params.get('play') ||
       (window.location.pathname.startsWith('/watch') ? params.get('v') : null);
 
-    if (!targetQuery) return;
+    if (!targetQuery) {
+      deepLinkHandledRef.current = true;
+      return;
+    }
 
     const extractedId = extractYouTubeVideoId(targetQuery);
-    if (!extractedId) return;
+    if (!extractedId) {
+      deepLinkHandledRef.current = true;
+      return;
+    }
+
+    deepLinkHandledRef.current = true;
 
     // Check if it's already in loaded catalog
     const existing = records.find((r) => r.videoId === extractedId);
