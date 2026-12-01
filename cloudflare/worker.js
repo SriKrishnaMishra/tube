@@ -55,6 +55,27 @@ export default {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
+    // 0. Dynamic SEO Sitemap for Google Search Console (/sitemap.xml)
+    if (url.pathname === "/sitemap.xml") {
+      const today = new Date().toISOString().split("T")[0];
+      const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>${url.origin}/</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>`;
+      return new Response(sitemapXml, {
+        headers: {
+          ...CORS_HEADERS,
+          "Content-Type": "application/xml; charset=utf-8",
+          "Cache-Control": "public, max-age=3600",
+        },
+      });
+    }
+
     // 1. Health & Info
     if (url.pathname === "/health" || url.pathname === "/api/health") {
       return new Response(
