@@ -453,17 +453,18 @@ export function VideoPlayerModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleClose, viewMode]);
 
-  if (!activeRecord) return null;
-
-  const handlePlayRelated = (newRec: ContentRecord) => {
-    saveCurrentProgress();
-    setIsEnded(false);
-    setAutoPlayCountdown(null);
-    setActiveRecord(newRec);
-    if (onSelectVideo) {
-      onSelectVideo(newRec);
-    }
-  };
+  const handlePlayRelated = useCallback(
+    (newRec: ContentRecord) => {
+      saveCurrentProgress();
+      setIsEnded(false);
+      setAutoPlayCountdown(null);
+      setActiveRecord(newRec);
+      if (onSelectVideo) {
+        onSelectVideo(newRec);
+      }
+    },
+    [saveCurrentProgress, onSelectVideo]
+  );
 
   const handleNextVideo = () => {
     if (relatedVideos.length > 0) {
@@ -471,9 +472,9 @@ export function VideoPlayerModal({
     }
   };
 
-  // Auto-play countdown timer when video reaches the end
+  // Auto-play countdown timer when video reaches the end (declared BEFORE early return to obey Rules of Hooks)
   useEffect(() => {
-    if (!isEnded || autoPlayCountdown === null) return;
+    if (!activeRecord || !isEnded || autoPlayCountdown === null) return;
     if (autoPlayCountdown <= 0) {
       if (relatedVideos.length > 0) {
         handlePlayRelated(relatedVideos[0]);
@@ -484,7 +485,9 @@ export function VideoPlayerModal({
       setAutoPlayCountdown((prev) => (prev !== null && prev > 0 ? prev - 1 : null));
     }, 1000);
     return () => clearTimeout(timer);
-  }, [isEnded, autoPlayCountdown, relatedVideos]);
+  }, [activeRecord, isEnded, autoPlayCountdown, relatedVideos, handlePlayRelated]);
+
+  if (!activeRecord) return null;
 
   const PROXY_MIRRORS = [
     `https://piped.video/embed/${activeRecord.videoId}`,
@@ -566,7 +569,7 @@ export function VideoPlayerModal({
             ref={iframeRef}
             src={currentEmbedUrl}
             title={activeRecord.title}
-            referrerPolicy="no-referrer-when-downgrade"
+            referrerPolicy="strict-origin-when-cross-origin"
             sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-storage-access-by-user-activation"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             allowFullScreen
@@ -791,7 +794,7 @@ export function VideoPlayerModal({
                 ref={iframeRef}
                 src={currentEmbedUrl}
                 title={activeRecord.title}
-                referrerPolicy="no-referrer-when-downgrade"
+                referrerPolicy="strict-origin-when-cross-origin"
                 sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-storage-access-by-user-activation"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 allowFullScreen
