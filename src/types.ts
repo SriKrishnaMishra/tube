@@ -18,6 +18,8 @@ export interface ContentRecord {
   tags?: string[];
   playlistId?: string;
   playlistTitle?: string;
+  startTime?: number;
+  isPremiumLink?: boolean;
 }
 
 export interface BlockRule {

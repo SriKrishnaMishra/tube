@@ -14,8 +14,17 @@ import { NotificationCenter } from './components/NotificationCenter';
 import { GlobalSearch } from './components/GlobalSearch';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { RoadmapBuilder } from './components/RoadmapBuilder';
-import { extractYouTubeVideoId, fetchYouTubeOEmbed } from './universalYouTubeSearch';
-import { Menu, RotateCcw, Sun, Moon, Tv, Map, Search, Sparkles, LayoutDashboard } from 'lucide-react';
+import { PasteLinkModal } from './components/PasteLinkModal';
+import { LiveSyncModal } from './components/LiveSyncModal';
+import {
+  extractYouTubeVideoId,
+  extractYouTubeStartTime,
+  fetchYouTubeOEmbed,
+  isYouTubePremiumOrMusicUrl,
+} from './universalYouTubeSearch';
+import { getStoredCustomVideos, CUSTOM_VIDEOS_UPDATED_EVENT } from './utils/customVideoStorage';
+import { useLiveSync } from './utils/liveSync';
+import { Menu, RotateCcw, Sun, Moon, Tv, Map, Search, Sparkles, LayoutDashboard, Link2, Radio } from 'lucide-react';
 
 const mobileBottomNavItems: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'channels', label: 'Studios', icon: <Tv size={18} /> },
@@ -36,7 +45,10 @@ export default function App() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeModalVideo, setActiveModalVideo] = useState<ContentRecord | null>(null);
+  const [isPasteModalOpen, setIsPasteModalOpen] = useState(false);
+  const [isLiveSyncModalOpen, setIsLiveSyncModalOpen] = useState(false);
   const [focusedCreator, setFocusedCreator] = useState<string | null>(null);
+  const liveSync = useLiveSync();
   const [deletedVideoIds, setDeletedVideoIds] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('deleted-video-ids');
@@ -90,7 +102,10 @@ export default function App() {
     setDeletedVideoIds([]);
 
     const catalog = generateMockRecords(35);
-    setRecords(catalog);
+    const custom = getStoredCustomVideos();
+    const customIds = new Set(custom.map((c) => c.videoId));
+    const combined = [...custom, ...catalog.filter((c) => !customIds.has(c.videoId))];
+    setRecords(combined);
 
     // Dispatch real-time Cloudflare notification alert
     fetch('/api/notifications/broadcast', {
@@ -121,6 +136,20 @@ export default function App() {
     loadAllCatalogRecords();
   }, [loadAllCatalogRecords]);
 
+  // Synchronize when custom videos are added or removed anywhere in the app
+  useEffect(() => {
+    const handleCustomVideosUpdated = () => {
+      const custom = getStoredCustomVideos();
+      setRecords((prev) => {
+        const customIds = new Set(custom.map((c) => c.videoId));
+        const filteredPrev = prev.filter((r) => !customIds.has(r.videoId));
+        return [...custom, ...filteredPrev];
+      });
+    };
+    window.addEventListener(CUSTOM_VIDEOS_UPDATED_EVENT, handleCustomVideosUpdated);
+    return () => window.removeEventListener(CUSTOM_VIDEOS_UPDATED_EVENT, handleCustomVideosUpdated);
+  }, []);
+
   // Universal YouTube URL Interceptor & Deep Linking (?v=VIDEO_ID or ?url=URL)
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -149,14 +178,16 @@ export default function App() {
       id: `redirect-${extractedId}-${Date.now()}`,
       videoId: extractedId,
       title: `YouTube Video (${extractedId})`,
-      channel: 'YouTube Video',
-      domain: 'Universal YouTube',
+      channel: 'YouTube Creator',
+      domain: 'AI & Machine Learning',
       category: 'Direct URL Stream',
       subcategoryId: 1,
       duration: 600,
       timestamp: Date.now(),
       source: 'search',
-      thumbnailUrl: `https://i.ytimg.com/vi/${extractedId}/hqdefault.jpg`,
+      startTime: extractYouTubeStartTime(targetQuery) ?? undefined,
+      isPremiumLink: isYouTubePremiumOrMusicUrl(targetQuery),
+      thumbnailUrl: `https://i.ytimg.com/vi/${extractedId}/mqdefault.jpg`,
       url: `https://www.youtube.com/watch?v=${extractedId}`,
     };
     setActiveModalVideo(universalRecord);
@@ -396,6 +427,31 @@ export default function App() {
 
               {/* Right Action Bar */}
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                {/* Dedicated Universal YouTube / Premium Link Button */}
+                <button
+                  onClick={() => setIsPasteModalOpen(true)}
+                  className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 via-indigo-500 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-bold transition-all shadow-md shadow-indigo-600/20 cursor-pointer shrink-0"
+                  title="Paste any YouTube or YouTube Premium video link to stream ad-free on website"
+                >
+                  <Link2 size={13} className="shrink-0" />
+                  <span className="hidden sm:inline">Paste Link</span>
+                </button>
+
+                {/* Live Sync & Cloudflare / APK Reload Pill */}
+                <button
+                  onClick={() => setIsLiveSyncModalOpen(true)}
+                  className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 dark:text-emerald-300 text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                  title="Real-time APK & Cloudflare live reload settings"
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      liveSync.isConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
+                    }`}
+                  />
+                  <Radio size={12} className="shrink-0 hidden sm:inline" />
+                  <span className="hidden md:inline">Live Sync</span>
+                </button>
+
                 <button
                   onClick={loadAllCatalogRecords}
                   className="hidden sm:flex text-xs px-2.5 py-1.5 rounded-lg border border-black/10 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/5 transition-colors font-medium items-center gap-1.5 cursor-pointer shrink-0"
@@ -448,6 +504,49 @@ export default function App() {
         allRecords={filteredRecords}
         onSelectVideo={(rec) => setActiveModalVideo(rec)}
       />
+
+      {/* Universal YouTube & YouTube Premium Link Paster Modal */}
+      <PasteLinkModal
+        isOpen={isPasteModalOpen}
+        onClose={() => setIsPasteModalOpen(false)}
+        onPlayInModal={(rec) => setActiveModalVideo(rec)}
+        onVideoAdded={(rec) => {
+          setRecords((prev) => [rec, ...prev.filter((r) => r.videoId !== rec.videoId)]);
+        }}
+      />
+
+      {/* Real-Time APK & Cloudflare Live Sync Control Modal */}
+      <LiveSyncModal
+        isOpen={isLiveSyncModalOpen}
+        onClose={() => setIsLiveSyncModalOpen(false)}
+        isConnected={liveSync.isConnected}
+        autoReload={liveSync.autoReload}
+        onToggleAutoReload={liveSync.toggleAutoReload}
+        savedLiveUrl={liveSync.savedLiveUrl}
+        onSaveLiveUrl={liveSync.updateSavedLiveUrl}
+        cloudflareStatus={liveSync.cloudflareStatus}
+        isReloadingCloudflare={liveSync.isReloadingCloudflare}
+        onTriggerGlobalReload={liveSync.triggerGlobalReload}
+        onTriggerCloudflareReload={liveSync.triggerCloudflareReload}
+        onCheckUpdates={liveSync.checkForUpdates}
+        buildId={liveSync.buildId}
+        isNativeApk={liveSync.isNativeApk}
+        isCloudflare={liveSync.isCloudflare}
+      />
+
+      {/* Floating Auto-Reload Live Update Banner */}
+      {liveSync.updateBanner && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100001] px-4 py-2.5 rounded-2xl bg-emerald-950/95 border border-emerald-400/50 text-emerald-100 text-xs font-bold shadow-2xl flex items-center gap-2.5 backdrop-blur-xl animate-in slide-in-from-top-3 duration-200">
+          <RotateCcw size={14} className="text-emerald-400 animate-spin shrink-0" />
+          <span>{liveSync.updateBanner}</span>
+          <button
+            onClick={liveSync.dismissUpdateBanner}
+            className="text-emerald-300/70 hover:text-white ml-1 cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
     </div>
   );
 }

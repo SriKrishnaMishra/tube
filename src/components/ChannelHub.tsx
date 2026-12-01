@@ -33,6 +33,7 @@ import {
   watchItemToContentRecord,
 } from '../utils/watchHistory';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
+import { saveCustomVideo } from '../utils/customVideoStorage';
 
 function formatCreatorName(raw: string): string {
   return raw
@@ -930,9 +931,9 @@ export function ChannelHub({
       id: `custom-vid-${vidId}-${Date.now()}`,
       videoId: vidId,
       url: `https://www.youtube.com/watch?v=${vidId}`,
-      thumbnailUrl: `https://i.ytimg.com/vi/${vidId}/hqdefault.jpg`,
+      thumbnailUrl: getVideoThumbnail(vidId),
       title: meta?.title || `${activeChannel.name}: Custom Video Tutorial (${vidId})`,
-      channel: activeChannel.name,
+      channel: meta?.author || activeChannel.name,
       domain: activeChannel.domain,
       category: activeChannel.category || 'Direct Search',
       subcategoryId: activeChannel.subcategoryId || 1,
@@ -944,6 +945,7 @@ export function ChannelHub({
       tags: [activeChannel.name.toLowerCase(), 'custom-video'],
     };
 
+    saveCustomVideo(newVid);
     setCustomVideos((prev) => [newVid, ...prev]);
     if (onAddCustomVideo) onAddCustomVideo(newVid);
     setCustomVideoUrl('');

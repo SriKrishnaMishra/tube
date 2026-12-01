@@ -317,7 +317,7 @@ def api_search_videos(q: str = "", limit: int = 12):
 
 @app.get("/api/network-info")
 def api_network_info():
-    """Returns local network IPv4 addresses and connection URL for mobile QR code scanning."""
+    """Returns local network IPv4 addresses, active Cloudflare tunnel, and production URL."""
     import socket
     hostname = socket.gethostname()
     candidate_ips = []
@@ -329,39 +329,391 @@ def api_network_info():
     except Exception:
         pass
 
-    # Detect primary active non-loopback IP
     if not candidate_ips:
-        candidate_ips = ["10.251.69.204"]
+        candidate_ips = ["10.92.107.204"]
 
     primary_ip = candidate_ips[0]
-
-    # Detect active Cloudflare tunnel if running
-    cloudflare_url = None
-    try:
-        import glob, re
-        task_logs = glob.glob(r"C:\Users\srikr\.gemini\antigravity\brain\*\.system_generated\tasks\*.log")
-        for f in sorted(task_logs, reverse=True):
-            try:
-                with open(f, "r", encoding="utf-8", errors="ignore") as fp:
-                    content = fp.read()
-                    matches = re.findall(r"https://[a-zA-Z0-9\-]+\.trycloudflare\.com", content)
-                    if matches:
-                        cloudflare_url = matches[-1]
-                        break
-            except Exception:
-                continue
-    except Exception:
-        pass
+    cloudflare_url = _detect_cloudflare_tunnel_url()
+    cf_config = _load_cloudflare_config()
+    production_url = cf_config.get("productionUrl") or None
 
     return {
         "hostname": hostname,
         "primaryIp": primary_ip,
         "allIps": candidate_ips,
         "port": 3000,
-        "mobileUrl": cloudflare_url or f"http://{primary_ip}:3000",
+        "mobileUrl": production_url or cloudflare_url or f"http://{primary_ip}:3000",
         "localWifiUrl": f"http://{primary_ip}:3000",
         "cloudflareUrl": cloudflare_url,
+        "productionUrl": production_url,
     }
+
+
+# ==============================================================================
+# Real-Time Live Sync, Custom Videos & Cloudflare Reload Management
+# ==============================================================================
+_ROOT_DIR = Path(__file__).resolve().parent.parent
+_DATA_DIR = _ROOT_DIR / "data"
+_CUSTOM_VIDEOS_FILE = _DATA_DIR / "custom_videos.json"
+_CF_URL_FILE = _ROOT_DIR / ".cloudflare_url"
+_CF_CONFIG_FILE = _ROOT_DIR / ".cloudflare_config.json"
+_PUBLIC_LIVE_CONFIG_FILE = _ROOT_DIR / "public" / "live-config.json"
+
+sync_subscribers: list[asyncio.Queue] = []
+_managed_tunnel_proc = None
+
+
+def _load_cloudflare_config() -> dict:
+    if _CF_CONFIG_FILE.exists():
+        try:
+            return json.loads(_CF_CONFIG_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    if _PUBLIC_LIVE_CONFIG_FILE.exists():
+        try:
+            return json.loads(_PUBLIC_LIVE_CONFIG_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {}
+
+
+def _write_live_config(production_url: Optional[str], tunnel_url: Optional[str]) -> None:
+    try:
+        data = {
+            "productionUrl": (production_url or "").strip(),
+            "tunnelUrl": (tunnel_url or "").strip(),
+            "updatedAt": int(__import__("time").time() * 1000),
+        }
+        _CF_CONFIG_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        _PUBLIC_LIVE_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _PUBLIC_LIVE_CONFIG_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception as exc:
+        print(f"[LiveConfig] Could not persist live-config: {exc}")
+
+
+def _detect_cloudflare_tunnel_url() -> Optional[str]:
+    import glob
+    import re
+
+    if _CF_URL_FILE.exists():
+        try:
+            val = _CF_URL_FILE.read_text(encoding="utf-8").strip()
+            if val.startswith("https://") and "trycloudflare.com" in val:
+                return val
+        except Exception:
+            pass
+
+    try:
+        task_logs = glob.glob(r"C:\Users\srikr\.gemini\antigravity\brain\*\.system_generated\tasks\*.log")
+        for f in sorted(task_logs, key=os.path.getmtime, reverse=True):
+            try:
+                content = Path(f).read_text(encoding="utf-8", errors="ignore")
+                matches = re.findall(r"https://[a-zA-Z0-9\-]+\.trycloudflare\.com", content)
+                if matches:
+                    return matches[-1]
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return None
+
+
+def _compute_live_version() -> dict:
+    import hashlib
+    dist_ver_path = _ROOT_DIR / "dist" / "version.json"
+    dist_info = {}
+    if dist_ver_path.exists():
+        try:
+            dist_info = json.loads(dist_ver_path.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+
+    latest_mtime = 0.0
+    src_dir = _ROOT_DIR / "src"
+    for folder in (src_dir, _ROOT_DIR / "public"):
+        if folder.exists():
+            for p in folder.rglob("*"):
+                if p.is_file():
+                    try:
+                        m = p.stat().st_mtime
+                        if m > latest_mtime:
+                            latest_mtime = m
+                    except Exception:
+                        pass
+
+    idx = _ROOT_DIR / "index.html"
+    if idx.exists():
+        latest_mtime = max(latest_mtime, idx.stat().st_mtime)
+
+    raw_sig = f"{dist_info.get('buildId', 'dev')}-{int(latest_mtime * 1000)}"
+    sig = hashlib.sha1(raw_sig.encode("utf-8")).hexdigest()[:12]
+    return {
+        "buildId": dist_info.get("buildId", sig),
+        "liveSig": sig,
+        "buildTime": dist_info.get("buildTime", int(latest_mtime * 1000)),
+        "sourceModifiedAt": int(latest_mtime * 1000),
+    }
+
+
+async def _push_sync_event(event_type: str, payload: dict) -> int:
+    dead = []
+    msg = {"event": event_type, "data": payload}
+    for q in sync_subscribers:
+        try:
+            await q.put(msg)
+        except Exception:
+            dead.append(q)
+    for q in dead:
+        if q in sync_subscribers:
+            sync_subscribers.remove(q)
+    return len(sync_subscribers)
+
+
+@app.get("/api/version")
+def api_get_version():
+    """Returns real-time workspace & build signature so Cloudflare/APK reload immediately on changes."""
+    return _compute_live_version()
+
+
+@app.get("/api/live-sync/stream")
+async def api_live_sync_stream():
+    """SSE stream delivering instant reload, Cloudflare URL updates, and pasted video links to Web & APK."""
+    import time
+    q: asyncio.Queue = asyncio.Queue()
+    sync_subscribers.append(q)
+
+    async def event_generator():
+        ver = _compute_live_version()
+        cf_url = _detect_cloudflare_tunnel_url()
+        cfg = _load_cloudflare_config()
+        yield f"event: connected\ndata: {json.dumps({'version': ver, 'cloudflareUrl': cf_url, 'productionUrl': cfg.get('productionUrl')})}\n\n"
+        try:
+            while True:
+                try:
+                    msg = await asyncio.wait_for(q.get(), timeout=15.0)
+                    yield f"event: {msg['event']}\ndata: {json.dumps(msg['data'])}\n\n"
+                except asyncio.TimeoutError:
+                    yield f"event: ping\ndata: {json.dumps({'ts': int(time.time()), 'version': _compute_live_version()})}\n\n"
+        except asyncio.CancelledError:
+            pass
+        finally:
+            if q in sync_subscribers:
+                sync_subscribers.remove(q)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Connection": "keep-alive",
+            "Access-Control-Allow-Origin": "*",
+        },
+    )
+
+
+class LiveReloadRequest(BaseModel):
+    reason: str = "Manual website & APK refresh"
+    hardReload: bool = True
+
+
+@app.post("/api/live-sync/reload")
+async def api_trigger_live_reload(req: LiveReloadRequest = LiveReloadRequest()):
+    """Forces all connected Web browsers, Cloudflare tabs, and Android APKs to reload immediately."""
+    import time
+    ver = _compute_live_version()
+    payload = {
+        "reason": req.reason,
+        "hardReload": req.hardReload,
+        "version": ver,
+        "timestamp": int(time.time() * 1000),
+    }
+    count = await _push_sync_event("reload", payload)
+    # Also notify toast subscribers
+    await api_broadcast_notification(
+        BroadcastNotificationRequest(
+            title="⚡ Live Reload Synced",
+            message=req.reason,
+            type="success",
+        )
+    )
+    return {"success": True, "clients": count, **payload}
+
+
+class CloudflareConfigRequest(BaseModel):
+    productionUrl: str = ""
+
+
+@app.get("/api/cloudflare/status")
+def api_cloudflare_status():
+    cfg = _load_cloudflare_config()
+    tunnel_url = _detect_cloudflare_tunnel_url()
+    return {
+        "tunnelUrl": tunnel_url,
+        "productionUrl": cfg.get("productionUrl") or "",
+        "active": bool(tunnel_url or cfg.get("productionUrl")),
+        "tunnelExeExists": (_ROOT_DIR / "cloudflared.exe").exists(),
+        "version": _compute_live_version(),
+    }
+
+
+@app.post("/api/cloudflare/config")
+async def api_cloudflare_save_config(req: CloudflareConfigRequest):
+    tunnel_url = _detect_cloudflare_tunnel_url()
+    clean_prod = req.productionUrl.strip().rstrip("/")
+    _write_live_config(clean_prod, tunnel_url)
+    await _push_sync_event("cloudflare", {"productionUrl": clean_prod, "tunnelUrl": tunnel_url})
+    return {"success": True, "productionUrl": clean_prod, "tunnelUrl": tunnel_url}
+
+
+@app.post("/api/cloudflare/reload")
+async def api_cloudflare_reload_tunnel():
+    """Restarts Cloudflare Quick Tunnel (when cloudflared.exe is present) and broadcasts new URL + reload."""
+    global _managed_tunnel_proc
+    import re
+    import subprocess
+    import time
+
+    exe_path = _ROOT_DIR / "cloudflared.exe"
+    cfg = _load_cloudflare_config()
+    prod_url = cfg.get("productionUrl") or ""
+
+    if not exe_path.exists():
+        # Static/Cloud-only or missing exe: still broadcast reload to all Cloudflare/APK clients!
+        ver = _compute_live_version()
+        await _push_sync_event("reload", {"reason": "Cloudflare & APK cache reload", "version": ver, "timestamp": int(time.time() * 1000)})
+        return {
+            "success": True,
+            "restartedTunnel": False,
+            "cloudflareUrl": _detect_cloudflare_tunnel_url(),
+            "productionUrl": prod_url,
+            "message": "Broadcasted live reload to all Cloudflare & APK clients.",
+        }
+
+    # Stop existing cloudflared processes cleanly so port/tunnel refreshes cleanly
+    try:
+        if _managed_tunnel_proc and _managed_tunnel_proc.poll() is None:
+            _managed_tunnel_proc.terminate()
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/IM", "cloudflared.exe"], capture_output=True, timeout=4)
+    except Exception:
+        pass
+
+    log_path = _ROOT_DIR / ".cloudflared_live.log"
+    try:
+        log_fp = open(log_path, "w", encoding="utf-8", errors="ignore")
+        _managed_tunnel_proc = subprocess.Popen(
+            [str(exe_path), "tunnel", "--url", "http://127.0.0.1:3000", "--http-host-header", "localhost:3000"],
+            cwd=str(_ROOT_DIR),
+            stdout=log_fp,
+            stderr=subprocess.STDOUT,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+    except Exception as exc:
+        return {"success": False, "error": f"Failed to launch cloudflared: {exc}"}
+
+    new_url = None
+    deadline = time.time() + 12.0
+    while time.time() < deadline:
+        await asyncio.sleep(0.5)
+        try:
+            text = log_path.read_text(encoding="utf-8", errors="ignore")
+            matches = re.findall(r"https://[a-zA-Z0-9\-]+\.trycloudflare\.com", text)
+            if matches:
+                new_url = matches[-1]
+                break
+        except Exception:
+            pass
+
+    if new_url:
+        _CF_URL_FILE.write_text(new_url, encoding="utf-8")
+        _write_live_config(prod_url, new_url)
+        await _push_sync_event("cloudflare", {"tunnelUrl": new_url, "productionUrl": prod_url})
+        await _push_sync_event("reload", {"reason": f"Cloudflare Tunnel reloaded: {new_url}", "version": _compute_live_version(), "timestamp": int(time.time() * 1000)})
+        return {
+            "success": True,
+            "restartedTunnel": True,
+            "cloudflareUrl": new_url,
+            "productionUrl": prod_url,
+            "message": f"Cloudflare Tunnel reloaded cleanly: {new_url}",
+        }
+
+    return {
+        "success": False,
+        "restartedTunnel": True,
+        "cloudflareUrl": _detect_cloudflare_tunnel_url(),
+        "productionUrl": prod_url,
+        "message": "cloudflared started; check network connectivity if URL takes longer.",
+    }
+
+
+def _load_custom_videos() -> list[dict]:
+    if not _CUSTOM_VIDEOS_FILE.exists():
+        return []
+    try:
+        data = json.loads(_CUSTOM_VIDEOS_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _save_custom_videos(items: list[dict]) -> None:
+    _DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _CUSTOM_VIDEOS_FILE.write_text(json.dumps(items, indent=2), encoding="utf-8")
+
+
+@app.get("/api/custom-videos")
+def api_get_custom_videos():
+    items = _load_custom_videos()
+    return {"total": len(items), "items": items}
+
+
+@app.post("/api/custom-videos")
+async def api_add_custom_video(video: dict):
+    vid = (video.get("videoId") or "").strip()
+    if not vid:
+        return {"success": False, "error": "Missing videoId"}
+    items = [it for it in _load_custom_videos() if it.get("videoId") != vid]
+    items.insert(0, video)
+    _save_custom_videos(items[:200])
+    await _push_sync_event("video_added", video)
+    return {"success": True, "item": video, "total": len(items)}
+
+
+@app.delete("/api/custom-videos/{video_id}")
+async def api_delete_custom_video(video_id: str):
+    items = [it for it in _load_custom_videos() if it.get("videoId") != video_id and it.get("id") != video_id]
+    _save_custom_videos(items)
+    await _push_sync_event("video_removed", {"videoId": video_id})
+    return {"success": True, "total": len(items)}
+
+
+@app.get("/api/youtube/resolve")
+def api_resolve_youtube_metadata(v: str):
+    """Server-side YouTube & YouTube Premium/Music oEmbed metadata resolver (bypasses browser/WebView CORS)."""
+    import urllib.parse
+    import urllib.request
+
+    vid = v.strip()
+    watch_url = f"https://www.youtube.com/watch?v={vid}"
+    endpoints = [
+        f"https://www.youtube.com/oembed?url={urllib.parse.quote(watch_url, safe='')}&format=json",
+        f"https://noembed.com/embed?url={urllib.parse.quote(watch_url, safe='')}",
+    ]
+    for url in endpoints:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+                if data.get("title"):
+                    return {
+                        "videoId": vid,
+                        "title": data.get("title"),
+                        "author": data.get("author_name") or "YouTube Creator",
+                        "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
+                    }
+        except Exception:
+            continue
+    return {"videoId": vid, "title": None, "author": None, "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg"}
 
 
 # In-memory real-time SSE notification subscriber queues

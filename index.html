@@ -58,6 +58,82 @@
             }
           });
         }
+
+        // Real-Time Android APK Live Website Loader (with instant offline fallback)
+        try {
+          var isNativeApk =
+            (window.Capacitor &&
+              typeof window.Capacitor.isNativePlatform === 'function' &&
+              window.Capacitor.isNativePlatform()) ||
+            window.location.protocol === 'capacitor:' ||
+            (window.location.hostname === 'localhost' &&
+              !window.location.port &&
+              /Android/i.test(navigator.userAgent));
+
+          if (isNativeApk && localStorage.getItem('devtube_stay_offline') !== '1') {
+            var params = new URLSearchParams(window.location.search);
+            var paramUrl = params.get('sync_url');
+            if (paramUrl && /^https?:\/\//i.test(paramUrl.trim())) {
+              localStorage.setItem('devtube_live_site_url', paramUrl.trim().replace(/\/+$/, ''));
+            }
+
+            var probeAndLoad = function (targetUrl) {
+              if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) return Promise.resolve(false);
+              var clean = targetUrl.trim().replace(/\/+$/, '');
+              if (clean === window.location.origin) return Promise.resolve(false);
+              var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+              var timer = setTimeout(function () {
+                if (ctrl) ctrl.abort();
+              }, 1800);
+              return fetch(clean + '/version.json?t=' + Date.now(), {
+                mode: 'cors',
+                cache: 'no-store',
+                signal: ctrl ? ctrl.signal : undefined,
+              })
+                .then(function (res) {
+                  clearTimeout(timer);
+                  if (res && res.ok) {
+                    window.location.replace(clean + window.location.search);
+                    return true;
+                  }
+                  return false;
+                })
+                .catch(function () {
+                  clearTimeout(timer);
+                  return false;
+                });
+            };
+
+            var savedLive = localStorage.getItem('devtube_live_site_url');
+            if (savedLive) {
+              probeAndLoad(savedLive);
+            } else {
+              var cfgCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+              var cfgTimer = setTimeout(function () {
+                if (cfgCtrl) cfgCtrl.abort();
+              }, 1500);
+              fetch(
+                'https://raw.githubusercontent.com/SriKrishnaMishra/tube/main/public/live-config.json?t=' +
+                  Date.now(),
+                { cache: 'no-store', signal: cfgCtrl ? cfgCtrl.signal : undefined }
+              )
+                .then(function (r) {
+                  clearTimeout(cfgTimer);
+                  return r && r.ok ? r.json() : null;
+                })
+                .then(function (cfg) {
+                  var liveTarget = cfg && (cfg.productionUrl || cfg.tunnelUrl);
+                  if (liveTarget) {
+                    localStorage.setItem('devtube_live_site_url', liveTarget);
+                    return probeAndLoad(liveTarget);
+                  }
+                })
+                .catch(function () {
+                  clearTimeout(cfgTimer);
+                });
+            }
+          }
+        } catch (_) {}
       })();
     </script>
   </head>
@@ -67,9 +143,14 @@
     <script>
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {
-          navigator.serviceWorker.register('/sw.js').catch(function (err) {
-            console.log('SW registration note:', err);
-          });
+          navigator.serviceWorker
+            .register('/sw.js', { updateViaCache: 'none' })
+            .then(function (reg) {
+              reg.update().catch(function () {});
+            })
+            .catch(function (err) {
+              console.log('SW registration note:', err);
+            });
         });
       }
     </script>

@@ -34,6 +34,7 @@ interface NetworkInfoResponse {
   mobileUrl?: string;
   localWifiUrl?: string;
   cloudflareUrl?: string;
+  productionUrl?: string;
 }
 
 interface InstallAppButtonProps {
@@ -57,6 +58,7 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
   const [allIps, setAllIps] = useState<string[]>(['10.92.107.204']);
   const [port, setPort] = useState<number>(3000);
   const [cloudflareUrl, setCloudflareUrl] = useState<string>('');
+  const [productionUrl, setProductionUrl] = useState<string>('');
   const [urlMode, setUrlMode] = useState<'apk' | 'cloudflare' | 'local'>('apk');
   const [customUrl, setCustomUrl] = useState<string>('');
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
@@ -75,6 +77,9 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
         if (data.cloudflareUrl) {
           setCloudflareUrl(data.cloudflareUrl);
         }
+        if (data.productionUrl) {
+          setProductionUrl(data.productionUrl);
+        }
       }
     } catch (e) {
       console.warn('Could not fetch network info, using local Wi-Fi fallback:', e);
@@ -92,7 +97,11 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
     urlMode === 'apk'
       ? APK_RELEASE_URL
       : urlMode === 'cloudflare'
-      ? cloudflareUrl || (typeof window !== 'undefined' ? window.location.origin : `http://${detectedIp}:${port}`)
+      ? productionUrl ||
+        cloudflareUrl ||
+        (typeof window !== 'undefined' && window.location.hostname !== 'localhost'
+          ? window.location.origin
+          : `http://${detectedIp}:${port}`)
       : `http://${detectedIp}:${port}`;
 
   const mobileUrl = customUrl.trim() || activeBaseUrl;
@@ -476,10 +485,10 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
                   <div className="p-3 rounded-2xl border border-indigo-500/30 bg-indigo-500/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-white flex items-center gap-1.5 truncate">
-                        <span>Android APK (Offline Capable)</span>
+                        <span>Android APK (Live Sync + Offline Ready)</span>
                       </div>
                       <p className="text-[11px] text-gray-300 mt-0.5 line-clamp-1">
-                        Runs standalone even when laptop is turned off.
+                        Updates automatically with website changes &amp; works offline anytime.
                       </p>
                     </div>
                     <a

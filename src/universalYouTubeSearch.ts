@@ -9,7 +9,7 @@ const FAST_SEARCH_MIRRORS = [
 ];
 
 /**
- * Parses any YouTube URL, short link, embed link, or bare 11-char video ID.
+ * Parses any YouTube URL, YouTube Premium, YouTube Music, Shorts, Live, embed link, or bare 11-char video ID.
  */
 export function extractYouTubeVideoId(input: string): string | null {
   if (!input) return null;
@@ -20,13 +20,20 @@ export function extractYouTubeVideoId(input: string): string | null {
     return trimmed;
   }
 
-  // Standard or shortened YouTube URLs
+  // Comprehensive YouTube & YouTube Premium regex patterns
   const patterns = [
-    /(?:https?:\/\/)?(?:www\.)?youtube\.com\/watch\?.*v=([a-zA-Z0-9_-]{11})/i,
+    // Standard watch URL: youtube.com/watch?v=... (with any subdomain: m., music., gaming., etc.)
+    /(?:https?:\/\/)?(?:[a-zA-Z0-9-]+\.)?youtube\.com\/watch\?(?:[^#\s]*&)?v=([a-zA-Z0-9_-]{11})/i,
+    // Shortened URL: youtu.be/...
     /(?:https?:\/\/)?youtu\.be\/([a-zA-Z0-9_-]{11})/i,
-    /(?:https?:\/\/)?(?:www\.)?youtube\.com\/embed\/([a-zA-Z0-9_-]{11})/i,
-    /(?:https?:\/\/)?(?:www\.)?youtube\.com\/shorts\/([a-zA-Z0-9_-]{11})/i,
-    /(?:https?:\/\/)?(?:www\.)?youtube\.com\/v\/([a-zA-Z0-9_-]{11})/i,
+    // Embed URLs: youtube.com/embed/... or youtube-nocookie.com/embed/...
+    /(?:https?:\/\/)?(?:www\.)?youtube(?:-nocookie)?\.com\/embed\/([a-zA-Z0-9_-]{11})/i,
+    // Shorts URLs: youtube.com/shorts/...
+    /(?:https?:\/\/)?(?:[a-zA-Z0-9-]+\.)?youtube\.com\/shorts\/([a-zA-Z0-9_-]{11})/i,
+    // Live URLs: youtube.com/live/...
+    /(?:https?:\/\/)?(?:[a-zA-Z0-9-]+\.)?youtube\.com\/live\/([a-zA-Z0-9_-]{11})/i,
+    // Legacy /v/ URLs
+    /(?:https?:\/\/)?(?:[a-zA-Z0-9-]+\.)?youtube\.com\/v\/([a-zA-Z0-9_-]{11})/i,
   ];
 
   for (const regex of patterns) {
@@ -36,14 +43,79 @@ export function extractYouTubeVideoId(input: string): string | null {
     }
   }
 
+  // Fallback: If URL has v= parameter anywhere in the query string
+  try {
+    const urlObj = new URL(trimmed.startsWith('http') ? trimmed : `https://${trimmed}`);
+    const vParam = urlObj.searchParams.get('v');
+    if (vParam && /^[a-zA-Z0-9_-]{11}$/.test(vParam)) {
+      return vParam;
+    }
+  } catch {
+    // Ignore URL parse error
+  }
+
   return null;
 }
 
 /**
- * Fetches real metadata (title, author, thumbnail) for any YouTube video via public oEmbed.
+ * Extracts start timestamp in seconds from a YouTube URL (e.g. ?t=120, ?t=2m30s, &start=90).
+ */
+export function extractYouTubeStartTime(input: string): number | null {
+  if (!input) return null;
+  const match = input.match(/[?&#](?:t|start|time_continue)=([0-9a-zA-Z]+)/i);
+  if (!match || !match[1]) return null;
+
+  const raw = match[1].trim().toLowerCase();
+  if (/^\d+$/.test(raw)) {
+    return parseInt(raw, 10);
+  }
+  if (/^\d+s$/.test(raw)) {
+    return parseInt(raw.slice(0, -1), 10);
+  }
+
+  const hoursMatch = raw.match(/(\d+)h/);
+  const minutesMatch = raw.match(/(\d+)m/);
+  const secondsMatch = raw.match(/(\d+)s/);
+
+  if (hoursMatch || minutesMatch || secondsMatch) {
+    let total = 0;
+    if (hoursMatch) total += parseInt(hoursMatch[1], 10) * 3600;
+    if (minutesMatch) total += parseInt(minutesMatch[1], 10) * 60;
+    if (secondsMatch) total += parseInt(secondsMatch[1], 10);
+    return total;
+  }
+
+  return null;
+}
+
+/**
+ * Fetches real metadata (title, author, thumbnail) for any YouTube or YouTube Premium video.
+ * Checks backend `/api/youtube/resolve` first (immune to WebView CORS limits) and falls back to public oEmbed.
  */
 export async function fetchYouTubeOEmbed(videoId: string): Promise<{ title: string; author: string } | null> {
   const videoUrl = `https://www.youtube.com/watch?v=${videoId}`;
+
+  // 1. Try local/tunneled FastAPI resolver or Worker endpoint first if available
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 1800);
+    const res = await fetch(`/api/youtube/resolve?v=${encodeURIComponent(videoId)}`, {
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.title) {
+        return {
+          title: data.title,
+          author: data.author || data.channel || 'YouTube Creator',
+        };
+      }
+    }
+  } catch {
+    // Fall back to direct public oEmbed mirrors
+  }
+
   const endpoints = [
     `https://noembed.com/embed?url=${encodeURIComponent(videoUrl)}`,
     `https://www.youtube.com/oembed?url=${encodeURIComponent(videoUrl)}&format=json`,
@@ -52,7 +124,7 @@ export async function fetchYouTubeOEmbed(videoId: string): Promise<{ title: stri
   for (const url of endpoints) {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2000);
+      const timeoutId = setTimeout(() => controller.abort(), 2200);
       const res = await fetch(url, { signal: controller.signal });
       clearTimeout(timeoutId);
 
@@ -74,6 +146,14 @@ export async function fetchYouTubeOEmbed(videoId: string): Promise<{ title: stri
 }
 
 /**
+ * Checks whether a pasted link came from YouTube Music or YouTube Premium share parameters.
+ */
+export function isYouTubePremiumOrMusicUrl(input: string): boolean {
+  if (!input) return false;
+  return /music\.youtube\.com|premium|si=|feature=shared/i.test(input);
+}
+
+/**
  * Searches any video on YouTube in real time with sub-second response.
  * Returns clean ContentRecord array with thumbnails and direct ad-free player compatibility.
  */
@@ -84,16 +164,18 @@ export async function searchUniversalYouTube(query: string): Promise<ContentReco
   // 1. Check if query is directly a YouTube URL or video ID
   const directId = extractYouTubeVideoId(trimmed);
   if (directId) {
+    const startTime = extractYouTubeStartTime(trimmed) ?? undefined;
+    const isPremiumLink = isYouTubePremiumOrMusicUrl(trimmed);
     const meta = await fetchYouTubeOEmbed(directId);
     return [
       {
         id: `custom-${directId}-${Date.now()}`,
         videoId: directId,
         url: `https://www.youtube.com/watch?v=${directId}`,
-        thumbnailUrl: `https://i.ytimg.com/vi/${directId}/hqdefault.jpg`,
+        thumbnailUrl: `https://i.ytimg.com/vi/${directId}/mqdefault.jpg`,
         title: meta?.title || (directId === 'JuyaVIK-kGQ' ? 'Full Stack Development & System Design Deep Dive' : `YouTube Video (${directId})`),
         channel: meta?.author || (directId === 'JuyaVIK-kGQ' ? 'ByteByteGo' : 'YouTube Creator'),
-        domain: 'Web & Media',
+        domain: 'AI & Machine Learning',
         category: 'Direct URL Search',
         subcategoryId: 1,
         timestamp: Date.now(),
@@ -101,6 +183,8 @@ export async function searchUniversalYouTube(query: string): Promise<ContentReco
         duration: 720,
         viewCount: 150000,
         likes: 12000,
+        startTime,
+        isPremiumLink,
         tags: [trimmed, 'youtube', 'custom', 'direct'],
       },
     ];

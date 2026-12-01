@@ -4,7 +4,17 @@ const config = {
   webDir: 'dist',
   server: {
     androidScheme: 'https',
-    allowNavigation: ['youtube.com', '*.youtube.com', '*.youtube-nocookie.com', 'youtu.be'],
+    cleartext: true,
+    allowNavigation: [
+      'youtube.com',
+      '*.youtube.com',
+      '*.youtube-nocookie.com',
+      'youtu.be',
+      '*.workers.dev',
+      '*.pages.dev',
+      '*.trycloudflare.com',
+      '*.github.io',
+    ],
   },
 };
 

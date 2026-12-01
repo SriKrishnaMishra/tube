@@ -8,4 +8,8 @@ screenshots/
 node_modules
 .env
 cloudflared.exe
+.cloudflare_url
+.cloudflared_live.log
+.cloudflare_config.json
+data/custom_videos.json
 

@@ -1,26 +1,73 @@
-// Service Worker for RecTracker AI Mobile & Desktop PWA
-const CACHE_NAME = 'rectracker-cache-v2';
+// Service Worker for DevTube Mobile & Desktop PWA (Instant Update & Network-First)
+const CACHE_NAME = 'devtube-cache-v3';
+const NEVER_CACHE_PATHS = ['/version.json', '/live-config.json', '/api/', '/sse', '/manifest.json'];
 
-self.addEventListener('install', (event) => {
+self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      )
+      .then(() => self.clients.claim())
+      .then(() =>
+        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+          for (const client of windowClients) {
+            client.postMessage({ type: 'SW_UPDATED', cache: CACHE_NAME });
+          }
+        })
+      )
+  );
 });
 
 self.addEventListener('fetch', (event) => {
-  // Let network requests proceed normally, fall back to cache when offline
-  if (event.request.method === 'GET' && event.request.url.startsWith(self.location.origin)) {
+  if (event.request.method !== 'GET') return;
+
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Always bypass cache for dynamic/live-sync endpoints and HTML documents
+  const isNeverCache =
+    event.request.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname.endsWith('.html') ||
+    NEVER_CACHE_PATHS.some((p) => url.pathname.startsWith(p));
+
+  if (isNeverCache) {
     event.respondWith(
-      fetch(event.request).catch(() => {
-        return caches.match(event.request);
-      })
+      fetch(new Request(event.request, { cache: 'no-store' })).catch(() =>
+        caches.match(event.request)
+      )
     );
+    return;
+  }
+
+  // Network-first with background cache refresh for static assets
+  event.respondWith(
+    fetch(event.request)
+      .then((response) => {
+        if (response && response.status === 200) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
+        return response;
+      })
+      .catch(() => caches.match(event.request))
+  );
+});
+
+// Listen for explicit cache flush from the UI / Live Sync controller
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'CLEAR_CACHE') {
+    caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k))));
   }
 });
 
-// Cloudflare Web Push Notification Listener (Mobile lock-screen & background push)
+// Cloudflare Web Push Notification Listener
 self.addEventListener('push', (event) => {
   let data = {};
   if (event.data) {
@@ -31,9 +78,9 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  const title = data.title || 'RecTracker Alert';
+  const title = data.title || 'DevTube Alert';
   const options = {
-    body: data.message || data.body || 'You have a new real-time update',
+    body: data.message || data.body || 'New update available on DevTube',
     icon: '/icon-192.png',
     badge: '/icon-192.png',
     data: {
@@ -47,7 +94,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
-// Notification Click Handler: Focus or open RecTracker
+// Notification Click Handler
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const urlToOpen = event.notification.data?.url || '/';

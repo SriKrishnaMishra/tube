@@ -1,25 +1,50 @@
 /**
- * Cloudflare Worker: Real-Time Notification & WebSocket Hub
- * 
- * Provides global, ultra-low latency real-time notifications for RecTracker:
- * - Server-Sent Events (SSE) stream (/sse)
- * - WebSocket duplex messaging (/ws)
- * - HTTP broadcast webhook (/notify)
- * - Web Push subscription store and dispatcher (/push/*)
- * 
- * Deploy via Wrangler:
- *   npx wrangler deploy
+ * Cloudflare Worker: Real-Time DevTube Edge Platform, Live Sync & Notification Hub
+ *
+ * - Serves Vite React production assets via env.ASSETS with no-cache headers for HTML/version manifests
+ *   so Cloudflare Workers/Pages immediately reflects new deployments on reload.
+ * - Provides real-time SSE/WebSocket streams (/sse, /api/live-sync/stream, /api/notifications/stream, /ws)
+ * - Broadcasts instant reload & pasted YouTube video links across Web, Cloudflare, and Android APK.
  */
 
-// In-memory active connection pools (per edge pop)
 const sseClients = new Set();
 const wsClients = new Set();
+let edgeCustomVideos = [];
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With",
 };
+
+const NO_CACHE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
+  "Pragma": "no-cache",
+  "Expires": "0",
+};
+
+function broadcastSseEvent(eventName, dataObj) {
+  let delivered = 0;
+  const msg = `event: ${eventName}\ndata: ${JSON.stringify(dataObj)}\n\n`;
+  for (const client of sseClients) {
+    try {
+      client.writer.write(client.encoder.encode(msg));
+      delivered++;
+    } catch (_) {
+      sseClients.delete(client);
+    }
+  }
+  const wsMsg = JSON.stringify({ type: eventName, payload: dataObj, notification: eventName === "notification" ? dataObj : undefined });
+  for (const ws of wsClients) {
+    try {
+      ws.send(wsMsg);
+      delivered++;
+    } catch (_) {
+      wsClients.delete(ws);
+    }
+  }
+  return delivered;
+}
 
 export default {
   async fetch(request, env, ctx) {
@@ -31,58 +56,75 @@ export default {
     }
 
     // 1. Health & Info
-    if (url.pathname === "/" || url.pathname === "/health") {
+    if (url.pathname === "/health" || url.pathname === "/api/health") {
       return new Response(
         JSON.stringify({
           status: "online",
-          service: "RecTracker Cloudflare Real-Time Notification Engine",
+          service: "DevTube Cloudflare Edge & Live Sync Engine",
           activeSseClients: sseClients.size,
           activeWsClients: wsClients.size,
           endpoints: {
             sse: "/sse",
+            liveSyncStream: "/api/live-sync/stream",
+            liveSyncReload: "/api/live-sync/reload",
             ws: "/ws",
             broadcast: "/notify",
-            pushSubscribe: "/push/subscribe",
+            version: "/version.json",
           },
           timestamp: Date.now(),
         }),
         {
-          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+          headers: { ...CORS_HEADERS, ...NO_CACHE_HEADERS, "Content-Type": "application/json" },
         }
       );
     }
 
-    // 2. Server-Sent Events (SSE) Stream
-    if (url.pathname === "/sse" || url.pathname === "/events") {
+    // 2. Always return uncached version manifest if requested via /api/version
+    if (url.pathname === "/api/version" && env.ASSETS) {
+      try {
+        const verReq = new Request(new URL("/version.json", url.origin), { method: "GET" });
+        const assetRes = await env.ASSETS.fetch(verReq);
+        if (assetRes.ok) {
+          const text = await assetRes.text();
+          return new Response(text, {
+            headers: { ...CORS_HEADERS, ...NO_CACHE_HEADERS, "Content-Type": "application/json" },
+          });
+        }
+      } catch (_) {}
+    }
+
+    // 3. Server-Sent Events (SSE) Stream (shared by notifications & live sync)
+    if (
+      url.pathname === "/sse" ||
+      url.pathname === "/events" ||
+      url.pathname === "/api/notifications/stream" ||
+      url.pathname === "/api/live-sync/stream"
+    ) {
       const { readable, writable } = new TransformStream();
       const writer = writable.getWriter();
       const encoder = new TextEncoder();
 
-      // Send initial connection event
       writer.write(
         encoder.encode(
           `event: connected\ndata: ${JSON.stringify({
-            message: "Connected to Cloudflare Global Edge Notification Hub",
+            message: "Connected to Cloudflare Global Edge Live Sync & Notification Hub",
             timestamp: Date.now(),
           })}\n\n`
         )
       );
 
-      // Keep connection reference
       const client = { writer, encoder };
       sseClients.add(client);
 
-      // Heartbeat interval to keep connection alive through edge proxies
       const heartbeat = setInterval(() => {
         try {
           writer.write(encoder.encode(`event: ping\ndata: ${Date.now()}\n\n`));
-        } catch (e) {
+        } catch (_) {
           clearInterval(heartbeat);
           sseClients.delete(client);
         }
-      }, 25000);
+      }, 20000);
 
-      // Cleanup when stream closes
       request.signal.addEventListener("abort", () => {
         clearInterval(heartbeat);
         sseClients.delete(client);
@@ -94,14 +136,14 @@ export default {
       return new Response(readable, {
         headers: {
           ...CORS_HEADERS,
+          ...NO_CACHE_HEADERS,
           "Content-Type": "text/event-stream; charset=utf-8",
-          "Cache-Control": "no-cache, no-transform",
           "Connection": "keep-alive",
         },
       });
     }
 
-    // 3. WebSocket Endpoint
+    // 4. WebSocket Endpoint
     if (url.pathname === "/ws") {
       const upgradeHeader = request.headers.get("Upgrade");
       if (!upgradeHeader || upgradeHeader.toLowerCase() !== "websocket") {
@@ -117,7 +159,7 @@ export default {
       server.send(
         JSON.stringify({
           type: "welcome",
-          message: "Connected to Cloudflare WebSocket Notification Edge",
+          message: "Connected to Cloudflare WebSocket Live Sync Edge",
           timestamp: Date.now(),
         })
       );
@@ -125,39 +167,49 @@ export default {
       server.addEventListener("message", (event) => {
         try {
           const data = JSON.parse(event.data);
-          // Ping/pong heartbeat
           if (data.type === "ping") {
             server.send(JSON.stringify({ type: "pong", timestamp: Date.now() }));
           }
         } catch (_) {}
       });
 
-      server.addEventListener("close", () => {
-        wsClients.delete(server);
-      });
+      server.addEventListener("close", () => wsClients.delete(server));
+      server.addEventListener("error", () => wsClients.delete(server));
 
-      server.addEventListener("error", () => {
-        wsClients.delete(server);
-      });
+      return new Response(null, { status: 101, webSocket: client, headers: CORS_HEADERS });
+    }
 
-      return new Response(null, {
-        status: 101,
-        webSocket: client,
-        headers: CORS_HEADERS,
+    // 5. Instant Live Reload Endpoint (/api/live-sync/reload or /api/cloudflare/reload)
+    if (
+      (url.pathname === "/api/live-sync/reload" || url.pathname === "/api/cloudflare/reload") &&
+      request.method === "POST"
+    ) {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {}
+
+      const payload = {
+        reason: body.reason || "Cloudflare edge & APK instant refresh",
+        hardReload: true,
+        timestamp: Date.now(),
+      };
+      const delivered = broadcastSseEvent("reload", payload);
+      return new Response(JSON.stringify({ success: true, delivered, ...payload }), {
+        headers: { ...CORS_HEADERS, ...NO_CACHE_HEADERS, "Content-Type": "application/json" },
       });
     }
 
-    // 4. Broadcast Notification Endpoint (HTTP POST)
-    // Called by Python scripts (realtime_server.py, due_for_verification.py, etc.)
-    if (url.pathname === "/notify" || url.pathname === "/broadcast") {
-      if (request.method !== "POST") {
-        return new Response("Method Not Allowed", { status: 405, headers: CORS_HEADERS });
-      }
-
-      // Optional Bearer token validation
+    // 6. Broadcast Notification Endpoint (HTTP POST)
+    if (
+      (url.pathname === "/notify" ||
+        url.pathname === "/broadcast" ||
+        url.pathname === "/api/notifications/broadcast") &&
+      request.method === "POST"
+    ) {
       const auth = request.headers.get("Authorization");
       const expectedSecret = env.CF_NOTIFY_SECRET;
-      if (expectedSecret && auth !== `Bearer ${expectedSecret}`) {
+      if (url.pathname === "/notify" && expectedSecret && auth !== `Bearer ${expectedSecret}`) {
         return new Response(JSON.stringify({ error: "Unauthorized" }), {
           status: 401,
           headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
@@ -167,7 +219,7 @@ export default {
       let payload = {};
       try {
         payload = await request.json();
-      } catch (err) {
+      } catch (_) {
         return new Response(JSON.stringify({ error: "Invalid JSON body" }), {
           status: 400,
           headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
@@ -178,62 +230,83 @@ export default {
         id: payload.id || `notif_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
         title: payload.title || "Notification Alert",
         message: payload.message || payload.body || "New update received",
-        type: payload.type || "info", // 'info' | 'success' | 'warning' | 'alert' | 'video'
+        type: payload.type || "info",
         timestamp: payload.timestamp || Date.now(),
         url: payload.url || null,
         metadata: payload.metadata || {},
       };
 
-      // Broadcast to all active SSE clients
-      let sseDelivered = 0;
-      const sseMsg = `event: notification\ndata: ${JSON.stringify(notification)}\n\n`;
-      for (const client of sseClients) {
-        try {
-          client.writer.write(client.encoder.encode(sseMsg));
-          sseDelivered++;
-        } catch (_) {
-          sseClients.delete(client);
-        }
-      }
-
-      // Broadcast to all active WebSocket clients
-      let wsDelivered = 0;
-      const wsMsg = JSON.stringify({ type: "notification", notification });
-      for (const ws of wsClients) {
-        try {
-          ws.send(wsMsg);
-          wsDelivered++;
-        } catch (_) {
-          wsClients.delete(ws);
-        }
-      }
-
+      const delivered = broadcastSseEvent("notification", notification);
       return new Response(
-        JSON.stringify({
-          success: true,
-          delivered: {
-            sse: sseDelivered,
-            ws: wsDelivered,
-            total: sseDelivered + wsDelivered,
-          },
-          notification,
-        }),
-        {
-          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
-        }
+        JSON.stringify({ success: true, delivered: { total: delivered }, notification }),
+        { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } }
       );
     }
 
-    // 5. Web Push Subscription Store (KV or Memory)
+    // 7. Edge Custom Videos Sync (/api/custom-videos)
+    if (url.pathname === "/api/custom-videos") {
+      if (request.method === "GET") {
+        return new Response(JSON.stringify({ total: edgeCustomVideos.length, items: edgeCustomVideos }), {
+          headers: { ...CORS_HEADERS, ...NO_CACHE_HEADERS, "Content-Type": "application/json" },
+        });
+      }
+      if (request.method === "POST") {
+        try {
+          const video = await request.json();
+          if (video && video.videoId) {
+            edgeCustomVideos = [video, ...edgeCustomVideos.filter((v) => v.videoId !== video.videoId)].slice(0, 100);
+            broadcastSseEvent("video_added", video);
+          }
+          return new Response(JSON.stringify({ success: true, total: edgeCustomVideos.length }), {
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+          });
+        } catch (err) {
+          return new Response(JSON.stringify({ error: err.message }), {
+            status: 400,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+          });
+        }
+      }
+    }
+
+    // 8. YouTube oEmbed Edge Resolver (/api/youtube/resolve)
+    if (url.pathname === "/api/youtube/resolve") {
+      const vid = (url.searchParams.get("v") || "").trim();
+      if (!vid) {
+        return new Response(JSON.stringify({ error: "Missing v param" }), {
+          status: 400,
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+        });
+      }
+      try {
+        const ytUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${vid}`)}&format=json`;
+        const res = await fetch(ytUrl, { headers: { "User-Agent": "DevTube-Edge/1.0" } });
+        if (res.ok) {
+          const data = await res.json();
+          return new Response(
+            JSON.stringify({
+              videoId: vid,
+              title: data.title,
+              author: data.author_name || "YouTube Creator",
+              thumbnailUrl: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+            }),
+            { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } }
+          );
+        }
+      } catch (_) {}
+      return new Response(
+        JSON.stringify({ videoId: vid, title: null, author: null }),
+        { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } }
+      );
+    }
+
+    // 9. Web Push Subscription Store
     if (url.pathname === "/push/subscribe" && request.method === "POST") {
       try {
         const sub = await request.json();
-        // If Cloudflare KV is bound as env.PUSH_SUBSCRIPTIONS, store it
         if (env.PUSH_SUBSCRIPTIONS && sub.endpoint) {
           const key = `sub_${btoa(sub.endpoint).substring(0, 32)}`;
-          await env.PUSH_SUBSCRIPTIONS.put(key, JSON.stringify(sub), {
-            expirationTtl: 30 * 24 * 3600, // 30 days
-          });
+          await env.PUSH_SUBSCRIPTIONS.put(key, JSON.stringify(sub), { expirationTtl: 30 * 24 * 3600 });
         }
         return new Response(JSON.stringify({ success: true, message: "Subscription saved" }), {
           headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
@@ -246,15 +319,33 @@ export default {
       }
     }
 
-    // 6. Serve Static Assets (Vite React Frontend)
+    // 10. Serve Static Assets (Vite React Frontend) with immediate cache invalidation on shell files
     if (env.ASSETS) {
       try {
-        return await env.ASSETS.fetch(request);
+        const assetRes = await env.ASSETS.fetch(request);
+        const resHeaders = new Headers(assetRes.headers);
+        Object.entries(CORS_HEADERS).forEach(([k, v]) => resHeaders.set(k, v));
+
+        const isShellFile =
+          url.pathname === "/" ||
+          url.pathname.endsWith(".html") ||
+          url.pathname === "/sw.js" ||
+          url.pathname === "/version.json" ||
+          url.pathname === "/live-config.json" ||
+          url.pathname === "/manifest.json";
+
+        if (isShellFile) {
+          Object.entries(NO_CACHE_HEADERS).forEach(([k, v]) => resHeaders.set(k, v));
+        }
+
+        return new Response(assetRes.body, {
+          status: assetRes.status,
+          statusText: assetRes.statusText,
+          headers: resHeaders,
+        });
       } catch (_) {}
     }
 
     return new Response("Not Found", { status: 404, headers: CORS_HEADERS });
   },
 };
-
-

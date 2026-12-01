@@ -29,7 +29,13 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { ContentRecord } from '../types';
-import { extractYouTubeVideoId } from '../universalYouTubeSearch';
+import {
+  extractYouTubeVideoId,
+  extractYouTubeStartTime,
+  fetchYouTubeOEmbed,
+  isYouTubePremiumOrMusicUrl,
+} from '../universalYouTubeSearch';
+import { saveCustomVideo } from '../utils/customVideoStorage';
 import {
   saveWatchProgress,
   getWatchProgress,
@@ -111,6 +117,10 @@ export function VideoPlayerModal({
         setResumeTime(Math.floor(progress.currentTime));
         setCurrentTime(Math.floor(progress.currentTime));
         setHasResumedBanner(true);
+      } else if (record.startTime && record.startTime > 0) {
+        setResumeTime(Math.floor(record.startTime));
+        setCurrentTime(Math.floor(record.startTime));
+        setHasResumedBanner(false);
       } else {
         setResumeTime(0);
         setCurrentTime(0);
@@ -237,35 +247,57 @@ export function VideoPlayerModal({
     seekToTimestamp(0);
   };
 
-  // Custom YouTube URL/ID resolver
-  const handlePlayCustomInput = () => {
+  // Custom YouTube / YouTube Premium URL/ID resolver
+  const handlePlayCustomInput = async () => {
     const trimmed = customInput.trim();
     if (!trimmed) return;
     const extractedId = extractYouTubeVideoId(trimmed) || (trimmed.length === 11 && !trimmed.includes(' ') ? trimmed : null);
     if (!extractedId) {
-      setInputError('Please enter a valid YouTube video URL or 11-character video ID.');
+      setInputError('Please enter a valid YouTube, YouTube Premium, or 11-character video ID.');
       return;
     }
     setInputError(null);
+    const parsedStart = extractYouTubeStartTime(trimmed) ?? undefined;
+    const isPrem = isYouTubePremiumOrMusicUrl(trimmed);
+
     const newRecord: ContentRecord = {
       id: `custom-${extractedId}-${Date.now()}`,
       videoId: extractedId,
       url: `https://www.youtube.com/watch?v=${extractedId}`,
-      thumbnailUrl: `https://i.ytimg.com/vi/${extractedId}/hqdefault.jpg`,
-      title: `Custom YouTube Stream (${extractedId})`,
-      channel: 'YouTube Video',
-      domain: 'Universal YouTube',
+      thumbnailUrl: getVideoThumbnail(extractedId),
+      title: `YouTube Video (${extractedId})`,
+      channel: 'YouTube Creator',
+      domain: 'AI & Machine Learning',
       category: 'Direct URL Stream',
       subcategoryId: 1,
       duration: 600,
       timestamp: Date.now(),
       source: 'search',
+      startTime: parsedStart,
+      isPremiumLink: isPrem,
       tags: ['custom-stream'],
     };
     saveCurrentProgress();
     setActiveRecord(newRecord);
     setCustomInput('');
     if (onSelectVideo) onSelectVideo(newRecord);
+
+    // Resolve real title & author asynchronously and save to persistent library
+    fetchYouTubeOEmbed(extractedId)
+      .then((meta) => {
+        const enriched: ContentRecord = meta
+          ? { ...newRecord, title: meta.title, channel: meta.author }
+          : newRecord;
+        saveCustomVideo(enriched);
+        setActiveRecord((prev) =>
+          prev && prev.videoId === extractedId
+            ? { ...prev, title: enriched.title, channel: enriched.channel }
+            : prev
+        );
+      })
+      .catch(() => {
+        saveCustomVideo(newRecord);
+      });
   };
 
   // Fetch Groq AI Key Takeaways
