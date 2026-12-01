@@ -14,8 +14,10 @@ import {
   ExternalLink,
   ShieldCheck,
   Sparkles,
+  Activity,
 } from 'lucide-react';
 import {
+  ApiLiveEvent,
   CloudflareStatusInfo,
   STAY_OFFLINE_KEY,
   performCleanReload,
@@ -37,6 +39,8 @@ interface LiveSyncModalProps {
   buildId: string;
   isNativeApk: boolean;
   isCloudflare: boolean;
+  apiEvents?: ApiLiveEvent[];
+  onRefreshApiEvents?: () => Promise<void>;
 }
 
 export function LiveSyncModal({
@@ -55,6 +59,8 @@ export function LiveSyncModal({
   buildId,
   isNativeApk,
   isCloudflare,
+  apiEvents = [],
+  onRefreshApiEvents,
 }: LiveSyncModalProps) {
   const [urlInput, setUrlInput] = useState(savedLiveUrl || cloudflareStatus.productionUrl || '');
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
@@ -355,6 +361,64 @@ export function LiveSyncModal({
                 )}
               </div>
             </div>
+          </div>
+
+          {/* Unified Real-Time API Activity & Change Feed */}
+          <div className="p-3.5 rounded-2xl border border-white/10 bg-black/40 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Activity size={14} className="text-emerald-400" />
+                <h4 className="text-xs font-bold text-white">Live API Activity &amp; Changes</h4>
+                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-gray-300">
+                  {apiEvents.length}
+                </span>
+              </div>
+              {onRefreshApiEvents && (
+                <button
+                  type="button"
+                  onClick={() => onRefreshApiEvents()}
+                  className="text-[10px] text-indigo-300 hover:text-white cursor-pointer"
+                >
+                  Refresh
+                </button>
+              )}
+            </div>
+
+            {apiEvents.length === 0 ? (
+              <p className="text-[11px] text-gray-500 py-2">
+                Listening on <code className="text-gray-400">/api/events/stream</code> — any API update or website edit appears here in real time.
+              </p>
+            ) : (
+              <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                {apiEvents.slice(0, 12).map((evt) => (
+                  <div
+                    key={evt.id}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.03] border border-white/5 text-[10px]"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`font-mono font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                          evt.method === 'POST'
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : evt.method === 'DELETE'
+                            ? 'bg-rose-500/20 text-rose-300'
+                            : evt.method === 'WATCH'
+                            ? 'bg-amber-500/20 text-amber-300'
+                            : 'bg-indigo-500/20 text-indigo-300'
+                        }`}
+                      >
+                        {evt.method}
+                      </span>
+                      <span className="text-gray-200 truncate font-mono">{evt.path}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-gray-400 shrink-0 font-mono">
+                      <span className="text-emerald-400">{evt.status}</span>
+                      <span>• {evt.durationMs}ms</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <button

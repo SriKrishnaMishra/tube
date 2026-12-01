@@ -532,6 +532,8 @@ export default function App() {
         buildId={liveSync.buildId}
         isNativeApk={liveSync.isNativeApk}
         isCloudflare={liveSync.isCloudflare}
+        apiEvents={liveSync.apiEvents}
+        onRefreshApiEvents={liveSync.refreshApiEvents}
       />
 
       {/* Floating Auto-Reload Live Update Banner */}

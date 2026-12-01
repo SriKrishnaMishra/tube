@@ -97,6 +97,8 @@ DevTube provides two synchronized API layers:
 | `POST` | `/api/video/summarize` | Yes | — | Generates technical overview, prerequisites, takeaways, and code snippets via Groq |
 | `GET` | `/api/notifications/stream` | Yes | Yes | Live SSE notification stream (`/sse` and `/events` aliases supported on Cloudflare) |
 | `POST` | `/api/notifications/broadcast` | Yes | Yes | Sends cross-device real-time alerts (`/notify` and `/broadcast` on Cloudflare) |
+| `GET` | `/api/events/stream` | Yes | Yes | Unified SSE stream broadcasting real-time change events from **all** APIs & file watcher |
+| `GET` | `/api/events/recent` | Yes | Yes | Returns the latest recorded API activity, mutations, and change events (`limit=30`) |
 | `GET` | `/ws` | — | Yes | Full-duplex WebSocket live sync & notification channel on Cloudflare Worker |
 | `POST` | `/push/subscribe` | — | Yes | Stores Web Push subscriptions in Cloudflare KV (`env.PUSH_SUBSCRIPTIONS`) |
 | `GET` | `/api/apify/items` | Yes | — | Fetches scraped YouTube dataset items (plus `/run`, `/log`, `/abort`, `/resurrect`) |

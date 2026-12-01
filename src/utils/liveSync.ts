@@ -30,6 +30,17 @@ export interface CloudflareStatusInfo {
   tunnelExeExists?: boolean;
 }
 
+export interface ApiLiveEvent {
+  id: string;
+  method: string;
+  path: string;
+  status: number;
+  durationMs: number;
+  summary: string;
+  timestamp: number;
+  isMutation?: boolean;
+}
+
 export function getCurrentBuildId(): string {
   try {
     return typeof __APP_BUILD_ID__ !== 'undefined' && __APP_BUILD_ID__ ? __APP_BUILD_ID__ : 'dev';
@@ -163,6 +174,7 @@ export function useLiveSync() {
   const [updateBanner, setUpdateBanner] = useState<string | null>(null);
   const [lastSyncAt, setLastSyncAt] = useState<number>(Date.now());
   const [isReloadingCloudflare, setIsReloadingCloudflare] = useState(false);
+  const [apiEvents, setApiEvents] = useState<ApiLiveEvent[]>([]);
 
   const initialSigRef = useRef<string | null>(null);
   const isReloadingRef = useRef(false);
@@ -238,6 +250,18 @@ export function useLiveSync() {
     }
   }, []);
 
+  const refreshApiEvents = useCallback(async () => {
+    try {
+      const res = await fetch('/api/events/recent?limit=25', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data?.events)) {
+          setApiEvents(data.events);
+        }
+      }
+    } catch {}
+  }, []);
+
   // Check for build/source updates (Cloudflare deployment OR local edit/build)
   const checkForUpdates = useCallback(async (forceManual = false) => {
     const endpoints = [`/api/version?t=${Date.now()}`, `/version.json?t=${Date.now()}`];
@@ -297,6 +321,7 @@ export function useLiveSync() {
   // Connect to SSE Live Sync Stream & Service Worker update listener
   useEffect(() => {
     refreshStatus();
+    refreshApiEvents();
     pullCustomVideosFromServer();
     checkForUpdates(false);
 
@@ -370,6 +395,16 @@ export function useLiveSync() {
           } catch {}
         });
 
+        es.addEventListener('api_event', (evt: MessageEvent) => {
+          try {
+            const apiEvt: ApiLiveEvent = JSON.parse(evt.data);
+            if (apiEvt?.id) {
+              setApiEvents((prev) => [apiEvt, ...prev.filter((e) => e.id !== apiEvt.id)].slice(0, 30));
+              setLastSyncAt(Date.now());
+            }
+          } catch {}
+        });
+
         es.onerror = () => {
           setIsConnected(false);
           es?.close();
@@ -423,7 +458,7 @@ export function useLiveSync() {
         navigator.serviceWorker.removeEventListener('message', onSwMessage);
       }
     };
-  }, [checkForUpdates, refreshStatus]);
+  }, [checkForUpdates, refreshStatus, refreshApiEvents]);
 
   // Action: Broadcast reload to ALL devices (Web, Cloudflare, APK)
   const triggerGlobalReload = useCallback(async (reason = 'Synced latest website changes') => {
@@ -477,6 +512,8 @@ export function useLiveSync() {
     lastSyncAt,
     isReloadingCloudflare,
     refreshStatus,
+    refreshApiEvents,
+    apiEvents,
     checkForUpdates,
     triggerGlobalReload,
     triggerCloudflareReload,

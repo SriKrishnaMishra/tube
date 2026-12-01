@@ -10,6 +10,7 @@
 const sseClients = new Set();
 const wsClients = new Set();
 let edgeCustomVideos = [];
+let recentApiEvents = [];
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -44,6 +45,33 @@ function broadcastSseEvent(eventName, dataObj) {
     }
   }
   return delivered;
+}
+
+function emitEdgeApiEvent(method, path, status, summary, notifyTitle, notifyMessage, notifyType = "info") {
+  const evt = {
+    id: `edge_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    method,
+    path,
+    status,
+    durationMs: 1,
+    summary,
+    timestamp: Date.now(),
+    isMutation: method === "POST" || method === "DELETE",
+  };
+  recentApiEvents = [evt, ...recentApiEvents].slice(0, 50);
+  broadcastSseEvent("api_event", evt);
+
+  if (notifyTitle) {
+    broadcastSseEvent("notification", {
+      id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: notifyTitle,
+      message: notifyMessage || summary,
+      type: notifyType,
+      timestamp: Date.now(),
+      metadata: { apiPath: path, method },
+    });
+  }
+  return evt;
 }
 
 export default {
@@ -114,12 +142,13 @@ export default {
       } catch (_) {}
     }
 
-    // 3. Server-Sent Events (SSE) Stream (shared by notifications & live sync)
+    // 3. Server-Sent Events (SSE) Stream (shared by notifications, live sync & all API events)
     if (
       url.pathname === "/sse" ||
       url.pathname === "/events" ||
       url.pathname === "/api/notifications/stream" ||
-      url.pathname === "/api/live-sync/stream"
+      url.pathname === "/api/live-sync/stream" ||
+      url.pathname === "/api/events/stream"
     ) {
       const { readable, writable } = new TransformStream();
       const writer = writable.getWriter();
@@ -216,7 +245,15 @@ export default {
         timestamp: Date.now(),
       };
       const delivered = broadcastSseEvent("reload", payload);
+      emitEdgeApiEvent("POST", url.pathname, 200, payload.reason, "⚡ Live Reload Synced", payload.reason, "success");
       return new Response(JSON.stringify({ success: true, delivered, ...payload }), {
+        headers: { ...CORS_HEADERS, ...NO_CACHE_HEADERS, "Content-Type": "application/json" },
+      });
+    }
+
+    // 5b. Recent Edge API Events (/api/events/recent)
+    if (url.pathname === "/api/events/recent" && request.method === "GET") {
+      return new Response(JSON.stringify({ total: recentApiEvents.length, events: recentApiEvents }), {
         headers: { ...CORS_HEADERS, ...NO_CACHE_HEADERS, "Content-Type": "application/json" },
       });
     }
@@ -277,6 +314,15 @@ export default {
           if (video && video.videoId) {
             edgeCustomVideos = [video, ...edgeCustomVideos.filter((v) => v.videoId !== video.videoId)].slice(0, 100);
             broadcastSseEvent("video_added", video);
+            emitEdgeApiEvent(
+              "POST",
+              "/api/custom-videos",
+              200,
+              `Added ${video.title || video.videoId}`,
+              "🎬 Video Link Added & Synced",
+              `${video.title || video.videoId} synced across devices & APK.`,
+              "video"
+            );
           }
           return new Response(JSON.stringify({ success: true, total: edgeCustomVideos.length }), {
             headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
@@ -288,6 +334,16 @@ export default {
           });
         }
       }
+    }
+
+    if (url.pathname.startsWith("/api/custom-videos/") && request.method === "DELETE") {
+      const targetId = decodeURIComponent(url.pathname.replace("/api/custom-videos/", "")).trim();
+      edgeCustomVideos = edgeCustomVideos.filter((v) => v.videoId !== targetId && v.id !== targetId);
+      broadcastSseEvent("video_removed", { videoId: targetId });
+      emitEdgeApiEvent("DELETE", url.pathname, 200, `Removed ${targetId}`, "🗑️ Custom Video Removed", `Removed ${targetId} from library.`);
+      return new Response(JSON.stringify({ success: true, total: edgeCustomVideos.length }), {
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+      });
     }
 
     // 8. YouTube oEmbed Edge Resolver (/api/youtube/resolve)

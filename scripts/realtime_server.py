@@ -18,10 +18,12 @@ import asyncio
 import json
 import os
 import sys
+import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -38,10 +40,141 @@ if _env_path.exists():
             _k, _v = _line.split("=", 1)
             os.environ.setdefault(_k.strip(), _v.strip().strip('"').strip("'"))
 
+# Unified real-time API event & watcher queues
+api_event_subscribers: list[asyncio.Queue] = []
+recent_api_events: list[dict] = []
+_QUIET_POLL_PATHS = {
+    "/api/version",
+    "/api/health",
+    "/api/events/recent",
+    "/api/cloudflare/status",
+    "/api/network-info",
+}
+_SSE_STREAM_PATHS = {
+    "/api/events/stream",
+    "/api/live-sync/stream",
+    "/api/notifications/stream",
+}
+
+
+async def _emit_api_event(
+    method: str,
+    path: str,
+    status: int,
+    duration_ms: float,
+    summary: str,
+    notify_title: Optional[str] = None,
+    notify_message: Optional[str] = None,
+    notify_type: str = "info",
+) -> dict:
+    evt = {
+        "id": f"evt_{int(time.time() * 1000)}_{len(recent_api_events)}",
+        "method": method,
+        "path": path,
+        "status": status,
+        "durationMs": round(duration_ms, 1),
+        "summary": summary,
+        "timestamp": int(time.time() * 1000),
+        "isMutation": method in {"POST", "PUT", "PATCH", "DELETE", "WATCH"},
+    }
+    recent_api_events.insert(0, evt)
+    if len(recent_api_events) > 60:
+        del recent_api_events[60:]
+
+    dead_api = []
+    for q in api_event_subscribers:
+        try:
+            await q.put(evt)
+        except Exception:
+            dead_api.append(q)
+    for q in dead_api:
+        if q in api_event_subscribers:
+            api_event_subscribers.remove(q)
+
+    # Also mirror api_event onto sync_subscribers if defined
+    try:
+        await _push_sync_event("api_event", evt)
+    except Exception:
+        pass
+
+    # Broadcast notification toast for real-time mutations / AI updates / file changes
+    if notify_title:
+        try:
+            notif = {
+                "id": f"notif_{int(time.time() * 1000)}",
+                "title": notify_title,
+                "message": notify_message or summary,
+                "type": notify_type,
+                "url": None,
+                "metadata": {"apiPath": path, "method": method},
+                "timestamp": int(time.time() * 1000),
+            }
+            dead_n = []
+            for q in notification_subscribers:
+                try:
+                    await q.put(notif)
+                except Exception:
+                    dead_n.append(q)
+            for q in dead_n:
+                if q in notification_subscribers:
+                    notification_subscribers.remove(q)
+        except Exception:
+            pass
+
+    return evt
+
+
+async def _watch_workspace_changes() -> None:
+    """Watches workspace files and emits instant API change + reload events across Web, Cloudflare & APK."""
+    last_sig = None
+    while True:
+        try:
+            ver = _compute_live_version()
+            sig = ver.get("liveSig")
+            if last_sig is None:
+                last_sig = sig
+            elif sig and sig != last_sig:
+                last_sig = sig
+                await _emit_api_event(
+                    method="WATCH",
+                    path="/workspace/files",
+                    status=200,
+                    duration_ms=0.0,
+                    summary=f"Workspace files changed (build {sig})",
+                    notify_title="⚡ Live Website Code Changed",
+                    notify_message=f"Updated build {sig} — syncing browsers, Cloudflare & APK...",
+                    notify_type="success",
+                )
+                await _push_sync_event(
+                    "reload",
+                    {
+                        "reason": f"Live workspace update detected ({sig})",
+                        "hardReload": True,
+                        "version": ver,
+                        "timestamp": int(time.time() * 1000),
+                    },
+                )
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            pass
+        await asyncio.sleep(2.5)
+
+
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI):
+    watcher_task = asyncio.create_task(_watch_workspace_changes())
+    try:
+        yield
+    finally:
+        watcher_task.cancel()
+
+
 app = FastAPI(
     title="DevTube Real-Time AI & Streaming API",
-    version="1.0.0",
-    description="Real-time AI recommendation engine, 57-category taxonomy, and SSE notifications for DevTube",
+    version="1.1.0",
+    description="Real-time AI recommendation engine, 57-category taxonomy, live API event bus, and SSE notifications for DevTube",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -51,6 +184,64 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def real_time_api_event_middleware(request: Request, call_next):
+    path = request.url.path
+    if path in _SSE_STREAM_PATHS or not path.startswith("/api"):
+        return await call_next(request)
+
+    started = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+
+    # Record meaningful API calls and emit notifications for mutations & AI actions
+    is_mutation = request.method in {"POST", "PUT", "PATCH", "DELETE"}
+    if path not in _QUIET_POLL_PATHS or is_mutation:
+        notify_title = None
+        notify_msg = None
+        notify_type = "info"
+        summary = f"{request.method} {path} ({response.status_code})"
+
+        if response.status_code < 400:
+            if path == "/api/custom-videos" and request.method == "POST":
+                notify_title = "🎬 Video Link Added & Synced"
+                notify_msg = "New YouTube / Premium video added and synced across devices & APK."
+                notify_type = "video"
+            elif path.startswith("/api/custom-videos/") and request.method == "DELETE":
+                notify_title = "🗑️ Custom Video Removed"
+                notify_msg = "Removed video from synced library."
+                notify_type = "info"
+            elif path == "/api/recommendations/groq-curate" and request.method == "POST":
+                notify_title = "🧠 AI Curriculum Generated"
+                notify_msg = "Groq AI updated your personalized learning recommendations."
+                notify_type = "success"
+            elif path == "/api/video/summarize" and request.method == "POST":
+                notify_title = "✨ AI Study Notes Ready"
+                notify_msg = "Generated key takeaways and code snippets for the video."
+                notify_type = "success"
+            elif path == "/api/cloudflare/config" and request.method == "POST":
+                notify_title = "☁️ Cloudflare Live URL Updated"
+                notify_msg = "Saved live website URL for real-time APK & QR syncing."
+                notify_type = "success"
+            elif path.startswith("/api/apify/") and is_mutation:
+                notify_title = "🔄 Apify Scraper Job Updated"
+                notify_msg = f"Executed {path}"
+                notify_type = "info"
+
+        await _emit_api_event(
+            method=request.method,
+            path=path,
+            status=response.status_code,
+            duration_ms=elapsed_ms,
+            summary=summary,
+            notify_title=notify_title,
+            notify_message=notify_msg,
+            notify_type=notify_type,
+        )
+
+    return response
 
 
 @app.get("/")
@@ -751,6 +942,44 @@ async def api_broadcast_notification(req: BroadcastNotificationRequest):
         if q in notification_subscribers:
             notification_subscribers.remove(q)
     return {"success": True, "delivered": len(notification_subscribers), "notification": notif}
+
+
+@app.get("/api/events/recent")
+def api_get_recent_events(limit: int = 30):
+    """Returns the latest live API calls, workspace changes, and notifications."""
+    return {"total": len(recent_api_events), "events": recent_api_events[: max(1, min(limit, 60))]}
+
+
+@app.get("/api/events/stream")
+async def api_events_stream():
+    """Unified SSE stream delivering real-time updates from ALL DevTube APIs & workspace changes."""
+    q: asyncio.Queue = asyncio.Queue()
+    api_event_subscribers.append(q)
+
+    async def event_generator():
+        yield f"event: connected\ndata: {json.dumps({'message': 'Subscribed to all DevTube API real-time events', 'recentCount': len(recent_api_events)})}\n\n"
+        try:
+            while True:
+                try:
+                    evt = await asyncio.wait_for(q.get(), timeout=20.0)
+                    yield f"event: api_event\ndata: {json.dumps(evt)}\n\n"
+                except asyncio.TimeoutError:
+                    yield f"event: ping\ndata: {int(time.time())}\n\n"
+        except asyncio.CancelledError:
+            pass
+        finally:
+            if q in api_event_subscribers:
+                api_event_subscribers.remove(q)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Connection": "keep-alive",
+            "Access-Control-Allow-Origin": "*",
+        },
+    )
 
 
 @app.get("/api/notifications/stream")
