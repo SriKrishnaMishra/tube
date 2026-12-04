@@ -21,11 +21,20 @@ import {
   Folder,
   X,
   RotateCcw,
+  Link2,
+  RefreshCw,
+  AlertCircle,
 } from 'lucide-react';
 import { ContentRecord, TrackedChannel, ChannelPlaylist } from '../types';
 import { getAffinityCategories } from '../taxonomy';
-import { extractYouTubeVideoId, fetchYouTubeOEmbed } from '../universalYouTubeSearch';
+import {
+  extractYouTubeVideoId,
+  extractYouTubePlaylistId,
+  fetchYouTubeOEmbed,
+  fetchYouTubePlaylistVideos,
+} from '../universalYouTubeSearch';
 import { DEFAULT_CURATED_CHANNELS, DEFAULT_CURATED_PLAYLISTS } from './curatedChannels';
+import { PLAYLISTS_UPDATED_EVENT } from './PasteLinkModal';
 import {
   useWatchHistory,
   getWatchProgress,
@@ -294,6 +303,12 @@ export function ChannelHub({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [creatorSearchQuery, setCreatorSearchQuery] = useState('');
   const [showAddCreatorForm, setShowAddCreatorForm] = useState(false);
+  const [showImportPlaylistForm, setShowImportPlaylistForm] = useState(true);
+  const [importPlaylistUrl, setImportPlaylistUrl] = useState('');
+  const [importPlaylistDomain, setImportPlaylistDomain] = useState('AI & Machine Learning');
+  const [isImportingPlaylist, setIsImportingPlaylist] = useState(false);
+  const [playlistImportError, setPlaylistImportError] = useState<string | null>(null);
+  const [lastImportedSeries, setLastImportedSeries] = useState<ChannelPlaylist | null>(null);
   const [showAllGrid, setShowAllGrid] = useState(false);
   const [selectedDomainFilter, setSelectedDomainFilter] = useState<string>('All');
   const { history: watchHistory, clear: clearWatchHistory } = useWatchHistory();
@@ -506,6 +521,55 @@ export function ChannelHub({
       console.warn('Could not save playlists', e);
     }
   }, [allPlaylists]);
+
+  // Listen for playlists imported from PasteLinkModal (1-URL playlist importer)
+  useEffect(() => {
+    const handleExternalPlaylistAdded = (evt: Event) => {
+      const detail = (evt as CustomEvent<ChannelPlaylist>).detail;
+      if (!detail || !detail.videos || detail.videos.length === 0) return;
+
+      const targetChannelId = detail.channelId || 'imported-playlists';
+      setAllPlaylists((prev) => {
+        const list = prev[targetChannelId] || [];
+        return {
+          ...prev,
+          [targetChannelId]: [
+            detail,
+            ...list.filter((p) => p.playlistId !== detail.playlistId && p.id !== detail.id),
+          ],
+        };
+      });
+
+      setChannels((prev) => {
+        if (prev.some((c) => c.id === targetChannelId)) {
+          return prev.map((c) =>
+            c.id === targetChannelId
+              ? { ...c, videoCount: Math.max(c.videoCount || 0, detail.videos.length) }
+              : c
+          );
+        }
+        const importedChannel: TrackedChannel = {
+          id: targetChannelId,
+          name: detail.channelName || 'Imported Playlists',
+          handle: '@imported-playlists',
+          avatarUrl: getVideoThumbnail(detail.videos[0]),
+          domain: detail.videos[0]?.domain || 'AI & Machine Learning',
+          category: detail.videos[0]?.category || 'YouTube Playlists',
+          subcategoryId: detail.videos[0]?.subcategoryId || 1,
+          subscriberCount: '1-URL Playlists',
+          description: 'Full multi-episode YouTube playlists imported via 1-URL resolver — streams 100% ad-free inside DevTube.',
+          videoCount: detail.videos.length,
+          addedAt: Date.now(),
+          playlistUrl: detail.playlistUrl,
+          tags: ['playlist', 'imported', 'series'],
+        };
+        return [importedChannel, ...prev];
+      });
+    };
+
+    window.addEventListener(PLAYLISTS_UPDATED_EVENT, handleExternalPlaylistAdded);
+    return () => window.removeEventListener(PLAYLISTS_UPDATED_EVENT, handleExternalPlaylistAdded);
+  }, []);
 
   useEffect(() => {
     try {
@@ -834,64 +898,66 @@ export function ChannelHub({
       tags: matchedMeta?.tags || [cleanName.toLowerCase(), 'custom', 'tracked'],
     };
 
-    // If user provided a playlist link, register a playlist for this creator
+    // If user provided a playlist link, resolve the entire real playlist via 1-URL resolver
     const playlistUrl = newPlaylistInput.trim();
-    if (playlistUrl) {
-      const playlistIdMatch = playlistUrl.match(/[?&]list=([a-zA-Z0-9_-]+)/);
-      const playlistId = playlistIdMatch ? playlistIdMatch[1] : `pl-${Date.now()}`;
-
-      const newPlaylist: ChannelPlaylist = {
-        id: `pl-${channelId}-${Date.now()}`,
+    const detectedPlId = playlistUrl ? extractYouTubePlaylistId(playlistUrl) : null;
+    if (playlistUrl && detectedPlId) {
+      const targetPlId = `pl-${detectedPlId}`;
+      const pendingPlaylist: ChannelPlaylist = {
+        id: targetPlId,
         channelId,
         channelName: cleanName,
-        title: `${cleanName}: Master Series Playlist`,
-        description: `Official tracked video series and course modules for ${cleanName}.`,
-        playlistId,
-        playlistUrl,
+        title: `${cleanName}: Loading Playlist...`,
+        description: `Fetching all episodes from YouTube Playlist (${detectedPlId})...`,
+        playlistId: detectedPlId,
+        playlistUrl: `https://www.youtube.com/playlist?list=${detectedPlId}`,
         thumbnailUrl: 'https://i.ytimg.com/vi/1vsmaEfbnoE/hqdefault.jpg',
-        videoCount: 2,
-        videos: [
-          {
-            id: `pl-item-${cleanName}-1`,
-            videoId: '1vsmaEfbnoE',
-            url: 'https://www.youtube.com/watch?v=1vsmaEfbnoE',
-            thumbnailUrl: 'https://i.ytimg.com/vi/1vsmaEfbnoE/hqdefault.jpg',
-            title: `${cleanName}: Complete Machine Learning & Development Course`,
-            channel: cleanName,
-            domain,
-            category,
-            subcategoryId,
-            duration: 21600,
-            timestamp: Date.now(),
-            source: 'search',
-            viewCount: 450000,
-            likes: 35000,
-            tags: [cleanName.toLowerCase(), 'tutorial', 'course'],
-          },
-          {
-            id: `pl-item-${cleanName}-2`,
-            videoId: 'rV3HJ4LEZ7k',
-            url: 'https://www.youtube.com/watch?v=rV3HJ4LEZ7k',
-            thumbnailUrl: 'https://i.ytimg.com/vi/rV3HJ4LEZ7k/hqdefault.jpg',
-            title: `${cleanName}: Advanced Systems & Agentic Engineering Masterclass`,
-            channel: cleanName,
-            domain,
-            category,
-            subcategoryId,
-            duration: 36000,
-            timestamp: Date.now() - 3 * 86400000,
-            source: 'search',
-            viewCount: 380000,
-            likes: 29000,
-            tags: [cleanName.toLowerCase(), '17WoOqgXsRM', '-7VgYNiGxYw'],
-          },
-        ],
+        videoCount: 0,
+        videos: [],
       };
-
       setAllPlaylists((prev) => ({
         ...prev,
-        [channelId]: [newPlaylist],
+        [channelId]: [pendingPlaylist],
       }));
+
+      fetchYouTubePlaylistVideos(playlistUrl, domain)
+        .then((res) => {
+          if (!res.success || res.videos.length === 0) return;
+          const savedList = res.videos.map((v, idx) =>
+            saveCustomVideo(
+              {
+                ...v,
+                domain,
+                playlistId: res.playlistId,
+                playlistTitle: res.title,
+              },
+              { syncToServer: idx < 5 }
+            )
+          );
+          if (onAddCustomVideo) {
+            savedList.slice(0, 15).forEach((v) => onAddCustomVideo(v));
+          }
+          const resolvedPl: ChannelPlaylist = {
+            id: targetPlId,
+            channelId,
+            channelName: res.author || cleanName,
+            title: res.title || `${cleanName}: Imported Playlist`,
+            description: `Full YouTube playlist (${savedList.length} episodes) streaming ad-free inside DevTube.`,
+            playlistId: res.playlistId,
+            playlistUrl: `https://www.youtube.com/playlist?list=${res.playlistId}`,
+            thumbnailUrl: getVideoThumbnail(savedList[0]),
+            videoCount: savedList.length,
+            videos: savedList,
+          };
+          setAllPlaylists((prev) => ({
+            ...prev,
+            [channelId]: [resolvedPl, ...(prev[channelId] || []).filter((p) => p.id !== targetPlId)],
+          }));
+          setActiveTab('playlists');
+          setSelectedPlaylistId(resolvedPl.id);
+          setSuccessMsg(`Imported "${resolvedPl.title}" (${savedList.length} videos) into ${cleanName}!`);
+        })
+        .catch(() => {});
     } else {
       const autoPlaylist = createDefaultCreatorPlaylist(
         channelId,
@@ -913,6 +979,124 @@ export function ChannelHub({
     setNewPlaylistInput('');
     setSuccessMsg(`Creator "${cleanName}" (${handle}) tracked with authentic avatar & full video catalog!`);
     setTimeout(() => setSuccessMsg(null), 4000);
+  };
+
+  // Dedicated 1-URL YouTube Playlist Importer: extracts ALL episodes from a single playlist URL
+  const handleImportFullPlaylist = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const raw = importPlaylistUrl.trim();
+    if (!raw) return;
+
+    const plId = extractYouTubePlaylistId(raw);
+    if (!plId) {
+      setPlaylistImportError('Paste a valid YouTube Playlist URL containing ?list=PL... or &list=...');
+      return;
+    }
+
+    setIsImportingPlaylist(true);
+    setPlaylistImportError(null);
+
+    try {
+      const res = await fetchYouTubePlaylistVideos(raw, importPlaylistDomain);
+      if (!res.success || res.videos.length === 0) {
+        setPlaylistImportError('Could not resolve videos from that playlist URL. Make sure it is a public YouTube playlist.');
+        setIsImportingPlaylist(false);
+        return;
+      }
+
+      const savedList = res.videos.map((v, idx) =>
+        saveCustomVideo(
+          {
+            ...v,
+            domain: importPlaylistDomain,
+            playlistId: res.playlistId,
+            playlistTitle: res.title,
+          },
+          { syncToServer: idx < 8 }
+        )
+      );
+
+      setCustomVideos((prev) => {
+        const seen = new Set(savedList.map((x) => x.videoId));
+        return [...savedList, ...prev.filter((x) => !seen.has(x.videoId))];
+      });
+
+      if (onAddCustomVideo) {
+        savedList.slice(0, 20).forEach((v) => onAddCustomVideo(v));
+      }
+
+      // Match existing channel by author or create/reuse dedicated playlist channel
+      const existingChan = channels.find(
+        (c) =>
+          res.author &&
+          (c.name.toLowerCase() === res.author.toLowerCase() ||
+            c.name.toLowerCase().includes(res.author.toLowerCase()))
+      );
+      const targetChannelId = existingChan ? existingChan.id : 'imported-playlists';
+      const targetChannelName = existingChan ? existingChan.name : (res.author || 'Imported Playlists');
+
+      const importedPl: ChannelPlaylist = {
+        id: `pl-${res.playlistId}`,
+        channelId: targetChannelId,
+        channelName: targetChannelName,
+        title: res.title || `YouTube Playlist (${res.playlistId})`,
+        description: `Imported via 1-URL Playlist Resolver (${savedList.length} videos) — plays 100% ad-free inside DevTube.`,
+        playlistId: res.playlistId,
+        playlistUrl: `https://www.youtube.com/playlist?list=${res.playlistId}`,
+        thumbnailUrl: getVideoThumbnail(savedList[0]),
+        videoCount: savedList.length,
+        videos: savedList,
+      };
+
+      setChannels((prev) => {
+        if (prev.some((c) => c.id === targetChannelId)) {
+          return prev.map((c) =>
+            c.id === targetChannelId
+              ? { ...c, videoCount: (c.videoCount || 0) + savedList.length }
+              : c
+          );
+        }
+        const newImportedChannel: TrackedChannel = {
+          id: targetChannelId,
+          name: targetChannelName,
+          handle: `@${targetChannelName.toLowerCase().replace(/[^a-z0-9]+/g, '') || 'playlists'}`,
+          avatarUrl: getVideoThumbnail(savedList[0]),
+          domain: importPlaylistDomain,
+          category: 'YouTube Playlists',
+          subcategoryId: 1,
+          subscriberCount: `${savedList.length} Episodes`,
+          description: `Full multi-episode YouTube playlist imported into DevTube via 1-URL resolver.`,
+          videoCount: savedList.length,
+          addedAt: Date.now(),
+          playlistUrl: importedPl.playlistUrl,
+          tags: ['playlist', 'series', importPlaylistDomain.toLowerCase()],
+        };
+        return [newImportedChannel, ...prev];
+      });
+
+      setAllPlaylists((prev) => {
+        const current = prev[targetChannelId] || [];
+        return {
+          ...prev,
+          [targetChannelId]: [
+            importedPl,
+            ...current.filter((p) => p.playlistId !== importedPl.playlistId && p.id !== importedPl.id),
+          ],
+        };
+      });
+
+      setSelectedChannelId(targetChannelId);
+      setActiveTab('playlists');
+      setSelectedPlaylistId(importedPl.id);
+      setLastImportedSeries(importedPl);
+      setImportPlaylistUrl('');
+      setSuccessMsg(`Imported ALL ${savedList.length} videos from "${importedPl.title}" — ready to watch in-portal!`);
+      setTimeout(() => setSuccessMsg(null), 5000);
+    } catch (err) {
+      setPlaylistImportError(err instanceof Error ? err.message : 'Failed to import YouTube playlist.');
+    } finally {
+      setIsImportingPlaylist(false);
+    }
   };
 
   // Add individual custom video to active creator
@@ -1135,6 +1319,18 @@ export function ChannelHub({
           </div>
 
           <button
+            onClick={() => setShowImportPlaylistForm((v) => !v)}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer border ${
+              showImportPlaylistForm
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm shadow-emerald-500/20'
+                : 'bg-white dark:bg-[#111116] border-slate-200 dark:border-white/10 hover:border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+            }`}
+          >
+            <ListVideo size={14} />
+            <span>Import Playlist (1 URL)</span>
+          </button>
+
+          <button
             onClick={() => setShowAddCreatorForm((v) => !v)}
             className={`px-3.5 py-2 rounded-xl text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
               showAddCreatorForm
@@ -1155,6 +1351,113 @@ export function ChannelHub({
           </button>
         </div>
       </div>
+
+      {/* Dedicated 1-URL YouTube Playlist Importer Section */}
+      {showImportPlaylistForm && (
+        <div className="p-4 sm:p-5 rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-50/80 via-white to-indigo-50/50 dark:from-emerald-950/25 dark:via-[#111116] dark:to-indigo-950/20 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+                <ListVideo size={16} />
+              </div>
+              <div>
+                <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <span>Import Entire YouTube Playlist from 1 URL</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                    0 YouTube Redirects
+                  </span>
+                </h4>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Paste one YouTube playlist link to pull every episode straight into DevTube for ad-free in-portal streaming.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setImportPlaylistUrl(
+                  'https://www.youtube.com/playlist?list=PL8dPuuaLjXtNlUrzyH5r6jN9ulIgZBpdo'
+                )
+              }
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 hover:border-emerald-500/40 text-slate-700 dark:text-zinc-300 cursor-pointer"
+              title="Load CrashCourse Computer Science (41 episodes) sample URL"
+            >
+              Try CrashCourse CS (41 Videos)
+            </button>
+          </div>
+
+          <form onSubmit={handleImportFullPlaylist} className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+            <div className="md:col-span-7 relative">
+              <Link2 size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-emerald-500" />
+              <input
+                type="url"
+                value={importPlaylistUrl}
+                onChange={(e) => {
+                  setImportPlaylistUrl(e.target.value);
+                  if (playlistImportError) setPlaylistImportError(null);
+                }}
+                placeholder="Paste 1 YouTube Playlist URL (e.g. youtube.com/playlist?list=PL8dPuua...)..."
+                className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-white dark:bg-[#09090b] border border-slate-200 dark:border-white/10 text-xs outline-none focus:border-emerald-500"
+              />
+            </div>
+            <select
+              value={importPlaylistDomain}
+              onChange={(e) => setImportPlaylistDomain(e.target.value)}
+              className="md:col-span-3 px-3 py-2.5 rounded-xl bg-white dark:bg-[#09090b] border border-slate-200 dark:border-white/10 text-xs outline-none focus:border-emerald-500"
+            >
+              <option value="AI & Machine Learning">AI & Machine Learning</option>
+              <option value="Software Engineering Practice">Software Engineering</option>
+              <option value="Web Development">Web Development</option>
+              <option value="Programming Languages">Programming Languages</option>
+              <option value="Cloud & DevOps">Cloud & DevOps</option>
+              <option value="Security & Data">Security & Data</option>
+              <option value="Mobile Development">Mobile Development</option>
+              <option value="Emerging Tech">Emerging Tech</option>
+            </select>
+            <button
+              type="submit"
+              disabled={!importPlaylistUrl.trim() || isImportingPlaylist}
+              className="md:col-span-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              {isImportingPlaylist ? (
+                <>
+                  <RefreshCw size={13} className="animate-spin" />
+                  <span>Fetching...</span>
+                </>
+              ) : (
+                <>
+                  <Plus size={14} />
+                  <span>Import All</span>
+                </>
+              )}
+            </button>
+          </form>
+
+          {playlistImportError && (
+            <div className="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-500/30 text-red-700 dark:text-red-300 text-xs flex items-center gap-2">
+              <AlertCircle size={14} className="shrink-0" />
+              <span>{playlistImportError}</span>
+            </div>
+          )}
+
+          {lastImportedSeries && lastImportedSeries.videos.length > 0 && (
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs text-emerald-800 dark:text-emerald-200 font-medium">
+                Saved <span className="font-bold">{lastImportedSeries.videos.length} episodes</span> from{' '}
+                <span className="font-bold">&ldquo;{lastImportedSeries.title}&rdquo;</span> directly to DevTube!
+              </div>
+              <button
+                type="button"
+                onClick={() => onPlayInModal?.(lastImportedSeries.videos[0])}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Play size={12} fill="currentColor" />
+                <span>Play Episode 1 In-Portal</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Collapsible Add Channel Form */}
       {showAddCreatorForm && (

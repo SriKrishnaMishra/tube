@@ -1,4 +1,4 @@
-import{r as sr,a as S}from"./vendor-icons-ClquIE_6.js";var Qt={exports:{}},pt={};/**
+import{r as sr,a as S}from"./vendor-icons-Co8Wj8GX.js";var Qt={exports:{}},pt={};/**
  * @license React
  * react-jsx-runtime.production.min.js
  *

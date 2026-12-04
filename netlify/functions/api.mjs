@@ -127,6 +127,131 @@ export default async function handler(request) {
     });
   }
 
+  // 3b. YouTube Playlist Resolver (/api/playlist/resolve?list=PL...)
+  if (apiPath === '/api/playlist/resolve') {
+    const rawList = (url.searchParams.get('list') || '').trim();
+    const listMatch = rawList.match(/[?&]list=([a-zA-Z0-9_-]+)/);
+    const playlistId = listMatch ? listMatch[1] : rawList;
+    if (!playlistId || playlistId.length < 6) {
+      return jsonResponse({ success: false, error: 'Invalid playlist ID', videos: [] }, 400);
+    }
+
+    let firstVid = (url.searchParams.get('v') || '').trim();
+    if (!firstVid) {
+      const vm = rawList.match(/[?&]v=([a-zA-Z0-9_-]{11})/);
+      if (vm) firstVid = vm[1];
+    }
+
+    let playlistTitle = `YouTube Playlist (${playlistId})`;
+    let playlistAuthor = 'YouTube Creator';
+    const rssVideos = [];
+
+    try {
+      const rssRes = await fetch(`https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(playlistId)}`, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+      });
+      if (rssRes.ok) {
+        const xml = await rssRes.text();
+        const feedTitleMatch = xml.match(/<feed[^>]*>[\s\S]*?<title>([^<]+)<\/title>/);
+        if (feedTitleMatch) playlistTitle = feedTitleMatch[1].trim();
+        const feedAuthorMatch = xml.match(/<author>\s*<name>([^<]+)<\/name>/);
+        if (feedAuthorMatch) playlistAuthor = feedAuthorMatch[1].trim();
+
+        const entryMatches = xml.match(/<entry>[\s\S]*?<\/entry>/g) || [];
+        for (const entry of entryMatches) {
+          const vidM = entry.match(/<yt:videoId>([^<]+)<\/yt:videoId>/);
+          const titM = entry.match(/<title>([^<]+)<\/title>/);
+          const authM = entry.match(/<name>([^<]+)<\/name>/);
+          if (vidM) {
+            const vidId = vidM[1].trim();
+            if (!firstVid) firstVid = vidId;
+            rssVideos.push({
+              videoId: vidId,
+              title: (titM ? titM[1] : `Video (${vidId})`).replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim(),
+              channel: (authM ? authM[1] : playlistAuthor).trim(),
+              duration: 720,
+              url: `https://www.youtube.com/watch?v=${vidId}`,
+              thumbnailUrl: `https://i.ytimg.com/vi/${vidId}/mqdefault.jpg`,
+            });
+          }
+        }
+      }
+    } catch {}
+
+    const fullVideos = [];
+    const seen = new Set();
+    if (firstVid) {
+      try {
+        const wRes = await fetch(`https://www.youtube.com/watch?v=${firstVid}&list=${encodeURIComponent(playlistId)}`, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36',
+            'Accept-Language': 'en-US,en;q=0.9',
+            Cookie: 'SOCS=CAI',
+          },
+        });
+        if (wRes.ok) {
+          const html = await wRes.text();
+          const start = html.indexOf('ytInitialData = ');
+          if (start !== -1) {
+            const jsonStart = start + 'ytInitialData = '.length;
+            const end = html.indexOf(';</script>', jsonStart);
+            if (end !== -1) {
+              const data = JSON.parse(html.slice(jsonStart, end));
+              const parseDur = (s) => {
+                if (!s) return 600;
+                const p = String(s).split(':').map(Number).filter((n) => !Number.isNaN(n));
+                if (p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2];
+                if (p.length === 2) return p[0] * 60 + p[1];
+                return p[0] || 600;
+              };
+              const walk = (obj) => {
+                if (!obj || typeof obj !== 'object') return;
+                if (Array.isArray(obj)) {
+                  for (const it of obj) walk(it);
+                  return;
+                }
+                if (obj.playlistPanelRenderer?.title && typeof obj.playlistPanelRenderer.title === 'string') {
+                  playlistTitle = obj.playlistPanelRenderer.title.trim();
+                }
+                if (obj.playlistPanelVideoRenderer) {
+                  const vr = obj.playlistPanelVideoRenderer;
+                  const vid = vr.videoId;
+                  if (vid && vid.length === 11 && !seen.has(vid)) {
+                    seen.add(vid);
+                    const t = vr.title?.simpleText || (vr.title?.runs || []).map((r) => r.text || '').join('');
+                    const ch = (vr.shortBylineText?.runs || []).map((r) => r.text || '').join('') || playlistAuthor;
+                    const d = vr.lengthText?.simpleText || '';
+                    fullVideos.push({
+                      videoId: vid,
+                      title: (t || `Video (${vid})`).trim(),
+                      channel: ch.trim(),
+                      duration: parseDur(d),
+                      url: `https://www.youtube.com/watch?v=${vid}`,
+                      thumbnailUrl: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+                    });
+                  }
+                }
+                for (const val of Object.values(obj)) walk(val);
+              };
+              walk(data);
+            }
+          }
+        }
+      } catch {}
+    }
+
+    const videos = fullVideos.length >= rssVideos.length && fullVideos.length > 0 ? fullVideos : rssVideos;
+    recordEvent('GET', apiPath, 200, `Resolved playlist ${playlistId} (${videos.length} videos)`);
+    return jsonResponse({
+      success: videos.length > 0,
+      playlistId,
+      title: playlistTitle,
+      author: playlistAuthor,
+      total: videos.length,
+      videos,
+    });
+  }
+
   // 4. Custom Videos Sync API
   if (apiPath === '/api/custom-videos') {
     if (request.method === 'GET') {

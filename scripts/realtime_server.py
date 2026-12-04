@@ -907,6 +907,143 @@ def api_resolve_youtube_metadata(v: str):
     return {"videoId": vid, "title": None, "author": None, "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg"}
 
 
+def _parse_duration_text(dur_str: str) -> int:
+    if not dur_str:
+        return 600
+    parts = [p.strip() for p in dur_str.split(":") if p.strip().isdigit()]
+    if len(parts) == 3:
+        return int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
+    if len(parts) == 2:
+        return int(parts[0]) * 60 + int(parts[1])
+    if len(parts) == 1:
+        return int(parts[0])
+    return 600
+
+
+@app.get("/api/playlist/resolve")
+def api_resolve_youtube_playlist(list: str = "", v: str = ""):
+    """Fetches all videos from ANY YouTube playlist URL or ID so users can import & play an entire series in DevTube."""
+    import re
+    import urllib.request
+    import xml.etree.ElementTree as ET
+
+    raw_list = list.strip()
+    m = re.search(r"[?&]list=([a-zA-Z0-9_-]+)", raw_list)
+    playlist_id = m.group(1) if m else raw_list
+    if not playlist_id or len(playlist_id) < 6:
+        return {"success": False, "error": "Invalid playlist ID", "videos": []}
+
+    first_vid = v.strip()
+    if not first_vid:
+        vm = re.search(r"[?&]v=([a-zA-Z0-9_-]{11})", raw_list)
+        if vm:
+            first_vid = vm.group(1)
+
+    playlist_title = f"YouTube Playlist ({playlist_id})"
+    playlist_author = "YouTube Creator"
+    rss_videos: list[dict] = []
+
+    # Step 1: Fetch RSS feed for instant title, author & fallback first 15 videos
+    try:
+        rss_url = f"https://www.youtube.com/feeds/videos.xml?playlist_id={playlist_id}"
+        req = urllib.request.Request(rss_url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            xml_txt = r.read().decode("utf-8", errors="ignore")
+        root = ET.fromstring(xml_txt)
+        ns = {"atom": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015"}
+        feed_title = root.findtext("atom:title", "", ns)
+        if feed_title:
+            playlist_title = feed_title.strip()
+        feed_author = root.findtext("atom:author/atom:name", "", ns)
+        if feed_author:
+            playlist_author = feed_author.strip()
+        for entry in root.findall("atom:entry", ns):
+            vid_el = entry.find("yt:videoId", ns)
+            tit_el = entry.find("atom:title", ns)
+            auth_el = entry.find("atom:author/atom:name", ns)
+            if vid_el is not None and vid_el.text:
+                vid_id = vid_el.text.strip()
+                if not first_vid:
+                    first_vid = vid_id
+                rss_videos.append({
+                    "videoId": vid_id,
+                    "title": (tit_el.text or f"Episode {len(rss_videos) + 1}").strip() if tit_el is not None else f"Video ({vid_id})",
+                    "channel": (auth_el.text or playlist_author).strip() if auth_el is not None else playlist_author,
+                    "duration": 720,
+                    "url": f"https://www.youtube.com/watch?v={vid_id}",
+                    "thumbnailUrl": f"https://i.ytimg.com/vi/{vid_id}/mqdefault.jpg",
+                })
+    except Exception as exc:
+        print(f"[PlaylistResolve RSS] {exc}")
+
+    # Step 2: Fetch watch?v={first_vid}&list={playlist_id} to extract full playlist (40-200 videos)
+    full_videos: list[dict] = []
+    seen_ids: set[str] = set()
+    if first_vid:
+        try:
+            watch_url = f"https://www.youtube.com/watch?v={first_vid}&list={playlist_id}"
+            req = urllib.request.Request(
+                watch_url,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
+                    "Accept-Language": "en-US,en;q=0.9",
+                    "Cookie": "SOCS=CAI",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=10) as r:
+                html = r.read().decode("utf-8", errors="ignore")
+            start = html.find("ytInitialData = ")
+            if start != -1:
+                start += len("ytInitialData = ")
+                end = html.find(";</script>", start)
+                if end != -1:
+                    data = json.loads(html[start:end])
+
+                    def walk(obj: Any) -> None:
+                        if isinstance(obj, dict):
+                            if "playlistPanelRenderer" in obj:
+                                pl_title = obj["playlistPanelRenderer"].get("title")
+                                if isinstance(pl_title, str) and pl_title.strip():
+                                    nonlocal playlist_title
+                                    playlist_title = pl_title.strip()
+                            if "playlistPanelVideoRenderer" in obj:
+                                vr = obj["playlistPanelVideoRenderer"]
+                                vid = vr.get("videoId")
+                                if vid and len(vid) == 11 and vid not in seen_ids:
+                                    seen_ids.add(vid)
+                                    t_obj = vr.get("title", {})
+                                    t_str = t_obj.get("simpleText") or "".join(x.get("text", "") for x in t_obj.get("runs", []))
+                                    ch_str = "".join(x.get("text", "") for x in vr.get("shortBylineText", {}).get("runs", [])) or playlist_author
+                                    dur_txt = vr.get("lengthText", {}).get("simpleText", "")
+                                    full_videos.append({
+                                        "videoId": vid,
+                                        "title": t_str.strip() or f"Video ({vid})",
+                                        "channel": ch_str.strip() or playlist_author,
+                                        "duration": _parse_duration_text(dur_txt),
+                                        "url": f"https://www.youtube.com/watch?v={vid}",
+                                        "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
+                                    })
+                            for val in obj.values():
+                                walk(val)
+                        elif isinstance(obj, list):
+                            for it in obj:
+                                walk(it)
+
+                    walk(data)
+        except Exception as exc:
+            print(f"[PlaylistResolve HTML] {exc}")
+
+    videos = full_videos if len(full_videos) >= len(rss_videos) and full_videos else rss_videos
+    return {
+        "success": len(videos) > 0,
+        "playlistId": playlist_id,
+        "title": playlist_title,
+        "author": playlist_author,
+        "total": len(videos),
+        "videos": videos,
+    }
+
+
 # In-memory real-time SSE notification subscriber queues
 notification_subscribers: list[asyncio.Queue] = []
 

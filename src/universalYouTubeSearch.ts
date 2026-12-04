@@ -154,6 +154,81 @@ export function isYouTubePremiumOrMusicUrl(input: string): boolean {
 }
 
 /**
+ * Extracts a YouTube playlist ID (e.g. PL..., UU..., OLAK...) from any playlist or watch URL.
+ */
+export function extractYouTubePlaylistId(input: string): string | null {
+  if (!input) return null;
+  const trimmed = input.trim();
+  const match = trimmed.match(/[?&]list=([a-zA-Z0-9_-]{6,})/);
+  if (match && match[1]) return match[1];
+  if (/^(PL|UU|OLAK|FL|LL|RD)[a-zA-Z0-9_-]{6,}$/.test(trimmed)) return trimmed;
+  return null;
+}
+
+export interface ResolvedPlaylistResponse {
+  success: boolean;
+  playlistId: string;
+  title: string;
+  author: string;
+  total: number;
+  videos: ContentRecord[];
+}
+
+/**
+ * Resolves ALL videos from any YouTube playlist URL via `/api/playlist/resolve`.
+ */
+export async function fetchYouTubePlaylistVideos(
+  playlistUrlOrId: string,
+  domain = 'AI & Machine Learning'
+): Promise<ResolvedPlaylistResponse> {
+  const playlistId = extractYouTubePlaylistId(playlistUrlOrId) || playlistUrlOrId.trim();
+  const firstVid = extractYouTubeVideoId(playlistUrlOrId) || '';
+
+  const apiUrl = `/api/playlist/resolve?list=${encodeURIComponent(playlistId)}${
+    firstVid ? `&v=${encodeURIComponent(firstVid)}` : ''
+  }`;
+
+  const res = await fetch(apiUrl);
+  if (!res.ok) {
+    throw new Error(`Playlist resolver returned HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  const playlistTitle = data.title || `YouTube Playlist (${playlistId})`;
+  const author = data.author || 'YouTube Creator';
+  const rawVideos: any[] = Array.isArray(data.videos) ? data.videos : [];
+
+  const now = Date.now();
+  const records: ContentRecord[] = rawVideos.map((v, idx) => ({
+    id: `pl-${playlistId}-${v.videoId}-${idx}`,
+    videoId: v.videoId,
+    title: v.title || `Episode ${idx + 1}`,
+    channel: v.channel || author,
+    domain,
+    category: playlistTitle,
+    subcategoryId: 1,
+    duration: Number(v.duration) || 600,
+    timestamp: now - idx * 60000,
+    source: 'search',
+    url: `https://www.youtube.com/watch?v=${v.videoId}`,
+    thumbnailUrl: `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`,
+    playlistId,
+    playlistTitle,
+    viewCount: 120000,
+    likes: 8500,
+    tags: [author.toLowerCase(), 'playlist', playlistId],
+  }));
+
+  return {
+    success: Boolean(data.success && records.length > 0),
+    playlistId,
+    title: playlistTitle,
+    author,
+    total: records.length,
+    videos: records,
+  };
+}
+
+/**
  * Searches any video on YouTube in real time with sub-second response.
  * Returns clean ContentRecord array with thumbnails and direct ad-free player compatibility.
  */

@@ -90,6 +90,7 @@ export function VideoPlayerModal({
   const [hasResumedBanner, setHasResumedBanner] = useState<boolean>(false);
   const [iframeKey, setIframeKey] = useState<number>(1);
   const [isEnded, setIsEnded] = useState<boolean>(false);
+  const [isPausedOverlayVisible, setIsPausedOverlayVisible] = useState<boolean>(false);
   const [autoPlayCountdown, setAutoPlayCountdown] = useState<number | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
@@ -128,6 +129,7 @@ export function VideoPlayerModal({
       }
 
       setIsEnded(false);
+      setIsPausedOverlayVisible(false);
       setAutoPlayCountdown(null);
       setDuration(record.duration || progress?.duration || 600);
       setNotesDoc(getVideoNotes(vidId, record.title, record.channel));
@@ -148,15 +150,26 @@ export function VideoPlayerModal({
           if (typeof data.info.duration === 'number' && data.info.duration > 0) {
             setDuration(Math.floor(data.info.duration));
           }
-          // YouTube API sends playerState: 0 when video reaches the end
+          // YouTube API sends playerState: 0 ended, 1 playing, 2 paused
           if (data.info.playerState === 0) {
             setIsEnded(true);
+            setIsPausedOverlayVisible(false);
             setAutoPlayCountdown(6);
+          } else if (data.info.playerState === 1) {
+            setIsPausedOverlayVisible(false);
+          } else if (data.info.playerState === 2) {
+            setIsPausedOverlayVisible(true);
           }
         } else if (data && (data.event === 'onStateChange' || data.event === 'stateChange')) {
-          if (data.info === 0 || data.data === 0) {
+          const st = data.info ?? data.data;
+          if (st === 0) {
             setIsEnded(true);
+            setIsPausedOverlayVisible(false);
             setAutoPlayCountdown(6);
+          } else if (st === 1) {
+            setIsPausedOverlayVisible(false);
+          } else if (st === 2) {
+            setIsPausedOverlayVisible(true);
           }
         }
       } catch {
@@ -457,6 +470,7 @@ export function VideoPlayerModal({
     (newRec: ContentRecord) => {
       saveCurrentProgress();
       setIsEnded(false);
+      setIsPausedOverlayVisible(false);
       setAutoPlayCountdown(null);
       setActiveRecord(newRec);
       if (onSelectVideo) {
@@ -949,6 +963,51 @@ export function VideoPlayerModal({
                       <ListVideo size={12} />
                       <span>View All {relatedVideos.length} Related</span>
                     </button>
+                  </div>
+                </div>
+              )}
+
+              {/* DevTube In-Portal Pause Shelf Overlay (Replaces YouTube "More Videos" Pause Redirect Cards) */}
+              {isPausedOverlayVisible && !isEnded && relatedVideos.length > 0 && (
+                <div className="absolute bottom-0 left-0 right-0 z-20 bg-gradient-to-t from-black via-[#0b0e18]/95 to-transparent pt-6 pb-2.5 px-3 sm:px-4 text-white animate-in fade-in duration-150">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-300">
+                      <ShieldCheck size={13} className="shrink-0" />
+                      <span>Related Masterclasses • Plays on DevTube (Zero YouTube Redirect)</span>
+                    </div>
+                    <button
+                      onClick={() => setIsPausedOverlayVisible(false)}
+                      className="p-1 rounded-lg bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white cursor-pointer"
+                      title="Hide pause suggestions"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                  <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1 scrollbar-thin">
+                    {relatedVideos.slice(0, 6).map((rel) => (
+                      <div
+                        key={`pause-${rel.id || rel.videoId}`}
+                        onClick={() => handlePlayRelated(rel)}
+                        className="w-40 sm:w-44 shrink-0 rounded-xl border border-white/15 bg-black/80 hover:bg-indigo-950/70 hover:border-emerald-400/60 p-1.5 cursor-pointer transition-all group"
+                      >
+                        <div className="relative w-full aspect-video rounded-lg overflow-hidden bg-black mb-1">
+                          <img
+                            src={getVideoThumbnail(rel)}
+                            alt={rel.title}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                            onError={(e) => handleThumbnailError(e, rel.videoId)}
+                          />
+                          {rel.duration && (
+                            <span className="absolute bottom-1 right-1 px-1 py-0.2 rounded bg-black/85 text-[9px] font-mono text-white">
+                              {formatDuration(rel.duration)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] font-semibold text-white line-clamp-1 group-hover:text-emerald-300">
+                          {rel.title}
+                        </p>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
