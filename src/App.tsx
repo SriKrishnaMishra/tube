@@ -16,6 +16,8 @@ import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { RoadmapBuilder } from './components/RoadmapBuilder';
 import { PasteLinkModal } from './components/PasteLinkModal';
 import { LiveSyncModal } from './components/LiveSyncModal';
+import { FlashcardsView } from './components/FlashcardsView';
+import { importPortableSyncToken } from './utils/cloudSync';
 import {
   extractYouTubeVideoId,
   extractYouTubeStartTime,
@@ -24,11 +26,12 @@ import {
 } from './universalYouTubeSearch';
 import { getStoredCustomVideos, CUSTOM_VIDEOS_UPDATED_EVENT } from './utils/customVideoStorage';
 import { useLiveSync } from './utils/liveSync';
-import { Menu, RotateCcw, Sun, Moon, Tv, Map, Search, Sparkles, LayoutDashboard, Link2, Radio } from 'lucide-react';
+import { Menu, RotateCcw, Sun, Moon, Tv, Map, Search, Sparkles, LayoutDashboard, Link2, Radio, Brain } from 'lucide-react';
 
 const mobileBottomNavItems: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'channels', label: 'Studios', icon: <Tv size={18} /> },
   { id: 'roadmaps', label: 'Roadmaps', icon: <Map size={18} /> },
+  { id: 'flashcards', label: 'Cards', icon: <Brain size={18} /> },
   { id: 'browser', label: 'Browse', icon: <Search size={18} /> },
   { id: 'recommendations', label: 'AI Curate', icon: <Sparkles size={18} /> },
   { id: 'dashboard', label: 'Stats', icon: <LayoutDashboard size={18} /> },
@@ -149,6 +152,22 @@ export default function App() {
     window.addEventListener(CUSTOM_VIDEOS_UPDATED_EVENT, handleCustomVideosUpdated);
     return () => window.removeEventListener(CUSTOM_VIDEOS_UPDATED_EVENT, handleCustomVideosUpdated);
   }, []);
+
+  // Auto-merge ?profileSync= cross-device token if opened via Portable Sync Link
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const syncToken = params.get('profileSync');
+    if (syncToken) {
+      try {
+        importPortableSyncToken(syncToken);
+        const u = new URL(window.location.href);
+        u.searchParams.delete('profileSync');
+        window.history.replaceState({}, '', u.pathname + (u.search || ''));
+        loadAllCatalogRecords();
+      } catch {}
+    }
+  }, [loadAllCatalogRecords]);
 
   const deepLinkHandledRef = useRef(false);
 
@@ -306,6 +325,13 @@ export default function App() {
             onPlayInModal={(rec) => setActiveModalVideo(rec)}
           />
         );
+      case 'flashcards':
+        return (
+          <FlashcardsView
+            records={filteredRecords}
+            onPlayInModal={(rec) => setActiveModalVideo(rec)}
+          />
+        );
       case 'browser':
         return (
           <ContentBrowser
@@ -411,6 +437,8 @@ export default function App() {
                     ? 'Channels & Studios'
                     : activeTab === 'roadmaps'
                     ? 'Curriculum Roadmaps'
+                    : activeTab === 'flashcards'
+                    ? 'Flashcards & Readiness'
                     : activeTab === 'browser'
                     ? 'Content Browser'
                     : activeTab === 'recommendations'

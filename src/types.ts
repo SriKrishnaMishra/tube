@@ -42,6 +42,7 @@ export interface DashboardStats {
 export type TabId =
   | 'channels'
   | 'roadmaps'
+  | 'flashcards'
   | 'browser'
   | 'recommendations'
   | 'dashboard'

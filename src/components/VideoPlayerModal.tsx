@@ -34,7 +34,10 @@ import {
   extractYouTubeVideoId,
   extractYouTubeStartTime,
   fetchYouTubeOEmbed,
+  fetchYouTubeTranscript,
   isYouTubePremiumOrMusicUrl,
+  TranscriptSegment,
+  VideoChapter,
 } from '../universalYouTubeSearch';
 import { saveCustomVideo } from '../utils/customVideoStorage';
 import {
@@ -51,6 +54,7 @@ import {
   VideoNoteDoc,
 } from '../utils/devNotes';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
+import { addFlashcard } from '../utils/flashcardStorage';
 
 interface VideoPlayerModalProps {
   record: ContentRecord | null;
@@ -79,10 +83,17 @@ export function VideoPlayerModal({
   const [mirrorIndex, setMirrorIndex] = useState(0);
   const [viewMode, setViewMode] = useState<'modal' | 'theater' | 'mini'>('modal');
   const [aspectRatio, setAspectRatio] = useState<'16:9' | '9:16'>('16:9');
-  const [activeTab, setActiveTab] = useState<'related' | 'notes' | 'ai-summary'>('related');
+  const [activeTab, setActiveTab] = useState<'related' | 'notes' | 'transcript' | 'ai-summary'>('related');
   const [copied, setCopied] = useState(false);
   const [customInput, setCustomInput] = useState('');
   const [inputError, setInputError] = useState<string | null>(null);
+
+  // Transcript & Chapters state
+  const [transcriptSegments, setTranscriptSegments] = useState<TranscriptSegment[]>([]);
+  const [videoChapters, setVideoChapters] = useState<VideoChapter[]>([]);
+  const [loadingTranscript, setLoadingTranscript] = useState(false);
+  const [transcriptQuery, setTranscriptQuery] = useState('');
+  const [transcriptLoadedFor, setTranscriptLoadedFor] = useState<string | null>(null);
 
   // Playback & Watch Progress tracking
   const [resumeTime, setResumeTime] = useState<number>(0);
@@ -106,6 +117,7 @@ export function VideoPlayerModal({
   const [aiSummary, setAiSummary] = useState<AiSummaryData | null>(null);
   const [loadingAi, setLoadingAi] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [savedFlashcardDone, setSavedFlashcardDone] = useState(false);
 
   // Initialize playback & resume time on record change
   useEffect(() => {
@@ -137,6 +149,10 @@ export function VideoPlayerModal({
       setDuration(record.duration || progress?.duration || 600);
       setNotesDoc(getVideoNotes(vidId, record.title, record.channel));
       setAiSummary(null);
+      setTranscriptSegments([]);
+      setVideoChapters([]);
+      setTranscriptQuery('');
+      setTranscriptLoadedFor(null);
       setIframeKey((k) => k + 1);
     }
   }, [record]);
@@ -326,6 +342,21 @@ export function VideoPlayerModal({
       .catch(() => {
         saveCustomVideo(newRecord);
       });
+  };
+
+  // Fetch searchable speech captions & timed chapters
+  const handleLoadTranscript = async (force = false) => {
+    if (!activeRecord) return;
+    if (!force && transcriptLoadedFor === activeRecord.videoId) return;
+    setLoadingTranscript(true);
+    try {
+      const res = await fetchYouTubeTranscript(activeRecord.videoId);
+      setTranscriptSegments(res.segments);
+      setVideoChapters(res.chapters);
+      setTranscriptLoadedFor(activeRecord.videoId);
+    } finally {
+      setLoadingTranscript(false);
+    }
   };
 
   // Fetch Groq AI Key Takeaways
@@ -1221,6 +1252,21 @@ export function VideoPlayerModal({
 
               <button
                 onClick={() => {
+                  setActiveTab('transcript');
+                  void handleLoadTranscript();
+                }}
+                className={`py-3 px-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  activeTab === 'transcript'
+                    ? 'border-emerald-500 text-emerald-400'
+                    : 'border-transparent text-gray-400 hover:text-gray-200'
+                }`}
+              >
+                <Search size={14} />
+                <span>Transcript & Chapters {transcriptSegments.length > 0 ? `(${transcriptSegments.length})` : ''}</span>
+              </button>
+
+              <button
+                onClick={() => {
                   setActiveTab('ai-summary');
                   if (!aiSummary && !loadingAi) {
                     handleFetchAiSummary();
@@ -1435,6 +1481,101 @@ export function VideoPlayerModal({
               </div>
             )}
 
+            {/* TAB 2.5: Interactive Transcript & Timed Chapter Jump */}
+            {activeTab === 'transcript' && (
+              <div className="p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                      <Search size={15} className="text-emerald-400" />
+                      <span>Searchable Video Transcript & Timed Chapters</span>
+                    </h4>
+                    <p className="text-[11px] text-gray-400">
+                      Click any spoken caption or chapter timestamp to jump directly inside DevTube.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={transcriptQuery}
+                      onChange={(e) => setTranscriptQuery(e.target.value)}
+                      placeholder="Filter spoken keywords..."
+                      className="px-3 py-1.5 rounded-lg bg-black/70 border border-white/15 text-xs text-white placeholder-gray-500 outline-none focus:border-emerald-500"
+                    />
+                    <button
+                      onClick={() => void handleLoadTranscript(true)}
+                      disabled={loadingTranscript}
+                      className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs text-gray-200 cursor-pointer flex items-center gap-1 disabled:opacity-50"
+                    >
+                      <RefreshCw size={12} className={loadingTranscript ? 'animate-spin' : ''} />
+                      <span>Refresh</span>
+                    </button>
+                  </div>
+                </div>
+
+                {loadingTranscript && (
+                  <div className="py-10 flex flex-col items-center justify-center text-center space-y-2">
+                    <div className="w-7 h-7 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+                    <p className="text-xs text-gray-400">Extracting timed captions and chapter markers...</p>
+                  </div>
+                )}
+
+                {!loadingTranscript && videoChapters.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                      Chapters ({videoChapters.length})
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {videoChapters.map((ch, i) => (
+                        <button
+                          key={`chap-${i}-${ch.time}`}
+                          onClick={() => seekToTimestamp(ch.time)}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/30 border border-indigo-500/30 text-xs text-indigo-200 flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <span className="font-mono text-[10px] font-bold text-indigo-300">
+                            {formatDuration(ch.time)}
+                          </span>
+                          <span className="truncate max-w-[200px]">{ch.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {!loadingTranscript && transcriptSegments.length > 0 ? (
+                  <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1 scrollbar-thin">
+                    {transcriptSegments
+                      .filter(
+                        (seg) =>
+                          !transcriptQuery.trim() ||
+                          seg.text.toLowerCase().includes(transcriptQuery.trim().toLowerCase())
+                      )
+                      .slice(0, 250)
+                      .map((seg, idx) => (
+                        <button
+                          key={`seg-${idx}-${seg.start}`}
+                          onClick={() => seekToTimestamp(seg.start)}
+                          className="w-full text-left p-2 rounded-xl bg-slate-900/70 hover:bg-emerald-950/50 border border-white/10 hover:border-emerald-500/40 flex items-start gap-2.5 cursor-pointer transition-colors group"
+                        >
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[10px] font-bold shrink-0 mt-0.5">
+                            {formatDuration(seg.start)}
+                          </span>
+                          <span className="text-xs text-gray-200 group-hover:text-white leading-relaxed">
+                            {seg.text}
+                          </span>
+                        </button>
+                      ))}
+                  </div>
+                ) : (
+                  !loadingTranscript && (
+                    <div className="p-6 rounded-xl border border-dashed border-white/15 text-center text-xs text-gray-400">
+                      No speech captions were exposed for this video. You can still add custom timestamped bookmarks under the <strong>Developer Notes</strong> tab.
+                    </div>
+                  )
+                )}
+              </div>
+            )}
+
             {/* TAB 3: Groq AI Video Takeaways & Key Concepts */}
             {activeTab === 'ai-summary' && (
               <div className="p-4 sm:p-5 space-y-4">
@@ -1458,15 +1599,35 @@ export function VideoPlayerModal({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     {aiSummary && (
-                      <button
-                        onClick={handleCopyAiToNotes}
-                        className="px-3 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/40 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <FileText size={12} />
-                        <span>Save to My Notes</span>
-                      </button>
+                      <>
+                        <button
+                          onClick={() => {
+                            addFlashcard({
+                              front: `Key takeaway from "${activeRecord.title}": What is the main architectural takeaway?`,
+                              back: `${aiSummary.overview}\n\n• ${aiSummary.keyTakeaways.slice(0, 2).join('\n• ')}`,
+                              domain: activeRecord.domain || 'AI & Machine Learning',
+                              category: activeRecord.category,
+                              videoId: activeRecord.videoId,
+                              videoTitle: activeRecord.title,
+                            });
+                            setSavedFlashcardDone(true);
+                            setTimeout(() => setSavedFlashcardDone(false), 2200);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600/30 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          {savedFlashcardDone ? <Check size={12} /> : <Bookmark size={12} />}
+                          <span>{savedFlashcardDone ? 'Flashcard Saved!' : 'Save Flashcard'}</span>
+                        </button>
+                        <button
+                          onClick={handleCopyAiToNotes}
+                          className="px-3 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/40 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <FileText size={12} />
+                          <span>Save to My Notes</span>
+                        </button>
+                      </>
                     )}
                     <button
                       onClick={handleFetchAiSummary}

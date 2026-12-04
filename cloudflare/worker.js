@@ -572,7 +572,238 @@ export default {
       });
     }
 
-    // 9. Web Push Subscription Store
+    // 8d. YouTube Channel & @handle Full Catalog Sync (/api/channel/resolve)
+    if (url.pathname === "/api/channel/resolve") {
+      const rawQ = (url.searchParams.get("q") || url.searchParams.get("handle") || "").trim();
+      if (!rawQ) {
+        return new Response(JSON.stringify({ success: false, error: "Missing q param", videos: [] }), {
+          status: 400,
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+        });
+      }
+      const ytHeaders = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
+        Cookie: "SOCS=CAI",
+      };
+      const parseDur = (s) => {
+        if (!s) return 600;
+        const p = String(s).split(":").map(Number).filter((n) => !Number.isNaN(n));
+        if (p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2];
+        if (p.length === 2) return p[0] * 60 + p[1];
+        return p[0] || 600;
+      };
+      let channelPath = "";
+      const urlMatch = rawQ.match(/youtube\.com\/((?:@[^/?#]+)|(?:channel\/[^/?#]+)|(?:c\/[^/?#]+))/i);
+      if (urlMatch) channelPath = `/${urlMatch[1]}`;
+      else if (rawQ.startsWith("@")) channelPath = `/${rawQ.split(/[/?#]/)[0]}`;
+      else if (/^UC[a-zA-Z0-9_-]{20,}$/.test(rawQ)) channelPath = `/channel/${rawQ}`;
+      else {
+        try {
+          const sr = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(rawQ)}&sp=EgIQAg%253D%253D`, { headers: ytHeaders });
+          if (sr.ok) {
+            const sh = await sr.text();
+            const bm = sh.match(/"canonicalBaseUrl":"(\/@[^"\\]+|\/channel\/UC[^"\\]+)"/);
+            if (bm) channelPath = bm[1];
+          }
+        } catch (_) {}
+        if (!channelPath) channelPath = `/@${rawQ.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+      }
+      let channelName = rawQ.replace(/^@/, "");
+      let handle = channelPath.startsWith("/@") ? channelPath.slice(1) : rawQ;
+      let avatarUrl = "";
+      const videos = [];
+      const seen = new Set();
+      try {
+        const cr = await fetch(`https://www.youtube.com${channelPath}/videos`, { headers: ytHeaders });
+        if (cr.ok) {
+          const html = await cr.text();
+          const start = html.indexOf("ytInitialData = ");
+          if (start !== -1) {
+            const jsStart = start + "ytInitialData = ".length;
+            const end = html.indexOf(";</script>", jsStart);
+            if (end !== -1) {
+              const data = JSON.parse(html.slice(jsStart, end));
+              const meta = data.metadata?.channelMetadataRenderer;
+              if (meta?.title) channelName = meta.title.trim();
+              if (meta?.avatar?.thumbnails?.length) avatarUrl = meta.avatar.thumbnails[meta.avatar.thumbnails.length - 1].url || "";
+              const walk = (obj) => {
+                if (!obj || typeof obj !== "object" || videos.length >= 24) return;
+                if (Array.isArray(obj)) { for (const it of obj) walk(it); return; }
+                if (obj.lockupViewModel && videos.length < 24) {
+                  const lv = obj.lockupViewModel;
+                  const vid = lv.contentId;
+                  const t = lv.metadata?.lockupMetadataViewModel?.title?.content;
+                  const dBadge = lv.contentImage?.thumbnailViewModel?.overlays?.[0]?.thumbnailBottomOverlayViewModel?.badges?.[0]?.thumbnailBadgeViewModel?.text || "";
+                  if (vid && vid.length === 11 && !seen.has(vid) && t) {
+                    seen.add(vid);
+                    videos.push({
+                      id: `chan-${vid}`,
+                      videoId: vid,
+                      title: String(t).trim(),
+                      channel: channelName,
+                      duration: parseDur(dBadge),
+                      url: `https://www.youtube.com/watch?v=${vid}`,
+                      thumbnailUrl: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+                      viewCount: 100000,
+                      source: "search",
+                      category: "Channel Uploads",
+                    });
+                  }
+                }
+                if (obj.videoRenderer) {
+                  const vr = obj.videoRenderer;
+                  const vid = vr.videoId;
+                  if (vid && vid.length === 11 && !seen.has(vid)) {
+                    seen.add(vid);
+                    const title = vr.title?.simpleText || (vr.title?.runs || []).map((r) => r.text || "").join("");
+                    if (title) {
+                      videos.push({
+                        id: `chan-${vid}`,
+                        videoId: vid,
+                        title: title.trim(),
+                        channel: channelName,
+                        duration: parseDur(vr.lengthText?.simpleText || ""),
+                        url: `https://www.youtube.com/watch?v=${vid}`,
+                        thumbnailUrl: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+                        viewCount: 100000,
+                        source: "search",
+                        category: "Channel Uploads",
+                      });
+                    }
+                  }
+                }
+                for (const val of Object.values(obj)) walk(val);
+              };
+              walk(data);
+            }
+          }
+        }
+      } catch (_) {}
+      return new Response(JSON.stringify({ success: videos.length > 0, channelName, handle, avatarUrl, total: videos.length, videos }), {
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+      });
+    }
+
+    // 8e. Interactive Transcript & Timed Chapters (/api/youtube/transcript?v={id})
+    if (url.pathname === "/api/youtube/transcript") {
+      const vid = (url.searchParams.get("v") || "").trim();
+      if (!vid || vid.length !== 11) {
+        return new Response(JSON.stringify({ success: false, error: "Invalid videoId", segments: [], chapters: [] }), {
+          status: 400,
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+        });
+      }
+      const decodeXml = (s) =>
+        String(s || "")
+          .replace(/&amp;/g, "&")
+          .replace(/&quot;/g, '"')
+          .replace(/&#39;|&apos;/g, "'")
+          .replace(/&lt;/g, "<")
+          .replace(/&gt;/g, ">")
+          .replace(/\n+/g, " ")
+          .trim();
+      let language = "en";
+      const segments = [];
+      const chapters = [];
+      try {
+        const pRes = await fetch("https://www.youtube.com/youtubei/v1/player", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": "com.google.android.youtube/20.10.38 (Linux; U; Android 14)",
+          },
+          body: JSON.stringify({
+            context: { client: { clientName: "ANDROID", clientVersion: "20.10.38" } },
+            videoId: vid,
+          }),
+        });
+        if (pRes.ok) {
+          const pData = await pRes.json();
+          const desc = pData?.videoDetails?.shortDescription || "";
+          for (const line of desc.split("\n")) {
+            const cm = line.trim().match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\s+[-–—]?\s*(.+)$/);
+            if (cm) {
+              const hrs = cm[1] ? parseInt(cm[1], 10) : 0;
+              const mins = parseInt(cm[2], 10);
+              const secs = parseInt(cm[3], 10);
+              const label = cm[4].trim();
+              if (label && label.length <= 100) chapters.push({ time: hrs * 3600 + mins * 60 + secs, label });
+            }
+          }
+          const tracks = pData?.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+          const preferred =
+            tracks.find((t) => t.languageCode === "en" && !t.kind) ||
+            tracks.find((t) => String(t.languageCode || "").startsWith("en")) ||
+            tracks[0];
+          if (preferred?.baseUrl) {
+            language = preferred.languageCode || "en";
+            const cRes = await fetch(preferred.baseUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
+            if (cRes.ok) {
+              const xml = await cRes.text();
+              for (const m of xml.matchAll(/<p\b[^>]*t="(\d+)"(?:[^>]*d="(\d+)")?[^>]*>([\s\S]*?)<\/p>/g)) {
+                const startSec = Math.floor(parseInt(m[1], 10) / 1000);
+                const durSec = m[2] ? Math.max(1, Math.round(parseInt(m[2], 10) / 1000)) : 4;
+                const text = decodeXml(m[3].replace(/<[^>]+>/g, ""));
+                if (text) segments.push({ start: startSec, duration: durSec, text });
+              }
+              if (segments.length === 0) {
+                for (const m of xml.matchAll(/<text\b[^>]*start="([\d.]+)"(?:[^>]*dur="([\d.]+)")?[^>]*>([\s\S]*?)<\/text>/g)) {
+                  const startSec = Math.floor(parseFloat(m[1]));
+                  const durSec = m[2] ? Math.max(1, Math.round(parseFloat(m[2]))) : 4;
+                  const text = decodeXml(m[3].replace(/<[^>]+>/g, ""));
+                  if (text) segments.push({ start: startSec, duration: durSec, text });
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {}
+      return new Response(JSON.stringify({ success: segments.length > 0 || chapters.length > 0, videoId: vid, language, segments, chapters }), {
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+      });
+    }
+
+    // 9. Web Push Subscription Store & Cross-Device Profile Sync
+    if (url.pathname === "/api/sync/push" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const code = String(body.code || "").trim().toUpperCase();
+        if (!code || !body.snapshot) {
+          return new Response(JSON.stringify({ success: false, error: "Missing sync code or snapshot" }), {
+            status: 400,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+          });
+        }
+        if (env.PUSH_SUBSCRIPTIONS) {
+          await env.PUSH_SUBSCRIPTIONS.put(`sync_${code}`, JSON.stringify(body.snapshot), { expirationTtl: 30 * 24 * 3600 });
+        }
+        return new Response(JSON.stringify({ success: true, code }), {
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ success: false, error: err.message }), {
+          status: 400,
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+        });
+      }
+    }
+    if (url.pathname === "/api/sync/pull") {
+      const code = (url.searchParams.get("code") || "").trim().toUpperCase();
+      if (code && env.PUSH_SUBSCRIPTIONS) {
+        const raw = await env.PUSH_SUBSCRIPTIONS.get(`sync_${code}`);
+        if (raw) {
+          return new Response(JSON.stringify({ success: true, code, snapshot: JSON.parse(raw) }), {
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+          });
+        }
+      }
+      return new Response(JSON.stringify({ success: false, error: "Sync code not found" }), {
+        status: 404,
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+      });
+    }
+
     if (url.pathname === "/push/subscribe" && request.method === "POST") {
       try {
         const sub = await request.json();

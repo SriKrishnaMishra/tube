@@ -228,6 +228,105 @@ export async function fetchYouTubePlaylistVideos(
   };
 }
 
+export interface ResolvedChannelResponse {
+  success: boolean;
+  channelName: string;
+  handle: string;
+  avatarUrl: string;
+  subscriberCount?: string;
+  total: number;
+  videos: ContentRecord[];
+}
+
+/**
+ * Resolves live creator metadata and up to 24 newest uploads for any YouTube @handle or name.
+ */
+export async function fetchYouTubeChannelVideos(
+  channelOrHandle: string,
+  domain = 'AI & Machine Learning'
+): Promise<ResolvedChannelResponse> {
+  const res = await fetch(`/api/channel/resolve?q=${encodeURIComponent(channelOrHandle.trim())}`);
+  if (!res.ok) {
+    throw new Error(`Channel resolver returned HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  const channelName = data.channelName || channelOrHandle.trim();
+  const rawVideos: any[] = Array.isArray(data.videos) ? data.videos : [];
+  const now = Date.now();
+  const videos: ContentRecord[] = rawVideos.map((v, idx) => ({
+    id: v.id || `chan-${v.videoId}-${idx}`,
+    videoId: v.videoId,
+    title: v.title || `Upload ${idx + 1}`,
+    channel: v.channel || channelName,
+    domain,
+    category: 'Channel Uploads',
+    subcategoryId: 1,
+    duration: Number(v.duration) || 600,
+    timestamp: now - idx * 3600000,
+    source: 'search',
+    url: `https://www.youtube.com/watch?v=${v.videoId}`,
+    thumbnailUrl: `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`,
+    viewCount: Number(v.viewCount) || 100000,
+    likes: 8000,
+    tags: [channelName.toLowerCase(), 'channel', 'upload'],
+  }));
+
+  return {
+    success: Boolean(data.success && videos.length > 0),
+    channelName,
+    handle: data.handle || channelOrHandle,
+    avatarUrl: data.avatarUrl || '',
+    subscriberCount: data.subscriberCount || '',
+    total: videos.length,
+    videos,
+  };
+}
+
+export interface TranscriptSegment {
+  start: number;
+  duration: number;
+  text: string;
+}
+
+export interface VideoChapter {
+  time: number;
+  label: string;
+}
+
+export interface VideoTranscriptResponse {
+  success: boolean;
+  videoId: string;
+  language: string;
+  segments: TranscriptSegment[];
+  chapters: VideoChapter[];
+}
+
+/**
+ * Fetches searchable timed captions and chapters for any YouTube video via `/api/youtube/transcript`.
+ */
+export async function fetchYouTubeTranscript(videoId: string): Promise<VideoTranscriptResponse> {
+  try {
+    const res = await fetch(`/api/youtube/transcript?v=${encodeURIComponent(videoId.trim())}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    return {
+      success: Boolean(data.success),
+      videoId,
+      language: data.language || 'en',
+      segments: Array.isArray(data.segments) ? data.segments : [],
+      chapters: Array.isArray(data.chapters) ? data.chapters : [],
+    };
+  } catch {
+    return {
+      success: false,
+      videoId,
+      language: 'en',
+      segments: [],
+      chapters: [],
+    };
+  }
+}
+
 /**
  * Searches any video on YouTube in real time with sub-second response.
  * Returns clean ContentRecord array with thumbnails and direct ad-free player compatibility.

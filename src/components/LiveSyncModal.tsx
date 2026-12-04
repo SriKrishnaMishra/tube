@@ -15,6 +15,8 @@ import {
   ShieldCheck,
   Sparkles,
   Activity,
+  Upload,
+  Download,
 } from 'lucide-react';
 import {
   ApiLiveEvent,
@@ -22,6 +24,13 @@ import {
   STAY_OFFLINE_KEY,
   performCleanReload,
 } from '../utils/liveSync';
+import {
+  exportPortableSyncToken,
+  getSavedSyncCode,
+  importPortableSyncToken,
+  pullCloudSyncCode,
+  pushCloudSyncCode,
+} from '../utils/cloudSync';
 
 interface LiveSyncModalProps {
   isOpen: boolean;
@@ -66,6 +75,10 @@ export function LiveSyncModal({
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
   const [copiedPairLink, setCopiedPairLink] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
+  const [syncCodeInput, setSyncCodeInput] = useState(() => getSavedSyncCode() || '');
+  const [syncTokenInput, setSyncTokenInput] = useState('');
+  const [profileSyncFeedback, setProfileSyncFeedback] = useState<string | null>(null);
+  const [isSyncingProfile, setIsSyncingProfile] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -150,6 +163,63 @@ export function LiveSyncModal({
     } catch {}
     if (typeof window !== 'undefined') {
       window.location.href = 'https://localhost/';
+    }
+  };
+
+  const handlePushProfileSync = async () => {
+    setIsSyncingProfile(true);
+    try {
+      const res = await pushCloudSyncCode(syncCodeInput || undefined);
+      setSyncCodeInput(res.code);
+      setProfileSyncFeedback(
+        res.backendStored
+          ? `Profile synced under code "${res.code}"! Use this code or Portable Sync Link on any device.`
+          : `Generated code "${res.code}". Copy the Portable Sync Link below for serverless cross-device restore.`
+      );
+    } finally {
+      setIsSyncingProfile(false);
+    }
+  };
+
+  const handlePullProfileSync = async () => {
+    if (!syncCodeInput.trim()) return;
+    setIsSyncingProfile(true);
+    try {
+      const res = await pullCloudSyncCode(syncCodeInput);
+      if (res.success && res.merged) {
+        setProfileSyncFeedback(
+          `Restored from "${res.code}": +${res.merged.videosMerged} videos, +${res.merged.cardsMerged} flashcards, +${res.merged.roadmapsMerged} roadmaps.`
+        );
+      } else {
+        setProfileSyncFeedback(res.error || 'Could not restore sync code.');
+      }
+    } finally {
+      setIsSyncingProfile(false);
+    }
+  };
+
+  const handleCopyPortableSyncLink = async () => {
+    try {
+      const token = exportPortableSyncToken();
+      const baseUrl = (urlInput || window.location.origin).split('?')[0];
+      const syncUrl = `${baseUrl}?profileSync=${token}`;
+      await navigator.clipboard.writeText(syncUrl);
+      setProfileSyncFeedback('Copied Portable Sync Link (contains playlists, notes, roadmaps & flashcards)!');
+    } catch {
+      setProfileSyncFeedback('Failed to copy Portable Sync Link.');
+    }
+  };
+
+  const handleImportPortableSync = () => {
+    if (!syncTokenInput.trim()) return;
+    try {
+      const merged = importPortableSyncToken(syncTokenInput);
+      setSyncTokenInput('');
+      setProfileSyncFeedback(
+        `Merged portable profile: +${merged.videosMerged} videos, +${merged.cardsMerged} flashcards, +${merged.roadmapsMerged} roadmaps!`
+      );
+    } catch {
+      setProfileSyncFeedback('Invalid sync token or Portable Sync Link.');
     }
   };
 
@@ -361,6 +431,76 @@ export function LiveSyncModal({
                 )}
               </div>
             </div>
+          </div>
+
+          {/* Cross-Device Learning Profile Sync (Watch Progress, Flashcards, Playlists & Roadmaps) */}
+          <div className="p-4 rounded-2xl border border-purple-500/30 bg-purple-950/15 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles size={14} className="text-purple-400" />
+                <h4 className="text-xs font-bold text-white">Cross-Device Study Profile Sync</h4>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyPortableSyncLink}
+                className="text-[11px] font-semibold text-purple-300 hover:text-white flex items-center gap-1 cursor-pointer"
+              >
+                <Copy size={11} />
+                <span>Copy Portable Sync Link</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-gray-400 leading-relaxed">
+              Push your playlists, watch history, roadmaps, and flashcards under a Sync Code or open a Portable Sync Link on your phone/Netlify/APK.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                value={syncCodeInput}
+                onChange={(e) => setSyncCodeInput(e.target.value.toUpperCase())}
+                placeholder="Sync Code (e.g. DEV-94A2)"
+                className="flex-1 min-w-[130px] px-3 py-1.5 rounded-xl bg-black/60 border border-white/15 text-xs text-white font-mono placeholder-gray-500 outline-none focus:border-purple-500"
+              />
+              <button
+                type="button"
+                onClick={handlePushProfileSync}
+                disabled={isSyncingProfile}
+                className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <Upload size={12} />
+                <span>Push</span>
+              </button>
+              <button
+                type="button"
+                onClick={handlePullProfileSync}
+                disabled={isSyncingProfile || !syncCodeInput.trim()}
+                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <Download size={12} />
+                <span>Pull</span>
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={syncTokenInput}
+                onChange={(e) => setSyncTokenInput(e.target.value)}
+                placeholder="Or paste ?profileSync= link / token from another device..."
+                className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-black/60 border border-white/15 text-[11px] text-white placeholder-gray-500 outline-none focus:border-purple-500"
+              />
+              <button
+                type="button"
+                onClick={handleImportPortableSync}
+                disabled={!syncTokenInput.trim()}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold cursor-pointer shrink-0"
+              >
+                Merge
+              </button>
+            </div>
+            {profileSyncFeedback && (
+              <div className="text-[11px] text-purple-200 bg-purple-500/15 border border-purple-500/25 rounded-lg px-2.5 py-1.5">
+                {profileSyncFeedback}
+              </div>
+            )}
           </div>
 
           {/* Unified Real-Time API Activity & Change Feed */}

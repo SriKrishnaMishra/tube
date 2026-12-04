@@ -1,0 +1,33 @@
+name: YouTube Video Health & Embed Check
+
+on:
+  schedule:
+    # Weekly health audit every Monday at 06:00 UTC
+    - cron: '0 6 * * 1'
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**/*.ts'
+      - 'src/**/*.tsx'
+      - 'scripts/audit_youtube_ids.py'
+  pull_request:
+    paths:
+      - 'src/**/*.ts'
+      - 'src/**/*.tsx'
+  workflow_dispatch:
+
+jobs:
+  audit-videos:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Audit all curated YouTube video IDs via oEmbed
+        run: python scripts/audit_youtube_ids.py --fail-on-error --workers 8

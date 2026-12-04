@@ -32,6 +32,7 @@ import {
   extractYouTubePlaylistId,
   fetchYouTubeOEmbed,
   fetchYouTubePlaylistVideos,
+  fetchYouTubeChannelVideos,
 } from '../universalYouTubeSearch';
 import { DEFAULT_CURATED_CHANNELS, DEFAULT_CURATED_PLAYLISTS } from './curatedChannels';
 import { PLAYLISTS_UPDATED_EVENT } from './PasteLinkModal';
@@ -307,6 +308,7 @@ export function ChannelHub({
   const [importPlaylistUrl, setImportPlaylistUrl] = useState('');
   const [importPlaylistDomain, setImportPlaylistDomain] = useState('AI & Machine Learning');
   const [isImportingPlaylist, setIsImportingPlaylist] = useState(false);
+  const [isSyncingChannel, setIsSyncingChannel] = useState(false);
   const [playlistImportError, setPlaylistImportError] = useState<string | null>(null);
   const [lastImportedSeries, setLastImportedSeries] = useState<ChannelPlaylist | null>(null);
   const [showAllGrid, setShowAllGrid] = useState(false);
@@ -977,8 +979,95 @@ export function ChannelHub({
     setSelectedChannelId(newChan.id);
     setNewChannelInput('');
     setNewPlaylistInput('');
-    setSuccessMsg(`Creator "${cleanName}" (${handle}) tracked with authentic avatar & full video catalog!`);
+    setSuccessMsg(`Creator "${cleanName}" (${handle}) tracked! Fetching latest YouTube uploads...`);
     setTimeout(() => setSuccessMsg(null), 4000);
+
+    // Automatically fetch real latest 24 uploads & authentic avatar from YouTube for the tracked channel
+    if (!detectedPlId) {
+      void syncLiveChannelUploads(newChan, raw);
+    }
+  };
+
+  // Fetch & sync real newest uploads for any creator or @handle via /api/channel/resolve
+  const syncLiveChannelUploads = async (targetChannel: TrackedChannel, queryOverride?: string) => {
+    const query = queryOverride || targetChannel.handle || targetChannel.name;
+    if (!query.trim()) return;
+    setIsSyncingChannel(true);
+    try {
+      const res = await fetchYouTubeChannelVideos(query, targetChannel.domain);
+      if (!res.success || res.videos.length === 0) {
+        setIsSyncingChannel(false);
+        return;
+      }
+
+      const savedList = res.videos.map((v, idx) =>
+        saveCustomVideo(
+          {
+            ...v,
+            domain: targetChannel.domain,
+            channel: res.channelName || targetChannel.name,
+            category: targetChannel.category || 'Channel Uploads',
+            subcategoryId: targetChannel.subcategoryId || 1,
+          },
+          { syncToServer: idx < 5 }
+        )
+      );
+
+      setCustomVideos((prev) => {
+        const seen = new Set(savedList.map((x) => x.videoId));
+        return [...savedList, ...prev.filter((x) => !seen.has(x.videoId))];
+      });
+
+      if (onAddCustomVideo) {
+        savedList.slice(0, 15).forEach((v) => onAddCustomVideo(v));
+      }
+
+      setChannels((prev) =>
+        prev.map((c) =>
+          c.id === targetChannel.id
+            ? {
+                ...c,
+                name: res.channelName || c.name,
+                handle: res.handle ? `@${res.handle.replace(/^@/, '')}` : c.handle,
+                avatarUrl: res.avatarUrl || c.avatarUrl,
+                subscriberCount: res.subscriberCount || c.subscriberCount,
+                videoCount: Math.max(c.videoCount || 0, savedList.length),
+              }
+            : c
+        )
+      );
+
+      const livePlaylist: ChannelPlaylist = {
+        id: `pl-live-${targetChannel.id}`,
+        channelId: targetChannel.id,
+        channelName: res.channelName || targetChannel.name,
+        title: `${res.channelName || targetChannel.name}: Latest Uploads (${savedList.length})`,
+        description: `Live-synced newest YouTube uploads from ${res.handle || targetChannel.name}.`,
+        playlistId: `LIVE_${targetChannel.id}`,
+        playlistUrl: `https://www.youtube.com/${res.handle ? `@${res.handle.replace(/^@/, '')}` : ''}/videos`,
+        thumbnailUrl: getVideoThumbnail(savedList[0]),
+        videoCount: savedList.length,
+        videos: savedList,
+      };
+
+      setAllPlaylists((prev) => {
+        const existing = prev[targetChannel.id] || [];
+        return {
+          ...prev,
+          [targetChannel.id]: [
+            livePlaylist,
+            ...existing.filter((pl) => pl.id !== livePlaylist.id),
+          ],
+        };
+      });
+
+      setSuccessMsg(`Synced ${savedList.length} real YouTube uploads for ${res.channelName || targetChannel.name}!`);
+      setTimeout(() => setSuccessMsg(null), 4000);
+    } catch {
+      // Keep existing catalog silently on offline fallback
+    } finally {
+      setIsSyncingChannel(false);
+    }
   };
 
   // Dedicated 1-URL YouTube Playlist Importer: extracts ALL episodes from a single playlist URL
@@ -1751,6 +1840,16 @@ export function ChannelHub({
               >
                 <Sparkles size={13} />
                 <span>Related ({sameTypesOfVideos.length})</span>
+              </button>
+
+              <button
+                onClick={() => void syncLiveChannelUploads(activeChannel)}
+                disabled={isSyncingChannel}
+                className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                title="Fetch latest uploads live from YouTube channel"
+              >
+                <RefreshCw size={12} className={isSyncingChannel ? 'animate-spin' : ''} />
+                <span>{isSyncingChannel ? 'Syncing...' : 'Sync Live'}</span>
               </button>
 
               <button

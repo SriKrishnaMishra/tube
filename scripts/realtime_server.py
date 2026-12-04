@@ -572,6 +572,209 @@ def api_search_videos(q: str = "", limit: int = 12):
     return {"query": q, "total": len(top), "matches": top}
 
 
+@app.get("/api/channel/resolve")
+def api_resolve_youtube_channel(q: str = "", handle: str = ""):
+    """Fetches real creator metadata, authentic avatar, and up to 24 newest uploads for any YouTube @handle or channel name."""
+    import re
+    import urllib.parse
+    import urllib.request
+
+    raw_q = (q or handle).strip()
+    if not raw_q:
+        return {"success": False, "error": "Missing q or handle param", "videos": []}
+
+    yt_headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Cookie": "SOCS=CAI",
+    }
+
+    channel_path = ""
+    um = re.search(r"youtube\.com/((?:@[^/?#]+)|(?:channel/[^/?#]+)|(?:c/[^/?#]+))", raw_q, re.I)
+    if um:
+        channel_path = f"/{um.group(1)}"
+    elif raw_q.startswith("@"):
+        channel_path = f"/{raw_q.split('/')[0].split('?')[0]}"
+    elif re.match(r"^UC[a-zA-Z0-9_-]{20,}$", raw_q):
+        channel_path = f"/channel/{raw_q}"
+    else:
+        try:
+            s_url = f"https://www.youtube.com/results?search_query={urllib.parse.quote(raw_q)}&sp=EgIQAg%253D%253D"
+            with urllib.request.urlopen(urllib.request.Request(s_url, headers=yt_headers), timeout=8) as r:
+                s_html = r.read().decode("utf-8", errors="ignore")
+            bm = re.search(r'"canonicalBaseUrl":"(/@[^"\\]+|/channel/UC[^"\\]+)"', s_html)
+            if bm:
+                channel_path = bm.group(1)
+        except Exception:
+            pass
+        if not channel_path:
+            channel_path = f"/@{re.sub(r'[^a-zA-Z0-9_-]', '', raw_q)}"
+
+    channel_name = raw_q.lstrip("@")
+    resolved_handle = channel_path[1:] if channel_path.startswith("/@") else raw_q
+    avatar_url = ""
+    videos: list[dict] = []
+    seen: set[str] = set()
+
+    try:
+        ch_url = f"https://www.youtube.com{channel_path}/videos"
+        with urllib.request.urlopen(urllib.request.Request(ch_url, headers=yt_headers), timeout=10) as r:
+            html = r.read().decode("utf-8", errors="ignore")
+        start = html.find("ytInitialData = ")
+        if start != -1:
+            start += len("ytInitialData = ")
+            end = html.find(";</script>", start)
+            if end != -1:
+                data = json.loads(html[start:end])
+                meta = data.get("metadata", {}).get("channelMetadataRenderer", {})
+                if meta.get("title"):
+                    channel_name = meta["title"].strip()
+                thumbs = meta.get("avatar", {}).get("thumbnails", [])
+                if thumbs:
+                    avatar_url = thumbs[-1].get("url", "")
+
+                def walk_ch(obj: Any) -> None:
+                    if len(videos) >= 24:
+                        return
+                    if isinstance(obj, dict):
+                        if "lockupViewModel" in obj:
+                            lv = obj["lockupViewModel"]
+                            vid = lv.get("contentId")
+                            t_str = lv.get("metadata", {}).get("lockupMetadataViewModel", {}).get("title", {}).get("content", "")
+                            overlays = lv.get("contentImage", {}).get("thumbnailViewModel", {}).get("overlays", [])
+                            dur_str = ""
+                            if overlays and isinstance(overlays[0], dict):
+                                badges = overlays[0].get("thumbnailBottomOverlayViewModel", {}).get("badges", [])
+                                if badges and isinstance(badges[0], dict):
+                                    dur_str = badges[0].get("thumbnailBadgeViewModel", {}).get("text", "")
+                            if vid and len(vid) == 11 and vid not in seen and t_str:
+                                seen.add(vid)
+                                videos.append({
+                                    "id": f"chan-{vid}",
+                                    "videoId": vid,
+                                    "title": str(t_str).strip(),
+                                    "channel": channel_name,
+                                    "duration": _parse_duration_text(dur_str),
+                                    "url": f"https://www.youtube.com/watch?v={vid}",
+                                    "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
+                                    "viewCount": 100000,
+                                    "source": "search",
+                                    "category": "Channel Uploads",
+                                })
+                        if "videoRenderer" in obj:
+                            vr = obj["videoRenderer"]
+                            vid = vr.get("videoId")
+                            if vid and len(vid) == 11 and vid not in seen:
+                                seen.add(vid)
+                                t_obj = vr.get("title", {})
+                                t_str = t_obj.get("simpleText") or "".join(x.get("text", "") for x in t_obj.get("runs", []))
+                                dur_str = vr.get("lengthText", {}).get("simpleText", "")
+                                if t_str.strip():
+                                    videos.append({
+                                        "id": f"chan-{vid}",
+                                        "videoId": vid,
+                                        "title": t_str.strip(),
+                                        "channel": channel_name,
+                                        "duration": _parse_duration_text(dur_str),
+                                        "url": f"https://www.youtube.com/watch?v={vid}",
+                                        "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
+                                        "viewCount": 100000,
+                                        "source": "search",
+                                        "category": "Channel Uploads",
+                                    })
+                        for val in obj.values():
+                            walk_ch(val)
+                    elif isinstance(obj, list):
+                        for it in obj:
+                            walk_ch(it)
+
+                walk_ch(data)
+    except Exception as exc:
+        print(f"[ChannelResolve] {exc}")
+
+    return {
+        "success": len(videos) > 0,
+        "channelName": channel_name,
+        "handle": resolved_handle,
+        "avatarUrl": avatar_url,
+        "channelUrl": f"https://www.youtube.com{channel_path}",
+        "total": len(videos),
+        "videos": videos,
+    }
+
+
+@app.get("/api/youtube/transcript")
+def api_youtube_transcript(v: str = ""):
+    """Fetches timed speech captions & timestamped chapters from YouTube Android InnerTube API."""
+    import html as html_lib
+    import re
+    import urllib.request
+
+    vid = v.strip()
+    if len(vid) != 11:
+        return {"success": False, "error": "Invalid videoId", "segments": [], "chapters": []}
+
+    language = "en"
+    segments: list[dict] = []
+    chapters: list[dict] = []
+
+    try:
+        payload = json.dumps({"context": {"client": {"clientName": "ANDROID", "clientVersion": "20.10.38"}}, "videoId": vid}).encode()
+        req = urllib.request.Request(
+            "https://www.youtube.com/youtubei/v1/player",
+            data=payload,
+            headers={"Content-Type": "application/json", "User-Agent": "com.google.android.youtube/20.10.38 (Linux; U; Android 14)"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as r:
+            p_data = json.loads(r.read().decode("utf-8", errors="ignore"))
+
+        desc = p_data.get("videoDetails", {}).get("shortDescription", "")
+        for line in desc.splitlines():
+            cm = re.match(r"^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\s+[-–—]?\s*(.+)$", line.strip())
+            if cm:
+                hrs = int(cm.group(1)) if cm.group(1) else 0
+                mins = int(cm.group(2))
+                secs = int(cm.group(3))
+                label = cm.group(4).strip()
+                if label and len(label) <= 100:
+                    chapters.append({"time": hrs * 3600 + mins * 60 + secs, "label": label})
+
+        tracks = p_data.get("captions", {}).get("playerCaptionsTracklistRenderer", {}).get("captionTracks", [])
+        preferred = (
+            next((t for t in tracks if t.get("languageCode") == "en" and not t.get("kind")), None)
+            or next((t for t in tracks if str(t.get("languageCode", "")).startswith("en")), None)
+            or (tracks[0] if tracks else None)
+        )
+        if preferred and preferred.get("baseUrl"):
+            language = preferred.get("languageCode", "en")
+            with urllib.request.urlopen(urllib.request.Request(preferred["baseUrl"], headers={"User-Agent": "Mozilla/5.0"}), timeout=10) as cr:
+                xml_txt = cr.read().decode("utf-8", errors="ignore")
+            for m in re.finditer(r'<p\b[^>]*t="(\d+)"(?:[^>]*d="(\d+)")?[^>]*>([\s\S]*?)</p>', xml_txt):
+                start_sec = int(m.group(1)) // 1000
+                dur_sec = max(1, round(int(m.group(2)) / 1000)) if m.group(2) else 4
+                text = html_lib.unescape(re.sub(r"<[^>]+>", "", m.group(3))).replace("\n", " ").strip()
+                if text:
+                    segments.append({"start": start_sec, "duration": dur_sec, "text": text})
+            if not segments:
+                for m in re.finditer(r'<text\b[^>]*start="([\d.]+)"(?:[^>]*dur="([\d.]+)")?[^>]*>([\s\S]*?)</text>', xml_txt):
+                    start_sec = int(float(m.group(1)))
+                    dur_sec = max(1, round(float(m.group(2)))) if m.group(2) else 4
+                    text = html_lib.unescape(re.sub(r"<[^>]+>", "", m.group(3))).replace("\n", " ").strip()
+                    if text:
+                        segments.append({"start": start_sec, "duration": dur_sec, "text": text})
+    except Exception as exc:
+        print(f"[Transcript] {exc}")
+
+    return {
+        "success": bool(segments or chapters),
+        "videoId": vid,
+        "language": language,
+        "totalSegments": len(segments),
+        "segments": segments,
+        "chapters": chapters,
+    }
+
+
 @app.get("/api/network-info")
 def api_network_info():
     """Returns local network IPv4 addresses, active Cloudflare tunnel, and production URL."""
@@ -1461,6 +1664,42 @@ Output ONLY valid JSON matching this exact structure:
         ],
         "difficulty": "Intermediate"
     }
+
+
+SYNC_PROFILES_FILE = Path(__file__).resolve().parent.parent / "data" / "sync_profiles.json"
+
+
+def _load_sync_profiles() -> dict[str, Any]:
+    try:
+        if SYNC_PROFILES_FILE.exists():
+            return json.loads(SYNC_PROFILES_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    return {}
+
+
+@app.post("/api/sync/push")
+def api_sync_push(payload: dict[str, Any]):
+    """Persists cross-device DevTube learning profile snapshot under a short sync code."""
+    code = str(payload.get("code") or "").strip().upper()
+    snapshot = payload.get("snapshot")
+    if not code or not isinstance(snapshot, dict):
+        return {"success": False, "error": "Missing sync code or snapshot"}
+    profiles = _load_sync_profiles()
+    profiles[code] = snapshot
+    SYNC_PROFILES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SYNC_PROFILES_FILE.write_text(json.dumps(profiles, indent=2), encoding="utf-8")
+    return {"success": True, "code": code}
+
+
+@app.get("/api/sync/pull")
+def api_sync_pull(code: str = ""):
+    """Retrieves stored DevTube learning profile snapshot by short sync code."""
+    clean = code.strip().upper()
+    profiles = _load_sync_profiles()
+    if clean and clean in profiles:
+        return {"success": True, "code": clean, "snapshot": profiles[clean]}
+    return {"success": False, "error": "Sync code not found"}
 
 
 if __name__ == "__main__":
