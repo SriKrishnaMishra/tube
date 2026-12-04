@@ -27,6 +27,7 @@ import {
   RotateCcw,
   Code2,
   CheckCircle2,
+  AlertCircle,
 } from 'lucide-react';
 import { ContentRecord } from '../types';
 import {
@@ -91,6 +92,7 @@ export function VideoPlayerModal({
   const [iframeKey, setIframeKey] = useState<number>(1);
   const [isEnded, setIsEnded] = useState<boolean>(false);
   const [isPausedOverlayVisible, setIsPausedOverlayVisible] = useState<boolean>(false);
+  const [embedErrorCode, setEmbedErrorCode] = useState<number | null>(null);
   const [autoPlayCountdown, setAutoPlayCountdown] = useState<number | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
@@ -130,6 +132,7 @@ export function VideoPlayerModal({
 
       setIsEnded(false);
       setIsPausedOverlayVisible(false);
+      setEmbedErrorCode(null);
       setAutoPlayCountdown(null);
       setDuration(record.duration || progress?.duration || 600);
       setNotesDoc(getVideoNotes(vidId, record.title, record.channel));
@@ -138,7 +141,7 @@ export function VideoPlayerModal({
     }
   }, [record]);
 
-  // YouTube IFrame postMessage listener for real-time playback position & end state
+  // YouTube IFrame postMessage listener for real-time playback position, pause & error auto-failover
   useEffect(() => {
     const handleWindowMessage = (e: MessageEvent) => {
       try {
@@ -157,6 +160,7 @@ export function VideoPlayerModal({
             setAutoPlayCountdown(6);
           } else if (data.info.playerState === 1) {
             setIsPausedOverlayVisible(false);
+            setEmbedErrorCode(null);
           } else if (data.info.playerState === 2) {
             setIsPausedOverlayVisible(true);
           }
@@ -168,9 +172,20 @@ export function VideoPlayerModal({
             setAutoPlayCountdown(6);
           } else if (st === 1) {
             setIsPausedOverlayVisible(false);
+            setEmbedErrorCode(null);
           } else if (st === 2) {
             setIsPausedOverlayVisible(true);
           }
+        } else if (data && data.event === 'onError') {
+          const errCode = Number(data.info ?? data.data ?? 150);
+          setPlayerMode((prevMode) => {
+            if (prevMode === 'standard-yt') {
+              setIframeKey((k) => k + 1);
+              return 'clean-yt';
+            }
+            setEmbedErrorCode(errCode);
+            return prevMode;
+          });
         }
       } catch {
         // Non-JSON postMessage from other origins
@@ -510,7 +525,13 @@ export function VideoPlayerModal({
   ];
 
   const youtubeUrl = activeRecord.url || `https://www.youtube.com/watch?v=${activeRecord.videoId}`;
-  const originParam = typeof window !== 'undefined' && window.location.origin ? `&origin=${encodeURIComponent(window.location.origin)}` : '';
+  const validHttpOrigin =
+    typeof window !== 'undefined' &&
+    window.location.origin &&
+    window.location.origin.startsWith('http')
+      ? window.location.origin
+      : '';
+  const originParam = validHttpOrigin ? `&origin=${encodeURIComponent(validHttpOrigin)}` : '';
   const startParam = resumeTime > 0 ? `&start=${resumeTime}` : '';
 
   // Standard YouTube Player
@@ -1008,6 +1029,55 @@ export function VideoPlayerModal({
                         </p>
                       </div>
                     ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Embed Error Auto-Recovery Overlay (Error 100 / 101 / 150 / 153 - Zero YouTube Redirect) */}
+              {embedErrorCode !== null && !isEnded && (
+                <div className="absolute inset-0 z-30 bg-[#0b0d17]/95 backdrop-blur-md flex flex-col items-center justify-center p-5 text-center text-white space-y-3">
+                  <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                    <AlertCircle size={22} />
+                  </div>
+                  <div className="max-w-md space-y-1">
+                    <h4 className="text-sm font-bold text-white">
+                      YouTube Restricted Embed for This Video (Error {embedErrorCode})
+                    </h4>
+                    <p className="text-xs text-gray-300">
+                      This video’s uploader blocked direct embedding or the ID is unavailable. Switch to the open proxy player or jump straight to the next course video inside DevTube.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      onClick={() => {
+                        setEmbedErrorCode(null);
+                        setPlayerMode('adfree');
+                        rotateMirror();
+                        setIframeKey((k) => k + 1);
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw size={13} />
+                      <span>Try Proxy Mirror</span>
+                    </button>
+                    {relatedVideos.length > 0 && (
+                      <button
+                        onClick={() => {
+                          setEmbedErrorCode(null);
+                          handlePlayRelated(relatedVideos[0]);
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Play size={13} fill="currentColor" />
+                        <span>Play Related In-Portal</span>
+                      </button>
+                    )}
+                    <button
+                      onClick={() => setEmbedErrorCode(null)}
+                      className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-gray-300 text-xs font-medium cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
                   </div>
                 </div>
               )}

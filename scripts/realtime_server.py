@@ -503,6 +503,72 @@ def api_search_videos(q: str = "", limit: int = 12):
     matches.sort(key=lambda x: x["score"], reverse=True)
     top = matches[:limit]
 
+    # Augment with real live YouTube search results when catalog has fewer than `limit` items
+    if clean_q and len(top) < limit:
+        import urllib.parse
+        import urllib.request
+
+        existing_vids = {m.get("videoId") or m.get("id") for m in top}
+        try:
+            search_url = f"https://www.youtube.com/results?search_query={urllib.parse.quote(q)}&sp=EgIQAQ%253D%253D"
+            req = urllib.request.Request(
+                search_url,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
+                    "Accept-Language": "en-US,en;q=0.9",
+                    "Cookie": "SOCS=CAI",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=8) as r:
+                html = r.read().decode("utf-8", errors="ignore")
+            start = html.find("ytInitialData = ")
+            if start != -1:
+                start += len("ytInitialData = ")
+                end = html.find(";</script>", start)
+                if end != -1:
+                    data = json.loads(html[start:end])
+
+                    def walk_yt(obj: Any) -> None:
+                        if len(top) >= limit:
+                            return
+                        if isinstance(obj, dict):
+                            if "videoRenderer" in obj:
+                                vr = obj["videoRenderer"]
+                                vid = vr.get("videoId")
+                                if vid and len(vid) == 11 and vid not in existing_vids:
+                                    t_obj = vr.get("title", {})
+                                    t_str = t_obj.get("simpleText") or "".join(x.get("text", "") for x in t_obj.get("runs", []))
+                                    ch_str = (
+                                        "".join(x.get("text", "") for x in vr.get("ownerText", {}).get("runs", []))
+                                        or "".join(x.get("text", "") for x in vr.get("longBylineText", {}).get("runs", []))
+                                        or "YouTube Creator"
+                                    )
+                                    dur_str = vr.get("lengthText", {}).get("simpleText", "")
+                                    if t_str.strip():
+                                        existing_vids.add(vid)
+                                        top.append({
+                                            "id": f"yt-live-{vid}",
+                                            "videoId": vid,
+                                            "title": t_str.strip(),
+                                            "channel": ch_str.strip(),
+                                            "duration": _parse_duration_text(dur_str),
+                                            "url": f"https://www.youtube.com/watch?v={vid}",
+                                            "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
+                                            "viewCount": 120000,
+                                            "category": "Live YouTube Search",
+                                            "source": "search",
+                                            "score": 85,
+                                        })
+                            for val in obj.values():
+                                walk_yt(val)
+                        elif isinstance(obj, list):
+                            for it in obj:
+                                walk_yt(it)
+
+                    walk_yt(data)
+        except Exception as exc:
+            print(f"[LiveYouTubeSearch] {exc}")
+
     return {"query": q, "total": len(top), "matches": top}
 
 
@@ -1025,7 +1091,7 @@ def api_resolve_youtube_playlist(list: str = "", v: str = ""):
                                     })
                             for val in obj.values():
                                 walk(val)
-                        elif isinstance(obj, list):
+                        elif isinstance(obj, __import__("builtins").list):
                             for it in obj:
                                 walk(it)
 

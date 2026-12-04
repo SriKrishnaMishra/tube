@@ -74,10 +74,10 @@ export const DEFAULT_ROADMAPS: CurriculumRoadmap[] = [
     steps: [
       {
         id: 'step-sd-1',
-        videoId: 'bUHFg8CZFCA',
+        videoId: 'i7twT3x5yv8',
         title: 'System Design Interview: An Insider’s Guide Architecture',
         channel: 'ByteByteGo',
-        thumbnailUrl: 'https://i.ytimg.com/vi/bUHFg8CZFCA/hqdefault.jpg',
+        thumbnailUrl: 'https://i.ytimg.com/vi/i7twT3x5yv8/hqdefault.jpg',
         category: 'System Design Interview (HLD & LLD)',
         duration: 1250,
         completed: true,
@@ -86,10 +86,10 @@ export const DEFAULT_ROADMAPS: CurriculumRoadmap[] = [
       },
       {
         id: 'step-sd-2',
-        videoId: 'i_xA_d_t_s0',
+        videoId: 'Jemuod4wKWo',
         title: 'Database Indexing & B-Trees Explained Simply',
         channel: 'Hussein Nasser',
-        thumbnailUrl: 'https://i.ytimg.com/vi/i_xA_d_t_s0/hqdefault.jpg',
+        thumbnailUrl: 'https://i.ytimg.com/vi/Jemuod4wKWo/hqdefault.jpg',
         category: 'SQL Databases (PostgreSQL, MySQL)',
         duration: 1450,
         completed: false,
@@ -98,10 +98,10 @@ export const DEFAULT_ROADMAPS: CurriculumRoadmap[] = [
       },
       {
         id: 'step-sd-3',
-        videoId: 'KL_BC4A142c',
+        videoId: 'SvjdJoNPcHs',
         title: 'Microservices Design Patterns: Saga, CQRS & Event Sourcing',
         channel: 'ByteByteGo',
-        thumbnailUrl: 'https://i.ytimg.com/vi/KL_BC4A142c/hqdefault.jpg',
+        thumbnailUrl: 'https://i.ytimg.com/vi/SvjdJoNPcHs/hqdefault.jpg',
         category: 'System Design Interview (HLD & LLD)',
         duration: 980,
         completed: false,

@@ -265,11 +265,11 @@ export async function searchUniversalYouTube(query: string): Promise<ContentReco
     ];
   }
 
-  // 2. Query local backend `/api/search` first (fastest, < 15ms)
+  // 2. Query backend / Netlify / Cloudflare `/api/search` (performs live YouTube search + catalog matching)
   try {
     const backendController = new AbortController();
-    const backendTimeout = setTimeout(() => backendController.abort(), 800);
-    const backendRes = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}&limit=10`, {
+    const backendTimeout = setTimeout(() => backendController.abort(), 5000);
+    const backendRes = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}&limit=18`, {
       signal: backendController.signal,
     });
     clearTimeout(backendTimeout);

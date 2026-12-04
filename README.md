@@ -1,13 +1,16 @@
 # DevTube (RecTracker) — Ad-Free Developer Video Platform & AI Learning Hub
 
-> A distraction-free, ad-free developer video streaming portal, Universal YouTube / YouTube Premium client, and AI-powered curriculum engine spanning **8 Tech Domains and 57 Granular Categories** across Web, PWA, Cloudflare Edge, and Android APK.
+> A distraction-free, ad-free developer video streaming portal, Universal YouTube / YouTube Premium client, and AI-powered curriculum engine spanning **8 Tech Domains and 57 Granular Categories** across Web, Netlify Serverless, PWA, Cloudflare Edge, and Android APK.
+
+**Live on Netlify:** [https://tubec.netlify.app](https://tubec.netlify.app) · Try direct in-portal playback: [https://tubec.netlify.app/?v=fOvTtapxa9c](https://tubec.netlify.app/?v=fOvTtapxa9c)
 
 ---
 
 ## Key Features
 
-* **100% In-Portal Ad-Free Streaming**: Every video plays directly inside `VideoPlayerModal.tsx` with sandboxed iframes, `16:9 Cinema` and `9:16 Shorts` aspect toggles, Corner Mini-Player, Theater mode, and an in-modal **"Up Next"** end-screen carousel (zero YouTube redirections).
-* **Universal Paste Link & YouTube Premium Support**: Click **Paste Link** in the header (or use the in-player / search bar) to paste links from **YouTube (`youtube.com`, `youtu.be`, `m.youtube.com`)**, **YouTube Music / Premium (`music.youtube.com`, `?si=`)**, **Shorts**, **Live**, timestamped links (`?t=2m30s`), or 11-character IDs — automatically fetching title, creator, and widescreen thumbnail.
+* **100% In-Portal Ad-Free Streaming**: Every video plays directly inside `VideoPlayerModal.tsx` with sandboxed iframes (`strict-origin-when-cross-origin`), in-modal pause shelf & **"Up Next"** carousel, `16:9 Cinema` and `9:16 Shorts` aspect toggles, Corner Mini-Player, Theater mode, and automatic embed error recovery (zero YouTube redirections).
+* **1-URL YouTube Playlist Importer & Creator Hubs**: Paste a single playlist URL (`youtube.com/playlist?list=PL...`) inside **Creator Hubs** or **Paste Link → Full Playlist (1 URL)** to automatically extract and play every episode sequentially on the website.
+* **Live Universal YouTube Search & Paste Link**: Query any topic or paste links from **YouTube (`youtube.com`, `youtu.be`, `m.youtube.com`)**, **YouTube Music / Premium (`music.youtube.com`, `?si=`)**, **Shorts**, **Live**, timestamped links (`?t=2m30s`), or 11-character IDs across FastAPI, Netlify Serverless, and Cloudflare Edge.
 * **Real-Time APK + Cloudflare Auto-Sync**: Built-in `/api/live-sync/stream` SSE + `/version.json` live polling + Service Worker cache busting so website changes, pasted videos, and Cloudflare updates reload across browsers and your installed Android APK automatically.
 * **4-Layer Dynamic Recommendation Engine**:
   * Category Affinity Knowledge Graph (`src/taxonomy.ts`)
@@ -66,35 +69,37 @@ By default, an older static APK only carries the `dist/` files from when it was 
 
 ## Real-Time REST & SSE API Reference
 
-DevTube provides two synchronized API layers:
-1. **Local FastAPI Backend** (`scripts/realtime_server.py` on `http://127.0.0.1:8000`, proxied at `/api/*` by Vite)
+DevTube provides three synchronized API layers:
+1. **Live Netlify Serverless API** (`netlify/functions/api.mjs`, live at `https://tubec.netlify.app/api/*`)
 2. **Cloudflare Edge Worker** (`cloudflare/worker.js`, configured via `wrangler.toml`)
+3. **Local FastAPI Backend** (`scripts/realtime_server.py` on `http://127.0.0.1:8000`, proxied at `/api/*` by Vite)
 
-### Live Sync, Cloudflare & Custom Video Endpoints
+### Live Sync, YouTube & Custom Video Endpoints
 
-| Method | Endpoint | Backend | Edge Worker | Description |
-| :--- | :--- | :---: | :---: | :--- |
-| `GET` | `/api/health` | Yes | Yes | Service status, active SSE/WebSocket client counts, and available endpoints |
-| `GET` | `/api/version` | Yes | Yes | Uncached live build & source signature (`buildId`, `liveSig`, `buildTime`) for instant reload checks |
-| `GET` | `/api/live-sync/stream` | Yes | Yes | Server-Sent Events (SSE) stream delivering `reload`, `video_added`, `video_removed`, and `cloudflare` events |
-| `POST` | `/api/live-sync/reload` | Yes | Yes | Broadcasts an instant reload signal to all connected browsers, Cloudflare tabs, and APKs |
-| `GET` | `/api/custom-videos` | Yes | Yes | Returns user-pasted YouTube & YouTube Premium videos (`data/custom_videos.json` on backend) |
-| `POST` | `/api/custom-videos` | Yes | Yes | Saves a custom video and broadcasts `video_added` in real time to all connected clients |
-| `DELETE` | `/api/custom-videos/{video_id}` | Yes | — | Deletes a custom video by ID / `videoId` and broadcasts `video_removed` |
-| `GET` | `/api/youtube/resolve?v={id}` | Yes | Yes | Resolves YouTube / YouTube Premium / Music metadata (`title`, `author`, `thumbnailUrl`) |
-| `GET` | `/api/cloudflare/status` | Yes | — | Returns detected `tunnelUrl`, saved `productionUrl`, and `cloudflared.exe` availability |
-| `POST` | `/api/cloudflare/config` | Yes | — | Persists your permanent Cloudflare / custom domain URL to `public/live-config.json` |
-| `POST` | `/api/cloudflare/reload` | Yes | Yes | Restarts local `cloudflared` quick tunnel (on Windows backend) and broadcasts reload to clients |
-| `GET` | `/api/network-info` | Yes | — | Returns host LAN IPv4 addresses, local Wi-Fi URL, and active Cloudflare URLs for the QR scanner |
+| Method | Endpoint | Backend | Netlify | Edge Worker | Description |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| `GET` | `/api/health` | Yes | Yes | Yes | Service status, active SSE/WebSocket client counts, and available endpoints |
+| `GET` | `/api/version` | Yes | Yes | Yes | Uncached live build & source signature (`buildId`, `liveSig`, `buildTime`) for instant reload checks |
+| `GET` | `/api/live-sync/stream` | Yes | — | Yes | Server-Sent Events (SSE) stream delivering `reload`, `video_added`, `video_removed`, and `cloudflare` events |
+| `POST` | `/api/live-sync/reload` | Yes | Yes | Yes | Broadcasts an instant reload signal to all connected browsers, Cloudflare tabs, and APKs |
+| `GET` | `/api/custom-videos` | Yes | Yes | Yes | Returns user-pasted YouTube & YouTube Premium videos (`data/custom_videos.json` on backend) |
+| `POST` | `/api/custom-videos` | Yes | Yes | Yes | Saves a custom video and broadcasts `video_added` in real time to all connected clients |
+| `DELETE` | `/api/custom-videos/{video_id}` | Yes | Yes | Yes | Deletes a custom video by ID / `videoId` and broadcasts `video_removed` |
+| `GET` | `/api/youtube/resolve?v={id}` | Yes | Yes | Yes | Resolves YouTube / YouTube Premium / Music metadata (`title`, `author`, `thumbnailUrl`) |
+| `GET` | `/api/playlist/resolve?list={plId}` | Yes | Yes | Yes | Extracts every episode from a single YouTube playlist URL for sequential in-portal playback |
+| `GET` | `/api/cloudflare/status` | Yes | Yes | — | Returns detected `tunnelUrl`, saved `productionUrl`, and `cloudflared.exe` availability |
+| `POST` | `/api/cloudflare/config` | Yes | — | — | Persists your permanent Cloudflare / custom domain URL to `public/live-config.json` |
+| `POST` | `/api/cloudflare/reload` | Yes | — | Yes | Restarts local `cloudflared` quick tunnel (on Windows backend) and broadcasts reload to clients |
+| `GET` | `/api/network-info` | Yes | Yes | — | Returns host LAN IPv4 addresses, local Wi-Fi URL, and active Cloudflare URLs for the QR scanner |
 
 ### AI, Search, Taxonomy & Notification Endpoints
 
-| Method | Endpoint | Backend | Edge Worker | Description |
-| :--- | :--- | :---: | :---: | :--- |
-| `GET` | `/api/taxonomy` | Yes | — | Full 8-domain, 57-category developer taxonomy and affinity graph |
-| `GET` | `/api/search?q={query}&limit=12` | Yes | — | Ranked fuzzy search across server catalog and Apify items |
-| `POST` | `/api/recommendations/groq-curate` | Yes | — | Personalized learning path curation powered by Groq (`qwen/qwen3.8-27b`) with deterministic fallback |
-| `POST` | `/api/video/summarize` | Yes | — | Generates technical overview, prerequisites, takeaways, and code snippets via Groq |
+| Method | Endpoint | Backend | Netlify | Edge Worker | Description |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| `GET` | `/api/taxonomy` | Yes | — | — | Full 8-domain, 57-category developer taxonomy and affinity graph |
+| `GET` | `/api/search?q={query}&limit=18` | Yes | Yes | Yes | Live YouTube video search + fuzzy catalog matching (`youtube.com/results` + server catalog) |
+| `POST` | `/api/recommendations/groq-curate` | Yes | Yes | — | Personalized learning path curation powered by Groq (`qwen/qwen3.8-27b`) with deterministic fallback |
+| `POST` | `/api/video/summarize` | Yes | Yes | — | Generates technical overview, prerequisites, takeaways, and code snippets via Groq |
 | `GET` | `/api/notifications/stream` | Yes | Yes | Live SSE notification stream (`/sse` and `/events` aliases supported on Cloudflare) |
 | `POST` | `/api/notifications/broadcast` | Yes | Yes | Sends cross-device real-time alerts (`/notify` and `/broadcast` on Cloudflare) |
 | `GET` | `/api/events/stream` | Yes | Yes | Unified SSE stream broadcasting real-time change events from **all** APIs & file watcher |

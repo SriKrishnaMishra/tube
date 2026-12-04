@@ -252,6 +252,92 @@ export default async function handler(request) {
     });
   }
 
+  // 3c. Live Universal YouTube Search (/api/search?q=...&limit=18)
+  if (apiPath === '/api/search') {
+    const q = (url.searchParams.get('q') || '').trim();
+    const limit = Math.min(30, Math.max(1, Number(url.searchParams.get('limit')) || 18));
+    if (!q) {
+      return jsonResponse({ query: '', total: 0, matches: [] });
+    }
+
+    const parseDur = (s) => {
+      if (!s) return 600;
+      const p = String(s).split(':').map(Number).filter((n) => !Number.isNaN(n));
+      if (p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2];
+      if (p.length === 2) return p[0] * 60 + p[1];
+      return p[0] || 600;
+    };
+
+    const parseViews = (s) => {
+      const m = String(s || '').replace(/,/g, '').match(/(\d+)/);
+      return m ? parseInt(m[1], 10) : 100000;
+    };
+
+    const matches = [];
+    const seen = new Set();
+    try {
+      const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&sp=EgIQAQ%253D%253D`;
+      const sRes = await fetch(searchUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36',
+          'Accept-Language': 'en-US,en;q=0.9',
+          Cookie: 'SOCS=CAI',
+        },
+      });
+      if (sRes.ok) {
+        const html = await sRes.text();
+        const start = html.indexOf('ytInitialData = ');
+        if (start !== -1) {
+          const jsonStart = start + 'ytInitialData = '.length;
+          const end = html.indexOf(';</script>', jsonStart);
+          if (end !== -1) {
+            const data = JSON.parse(html.slice(jsonStart, end));
+            const walk = (obj) => {
+              if (!obj || typeof obj !== 'object' || matches.length >= limit) return;
+              if (Array.isArray(obj)) {
+                for (const it of obj) walk(it);
+                return;
+              }
+              if (obj.videoRenderer) {
+                const vr = obj.videoRenderer;
+                const vid = vr.videoId;
+                if (vid && vid.length === 11 && !seen.has(vid)) {
+                  seen.add(vid);
+                  const title = vr.title?.simpleText || (vr.title?.runs || []).map((r) => r.text || '').join('');
+                  const channel =
+                    (vr.ownerText?.runs || []).map((r) => r.text || '').join('') ||
+                    (vr.longBylineText?.runs || []).map((r) => r.text || '').join('') ||
+                    'YouTube Creator';
+                  const durStr = vr.lengthText?.simpleText || '';
+                  const viewStr = vr.viewCountText?.simpleText || (vr.viewCountText?.runs || []).map((r) => r.text || '').join('');
+                  if (title) {
+                    matches.push({
+                      id: `yt-search-${vid}`,
+                      videoId: vid,
+                      title: title.trim(),
+                      channel: channel.trim(),
+                      duration: parseDur(durStr),
+                      viewCount: parseViews(viewStr),
+                      url: `https://www.youtube.com/watch?v=${vid}`,
+                      thumbnailUrl: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+                      source: 'search',
+                      category: 'Live YouTube Search',
+                    });
+                  }
+                }
+              }
+              for (const val of Object.values(obj)) walk(val);
+            };
+            walk(data);
+          }
+        }
+      }
+    } catch {}
+
+    recordEvent('GET', apiPath, 200, `Searched YouTube for "${q}" (${matches.length} videos)`);
+    return jsonResponse({ query: q, total: matches.length, matches });
+  }
+
   // 4. Custom Videos Sync API
   if (apiPath === '/api/custom-videos') {
     if (request.method === 'GET') {
