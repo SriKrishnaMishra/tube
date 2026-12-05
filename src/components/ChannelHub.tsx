@@ -35,7 +35,6 @@ import {
   fetchYouTubeChannelVideos,
 } from '../universalYouTubeSearch';
 import { DEFAULT_CURATED_CHANNELS, DEFAULT_CURATED_PLAYLISTS } from './curatedChannels';
-import { PLAYLISTS_UPDATED_EVENT } from './PasteLinkModal';
 import {
   useWatchHistory,
   getWatchProgress,
@@ -43,7 +42,7 @@ import {
   watchItemToContentRecord,
 } from '../utils/watchHistory';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
-import { saveCustomVideo } from '../utils/customVideoStorage';
+import { saveCustomVideo, PLAYLISTS_UPDATED_EVENT } from '../utils/customVideoStorage';
 
 function formatCreatorName(raw: string): string {
   return raw

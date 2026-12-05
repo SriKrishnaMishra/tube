@@ -32,6 +32,7 @@ import {
   getStoredCustomVideos,
   deleteStoredCustomVideo,
   CUSTOM_VIDEOS_UPDATED_EVENT,
+  PLAYLISTS_UPDATED_EVENT,
 } from '../utils/customVideoStorage';
 import { formatDuration } from '../utils/watchHistory';
 
@@ -53,7 +54,7 @@ const TECH_DOMAINS = [
   'Mobile Development',
 ];
 
-export const PLAYLISTS_UPDATED_EVENT = 'devtube-playlists-updated';
+export { PLAYLISTS_UPDATED_EVENT };
 
 export function PasteLinkModal({
   isOpen,

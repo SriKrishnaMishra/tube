@@ -505,66 +505,87 @@ export default async function handler(request) {
     const segments = [];
     const chapters = [];
 
-    try {
-      const pRes = await fetch('https://www.youtube.com/youtubei/v1/player', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14)',
-        },
-        body: JSON.stringify({
-          context: { client: { clientName: 'ANDROID', clientVersion: '20.10.38' } },
-          videoId: vid,
-        }),
-      });
-      if (pRes.ok) {
-        const pData = await pRes.json();
-        const desc = pData?.videoDetails?.shortDescription || '';
-        for (const line of desc.split('\n')) {
-          const cm = line.trim().match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\s+[-–—]?\s*(.+)$/);
-          if (cm) {
-            const hrs = cm[1] ? parseInt(cm[1], 10) : 0;
-            const mins = parseInt(cm[2], 10);
-            const secs = parseInt(cm[3], 10);
-            const label = cm[4].trim();
-            if (label && label.length <= 100) {
-              chapters.push({ time: hrs * 3600 + mins * 60 + secs, label });
+    const ytClients = [
+      {
+        clientName: 'ANDROID',
+        clientVersion: '20.10.38',
+        userAgent: 'com.google.android.youtube/20.10.38 (Linux; U; Android 14)',
+      },
+      {
+        clientName: 'IOS',
+        clientVersion: '19.45.4',
+        userAgent: 'com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)',
+      },
+      {
+        clientName: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+        clientVersion: '2.0',
+        userAgent: 'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36 Chrome/124.0.0.0',
+      },
+    ];
+
+    for (const cli of ytClients) {
+      if (segments.length > 0) break;
+      try {
+        const pRes = await fetch('https://www.youtube.com/youtubei/v1/player', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': cli.userAgent,
+          },
+          body: JSON.stringify({
+            context: { client: { clientName: cli.clientName, clientVersion: cli.clientVersion, hl: 'en', gl: 'US' } },
+            videoId: vid,
+          }),
+        });
+        if (pRes.ok) {
+          const pData = await pRes.json();
+          if (chapters.length === 0) {
+            const desc = pData?.videoDetails?.shortDescription || '';
+            for (const line of desc.split('\n')) {
+              const cm = line.trim().match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\s+[-–—]?\s*(.+)$/);
+              if (cm) {
+                const hrs = cm[1] ? parseInt(cm[1], 10) : 0;
+                const mins = parseInt(cm[2], 10);
+                const secs = parseInt(cm[3], 10);
+                const label = cm[4].trim();
+                if (label && label.length <= 100) {
+                  chapters.push({ time: hrs * 3600 + mins * 60 + secs, label });
+                }
+              }
             }
           }
-        }
 
-        const tracks = pData?.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
-        const preferred =
-          tracks.find((t) => t.languageCode === 'en' && !t.kind) ||
-          tracks.find((t) => String(t.languageCode || '').startsWith('en')) ||
-          tracks[0];
-        if (preferred?.baseUrl) {
-          language = preferred.languageCode || 'en';
-          const cRes = await fetch(preferred.baseUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-          if (cRes.ok) {
-            const xml = await cRes.text();
-            // TimedText v3: <p t="3180" d="3140">...</p>
-            const pMatches = xml.matchAll(/<p\b[^>]*t="(\d+)"(?:[^>]*d="(\d+)")?[^>]*>([\s\S]*?)<\/p>/g);
-            for (const m of pMatches) {
-              const startSec = Math.floor(parseInt(m[1], 10) / 1000);
-              const durSec = m[2] ? Math.max(1, Math.round(parseInt(m[2], 10) / 1000)) : 4;
-              const text = decodeXmlEntities(m[3].replace(/<[^>]+>/g, ''));
-              if (text) segments.push({ start: startSec, duration: durSec, text });
-            }
-            // Fallback legacy <text start="3.1" dur="3.0">
-            if (segments.length === 0) {
-              const tMatches = xml.matchAll(/<text\b[^>]*start="([\d.]+)"(?:[^>]*dur="([\d.]+)")?[^>]*>([\s\S]*?)<\/text>/g);
-              for (const m of tMatches) {
-                const startSec = Math.floor(parseFloat(m[1]));
-                const durSec = m[2] ? Math.max(1, Math.round(parseFloat(m[2]))) : 4;
+          const tracks = pData?.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+          const preferred =
+            tracks.find((t) => t.languageCode === 'en' && !t.kind) ||
+            tracks.find((t) => String(t.languageCode || '').startsWith('en')) ||
+            tracks[0];
+          if (preferred?.baseUrl) {
+            language = preferred.languageCode || 'en';
+            const cRes = await fetch(preferred.baseUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+            if (cRes.ok) {
+              const xml = await cRes.text();
+              const pMatches = xml.matchAll(/<p\b[^>]*t="(\d+)"(?:[^>]*d="(\d+)")?[^>]*>([\s\S]*?)<\/p>/g);
+              for (const m of pMatches) {
+                const startSec = Math.floor(parseInt(m[1], 10) / 1000);
+                const durSec = m[2] ? Math.max(1, Math.round(parseInt(m[2], 10) / 1000)) : 4;
                 const text = decodeXmlEntities(m[3].replace(/<[^>]+>/g, ''));
                 if (text) segments.push({ start: startSec, duration: durSec, text });
+              }
+              if (segments.length === 0) {
+                const tMatches = xml.matchAll(/<text\b[^>]*start="([\d.]+)"(?:[^>]*dur="([\d.]+)")?[^>]*>([\s\S]*?)<\/text>/g);
+                for (const m of tMatches) {
+                  const startSec = Math.floor(parseFloat(m[1]));
+                  const durSec = m[2] ? Math.max(1, Math.round(parseFloat(m[2]))) : 4;
+                  const text = decodeXmlEntities(m[3].replace(/<[^>]+>/g, ''));
+                  if (text) segments.push({ start: startSec, duration: durSec, text });
+                }
               }
             }
           }
         }
-      }
-    } catch {}
+      } catch {}
+    }
 
     recordEvent('GET', apiPath, 200, `Loaded transcript for ${vid} (${segments.length} lines, ${chapters.length} chapters)`);
     return jsonResponse({

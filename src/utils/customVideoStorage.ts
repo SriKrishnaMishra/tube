@@ -4,6 +4,7 @@ import { getVideoThumbnail } from './thumbnailHelper';
 const STORAGE_KEY = 'devtube-custom-videos';
 const LEGACY_STORAGE_KEY = 'tracked-custom-videos';
 export const CUSTOM_VIDEOS_UPDATED_EVENT = 'devtube-custom-videos-updated';
+export const PLAYLISTS_UPDATED_EVENT = 'devtube-playlists-updated';
 
 /**
  * Retrieves all custom-added videos from persistent localStorage.

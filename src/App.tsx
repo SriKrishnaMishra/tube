@@ -1,23 +1,35 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { TabId, ThemeMode, ContentRecord, BlockRule, DashboardStats } from './types';
 import { generateMockRecords, computeStats, shouldBlock } from './store';
 import { THEMES } from './themeConfig';
 import { Sidebar } from './components/Sidebar';
-import { Dashboard } from './components/Dashboard';
-import { Settings } from './components/Settings';
-import { LandingHero } from './components/LandingHero';
-import { ContentBrowser } from './components/ContentBrowser';
-import { AIRecommendations } from './components/AIRecommendations';
 import { ChannelHub } from './components/ChannelHub';
 import { ThemeSelector } from './components/ThemeSelector';
 import { NotificationCenter } from './components/NotificationCenter';
 import { GlobalSearch } from './components/GlobalSearch';
-import { VideoPlayerModal } from './components/VideoPlayerModal';
-import { RoadmapBuilder } from './components/RoadmapBuilder';
-import { PasteLinkModal } from './components/PasteLinkModal';
-import { LiveSyncModal } from './components/LiveSyncModal';
-import { FlashcardsView } from './components/FlashcardsView';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { importPortableSyncToken } from './utils/cloudSync';
+
+// Route & modal code splitting: cuts initial bundle size significantly for faster web & APK loads
+const Dashboard = lazy(() => import('./components/Dashboard').then((m) => ({ default: m.Dashboard })));
+const Settings = lazy(() => import('./components/Settings').then((m) => ({ default: m.Settings })));
+const LandingHero = lazy(() => import('./components/LandingHero').then((m) => ({ default: m.LandingHero })));
+const ContentBrowser = lazy(() => import('./components/ContentBrowser').then((m) => ({ default: m.ContentBrowser })));
+const AIRecommendations = lazy(() => import('./components/AIRecommendations').then((m) => ({ default: m.AIRecommendations })));
+const RoadmapBuilder = lazy(() => import('./components/RoadmapBuilder').then((m) => ({ default: m.RoadmapBuilder })));
+const FlashcardsView = lazy(() => import('./components/FlashcardsView').then((m) => ({ default: m.FlashcardsView })));
+const VideoPlayerModal = lazy(() => import('./components/VideoPlayerModal').then((m) => ({ default: m.VideoPlayerModal })));
+const PasteLinkModal = lazy(() => import('./components/PasteLinkModal').then((m) => ({ default: m.PasteLinkModal })));
+const LiveSyncModal = lazy(() => import('./components/LiveSyncModal').then((m) => ({ default: m.LiveSyncModal })));
+
+function PageLoader() {
+  return (
+    <div className="flex items-center justify-center py-20 text-xs text-slate-400 dark:text-zinc-400 gap-2.5">
+      <div className="w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+      <span>Loading view...</span>
+    </div>
+  );
+}
 import {
   extractYouTubeVideoId,
   extractYouTubeStartTime,
@@ -370,7 +382,8 @@ export default function App() {
   const currentThemeDef = THEMES[theme] || THEMES.dark;
 
   return (
-    <div className={`min-h-screen transition-colors duration-300 ${currentThemeDef.bgClass} ${currentThemeDef.textClass}`}>
+    <ErrorBoundary>
+      <div className={`min-h-screen transition-colors duration-300 ${currentThemeDef.bgClass} ${currentThemeDef.textClass}`}>
       {activeTab === 'landing' ? (
         <div className="relative">
           <header className="fixed top-0 left-0 right-0 z-50 backdrop-blur-xl border-b border-white/5">
@@ -503,7 +516,9 @@ export default function App() {
               </div>
             </header>
             <main className="relative z-10 isolate flex-1 overflow-y-auto p-3 sm:p-5 lg:p-7 pb-20 lg:pb-7">
-              {renderContent()}
+              <Suspense fallback={<PageLoader />}>
+                {renderContent()}
+              </Suspense>
             </main>
 
             {/* Mobile Bottom Navigation Bar (1-Thumb Easy Navigation for All Phones & Tablets) */}
@@ -536,43 +551,55 @@ export default function App() {
       )}
 
       {/* Embedded Real-time Video Player Modal with Related Videos shelf */}
-      <VideoPlayerModal
-        record={activeModalVideo}
-        onClose={() => setActiveModalVideo(null)}
-        allRecords={filteredRecords}
-        onSelectVideo={(rec) => setActiveModalVideo(rec)}
-      />
+      {activeModalVideo && (
+        <Suspense fallback={null}>
+          <VideoPlayerModal
+            record={activeModalVideo}
+            onClose={() => setActiveModalVideo(null)}
+            allRecords={filteredRecords}
+            onSelectVideo={(rec) => setActiveModalVideo(rec)}
+          />
+        </Suspense>
+      )}
 
       {/* Universal YouTube & YouTube Premium Link Paster Modal */}
-      <PasteLinkModal
-        isOpen={isPasteModalOpen}
-        onClose={() => setIsPasteModalOpen(false)}
-        onPlayInModal={(rec) => setActiveModalVideo(rec)}
-        onVideoAdded={(rec) => {
-          setRecords((prev) => [rec, ...prev.filter((r) => r.videoId !== rec.videoId)]);
-        }}
-      />
+      {isPasteModalOpen && (
+        <Suspense fallback={null}>
+          <PasteLinkModal
+            isOpen={isPasteModalOpen}
+            onClose={() => setIsPasteModalOpen(false)}
+            onPlayInModal={(rec) => setActiveModalVideo(rec)}
+            onVideoAdded={(rec) => {
+              setRecords((prev) => [rec, ...prev.filter((r) => r.videoId !== rec.videoId)]);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Real-Time APK & Cloudflare Live Sync Control Modal */}
-      <LiveSyncModal
-        isOpen={isLiveSyncModalOpen}
-        onClose={() => setIsLiveSyncModalOpen(false)}
-        isConnected={liveSync.isConnected}
-        autoReload={liveSync.autoReload}
-        onToggleAutoReload={liveSync.toggleAutoReload}
-        savedLiveUrl={liveSync.savedLiveUrl}
-        onSaveLiveUrl={liveSync.updateSavedLiveUrl}
-        cloudflareStatus={liveSync.cloudflareStatus}
-        isReloadingCloudflare={liveSync.isReloadingCloudflare}
-        onTriggerGlobalReload={liveSync.triggerGlobalReload}
-        onTriggerCloudflareReload={liveSync.triggerCloudflareReload}
-        onCheckUpdates={liveSync.checkForUpdates}
-        buildId={liveSync.buildId}
-        isNativeApk={liveSync.isNativeApk}
-        isCloudflare={liveSync.isCloudflare}
-        apiEvents={liveSync.apiEvents}
-        onRefreshApiEvents={liveSync.refreshApiEvents}
-      />
+      {isLiveSyncModalOpen && (
+        <Suspense fallback={null}>
+          <LiveSyncModal
+            isOpen={isLiveSyncModalOpen}
+            onClose={() => setIsLiveSyncModalOpen(false)}
+            isConnected={liveSync.isConnected}
+            autoReload={liveSync.autoReload}
+            onToggleAutoReload={liveSync.toggleAutoReload}
+            savedLiveUrl={liveSync.savedLiveUrl}
+            onSaveLiveUrl={liveSync.updateSavedLiveUrl}
+            cloudflareStatus={liveSync.cloudflareStatus}
+            isReloadingCloudflare={liveSync.isReloadingCloudflare}
+            onTriggerGlobalReload={liveSync.triggerGlobalReload}
+            onTriggerCloudflareReload={liveSync.triggerCloudflareReload}
+            onCheckUpdates={liveSync.checkForUpdates}
+            buildId={liveSync.buildId}
+            isNativeApk={liveSync.isNativeApk}
+            isCloudflare={liveSync.isCloudflare}
+            apiEvents={liveSync.apiEvents}
+            onRefreshApiEvents={liveSync.refreshApiEvents}
+          />
+        </Suspense>
+      )}
 
       {/* Floating Auto-Reload Live Update Banner */}
       {liveSync.updateBanner && (
@@ -587,6 +614,7 @@ export default function App() {
           </button>
         </div>
       )}
-    </div>
+      </div>
+    </ErrorBoundary>
   );
 }
