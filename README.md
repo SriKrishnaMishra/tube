@@ -174,6 +174,7 @@ Double-click `Launch_App.bat`, or start the tunnel manually:
 
 ## Project Documentation
 
+* [Per-Task Engineering Docs (`docs/tasks/`)](./docs/tasks/README.md) — Dedicated `.md` specification required for each completed task/feature
 * [Project Goal & Master Vision](./PROJECT_GOAL.md)
 * [Technical Architecture](./ARCHITECTURE.md)
 * [57-Category Developer Taxonomy](./TAXONOMY_57_DOMAINS.md)
