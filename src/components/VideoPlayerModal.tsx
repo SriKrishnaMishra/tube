@@ -55,6 +55,12 @@ import {
 } from '../utils/devNotes';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 import { addFlashcard } from '../utils/flashcardStorage';
+import {
+  fetchVideoComments,
+  postVideoComment,
+  upvoteVideoComment,
+  VideoDiscussionComment,
+} from '../utils/socialStore';
 
 interface VideoPlayerModalProps {
   record: ContentRecord | null;
@@ -83,10 +89,16 @@ export function VideoPlayerModal({
   const [mirrorIndex, setMirrorIndex] = useState(0);
   const [viewMode, setViewMode] = useState<'modal' | 'theater' | 'mini'>('modal');
   const [aspectRatio, setAspectRatio] = useState<'16:9' | '9:16'>('16:9');
-  const [activeTab, setActiveTab] = useState<'related' | 'notes' | 'transcript' | 'ai-summary'>('related');
+  const [activeTab, setActiveTab] = useState<'related' | 'notes' | 'transcript' | 'discussions' | 'ai-summary'>('related');
   const [copied, setCopied] = useState(false);
   const [customInput, setCustomInput] = useState('');
   const [inputError, setInputError] = useState<string | null>(null);
+
+  // Community Q&A & Timestamp Discussions state
+  const [discussions, setDiscussions] = useState<VideoDiscussionComment[]>([]);
+  const [commentText, setCommentText] = useState('');
+  const [commentCode, setCommentCode] = useState('');
+  const [postingComment, setPostingComment] = useState(false);
 
   // Transcript & Chapters state
   const [transcriptSegments, setTranscriptSegments] = useState<TranscriptSegment[]>([]);
@@ -154,6 +166,7 @@ export function VideoPlayerModal({
       setTranscriptQuery('');
       setTranscriptLoadedFor(null);
       setIframeKey((k) => k + 1);
+      void fetchVideoComments(vidId).then(setDiscussions);
     }
   }, [record]);
 
@@ -1234,7 +1247,7 @@ export function VideoPlayerModal({
 
           {/* IN-MODAL TABS: Next Up / Developer Notes / AI Takeaways */}
           <div className="bg-[#090a10] border-t border-white/10">
-            <div className="flex items-center border-b border-white/10 px-4 gap-2 bg-slate-900/40">
+            <div className="flex items-center border-b border-white/10 px-4 gap-2 bg-slate-900/40 overflow-x-auto scrollbar-none">
               <button
                 onClick={() => setActiveTab('related')}
                 className={`py-3 px-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${
@@ -1272,6 +1285,18 @@ export function VideoPlayerModal({
               >
                 <Search size={14} />
                 <span>Transcript & Chapters {transcriptSegments.length > 0 ? `(${transcriptSegments.length})` : ''}</span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab('discussions')}
+                className={`py-3 px-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  activeTab === 'discussions'
+                    ? 'border-purple-500 text-purple-400'
+                    : 'border-transparent text-gray-400 hover:text-gray-200'
+                }`}
+              >
+                <ThumbsUp size={13} />
+                <span>Community Q&amp;A ({discussions.length})</span>
               </button>
 
               <button
@@ -1581,6 +1606,113 @@ export function VideoPlayerModal({
                       No speech captions were exposed for this video. You can still add custom timestamped bookmarks under the <strong>Developer Notes</strong> tab.
                     </div>
                   )
+                )}
+              </div>
+            )}
+
+            {/* TAB 2.7: Developer Community Q&A & Timestamp Discussions */}
+            {activeTab === 'discussions' && (
+              <div className="p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                      <ThumbsUp size={14} className="text-purple-400" />
+                      <span>Community Discussions &amp; Timestamp Q&amp;A</span>
+                    </h4>
+                    <p className="text-[11px] text-gray-400">
+                      Include a timestamp like <code className="text-purple-300">02:15</code> to create a clickable video jump anchor for other developers.
+                    </p>
+                  </div>
+                </div>
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!commentText.trim() || !activeRecord) return;
+                    setPostingComment(true);
+                    try {
+                      const updated = await postVideoComment(activeRecord.videoId, commentText, commentCode);
+                      setDiscussions(updated);
+                      setCommentText('');
+                      setCommentCode('');
+                    } finally {
+                      setPostingComment(false);
+                    }
+                  }}
+                  className="p-3 rounded-xl border border-purple-500/30 bg-purple-950/20 space-y-2"
+                >
+                  <textarea
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                    rows={2}
+                    placeholder="Ask a question, share an insight (e.g. 'At 02:15 why does n-gram sparsity happen?'), or help peers..."
+                    className="w-full px-3 py-2 rounded-lg bg-black/70 border border-white/15 text-xs text-white placeholder-gray-500 outline-none focus:border-purple-500"
+                  />
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <input
+                      type="text"
+                      value={commentCode}
+                      onChange={(e) => setCommentCode(e.target.value)}
+                      placeholder="Optional snippet or terminal command..."
+                      className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-black/70 border border-white/15 text-[11px] font-mono text-emerald-300 placeholder-gray-500 outline-none focus:border-purple-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!commentText.trim() || postingComment}
+                      className="px-4 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
+                    >
+                      {postingComment ? 'Posting...' : 'Post to Community'}
+                    </button>
+                  </div>
+                </form>
+
+                {discussions.length === 0 ? (
+                  <div className="p-6 rounded-xl border border-dashed border-white/15 text-center text-xs text-gray-400">
+                    Start the discussion! Share a key timestamp or question about <strong>{activeRecord.title}</strong>.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1 scrollbar-thin">
+                    {discussions.map((cmt) => (
+                      <div
+                        key={cmt.id}
+                        className="p-3 rounded-xl bg-slate-900/80 border border-white/10 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-xs font-bold text-white truncate">{cmt.authorName}</span>
+                            <span className="text-[10px] font-mono text-indigo-400">{cmt.authorHandle}</span>
+                            {cmt.authorRole && (
+                              <span className="text-[10px] text-gray-400 hidden sm:inline">• {cmt.authorRole}</span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setDiscussions(upvoteVideoComment(activeRecord.videoId, cmt.id))}
+                            className="px-2 py-0.5 rounded-lg bg-white/5 hover:bg-purple-500/20 border border-white/10 text-[11px] font-semibold text-gray-300 hover:text-purple-300 flex items-center gap-1 cursor-pointer"
+                          >
+                            <ThumbsUp size={10} />
+                            <span>{cmt.upvotes}</span>
+                          </button>
+                        </div>
+                        <p className="text-xs text-gray-200 leading-relaxed">{cmt.text}</p>
+                        {cmt.timestampSeconds !== undefined && (
+                          <button
+                            type="button"
+                            onClick={() => seekToTimestamp(cmt.timestampSeconds!)}
+                            className="px-2 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-300 border border-indigo-500/30 text-[10px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Play size={8} fill="currentColor" />
+                            <span>Jump to {formatDuration(cmt.timestampSeconds)}</span>
+                          </button>
+                        )}
+                        {cmt.codeSnippet && (
+                          <pre className="p-2 rounded-lg bg-black/80 border border-white/10 text-[11px] font-mono text-emerald-300 overflow-x-auto">
+                            {cmt.codeSnippet}
+                          </pre>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
             )}

@@ -46,3 +46,30 @@ test('Netlify API playlist/resolve rejects invalid IDs cleanly', async () => {
   const data = await res.json();
   assert.equal(data.success, false);
 });
+
+test('Netlify API social comments POST and GET round-trip cleanly', async () => {
+  const postRes = await handler(
+    new Request('https://tubec.netlify.app/api/social/comments', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: 'cmt-smoke-1',
+        videoId: 'fOvTtapxa9c',
+        authorName: 'Smoke Tester',
+        authorHandle: '@smoke',
+        text: 'Great NLP explanation at 02:15!',
+        upvotes: 1,
+        createdAt: Date.now(),
+      }),
+    })
+  );
+  assert.equal(postRes.status, 200);
+  const postData = await postRes.json();
+  assert.equal(postData.success, true);
+
+  const getRes = await handler(new Request('https://tubec.netlify.app/api/social/comments?v=fOvTtapxa9c'));
+  assert.equal(getRes.status, 200);
+  const getData = await getRes.json();
+  assert.equal(getData.success, true);
+  assert.ok(getData.comments.some((c) => c.id === 'cmt-smoke-1'));
+});

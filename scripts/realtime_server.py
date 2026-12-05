@@ -790,7 +790,7 @@ def api_network_info():
         pass
 
     if not candidate_ips:
-        candidate_ips = ["10.92.107.204"]
+        candidate_ips = ["127.0.0.1"]
 
     primary_ip = candidate_ips[0]
     cloudflare_url = _detect_cloudflare_tunnel_url()
@@ -864,7 +864,7 @@ def _detect_cloudflare_tunnel_url() -> Optional[str]:
             pass
 
     try:
-        task_logs = glob.glob(r"C:\Users\srikr\.gemini\antigravity\brain\*\.system_generated\tasks\*.log")
+        task_logs = glob.glob(str(Path.home() / ".gemini" / "antigravity" / "brain" / "*" / ".system_generated" / "tasks" / "*.log"))
         for f in sorted(task_logs, key=os.path.getmtime, reverse=True):
             try:
                 content = Path(f).read_text(encoding="utf-8", errors="ignore")
@@ -1700,6 +1700,41 @@ def api_sync_pull(code: str = ""):
     if clean and clean in profiles:
         return {"success": True, "code": clean, "snapshot": profiles[clean]}
     return {"success": False, "error": "Sync code not found"}
+
+
+SOCIAL_COMMENTS_FILE = Path(__file__).resolve().parent.parent / "data" / "social_comments.json"
+
+
+def _load_social_comments() -> dict[str, list[dict[str, Any]]]:
+    try:
+        if SOCIAL_COMMENTS_FILE.exists():
+            return json.loads(SOCIAL_COMMENTS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    return {}
+
+
+@app.get("/api/social/comments")
+def api_get_social_comments(v: str = ""):
+    """Returns community Q&A notes and timestamp discussions for a video."""
+    vid = v.strip()
+    all_comments = _load_social_comments()
+    return {"success": True, "videoId": vid, "comments": all_comments.get(vid, [])}
+
+
+@app.post("/api/social/comments")
+def api_post_social_comments(payload: dict[str, Any]):
+    """Saves a developer community Q&A comment and broadcasts an update notification."""
+    vid = str(payload.get("videoId") or "").strip()
+    if not vid or not payload.get("text"):
+        return {"success": False, "error": "Missing videoId or text"}
+    all_comments = _load_social_comments()
+    cur = all_comments.get(vid, [])
+    updated = [payload, *[c for c in cur if c.get("id") != payload.get("id")]][:80]
+    all_comments[vid] = updated
+    SOCIAL_COMMENTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SOCIAL_COMMENTS_FILE.write_text(json.dumps(all_comments, indent=2), encoding="utf-8")
+    return {"success": True, "videoId": vid, "comments": updated}
 
 
 if __name__ == "__main__":

@@ -15,6 +15,7 @@ let memoryCustomVideos = [];
 let memoryEvents = [];
 
 const memorySyncProfiles = new Map();
+const memorySocialComments = new Map();
 
 function jsonResponse(data, status = 200, cacheControl) {
   const headers = cacheControl ? { ...CORS_HEADERS, 'Cache-Control': cacheControl } : CORS_HEADERS;
@@ -891,6 +892,31 @@ export default async function handler(request) {
       return jsonResponse({ success: true, code, snapshot: memorySyncProfiles.get(code) });
     }
     return jsonResponse({ success: false, error: 'Sync code not found in serverless memory; use Portable Sync Link instead.' }, 404);
+  }
+
+  // 8c. Community Discussions & Timestamp Q&A (/api/social/comments)
+  if (apiPath === '/api/social/comments') {
+    if (request.method === 'GET') {
+      const vid = (url.searchParams.get('v') || '').trim();
+      const list = vid ? (memorySocialComments.get(vid) || []) : [];
+      return jsonResponse({ success: true, videoId: vid, comments: list });
+    }
+    if (request.method === 'POST') {
+      try {
+        const body = await request.json();
+        const vid = String(body.videoId || '').trim();
+        if (!vid || !body.text) {
+          return jsonResponse({ success: false, error: 'Missing videoId or comment text' }, 400);
+        }
+        const cur = memorySocialComments.get(vid) || [];
+        const updated = [body, ...cur.filter((c) => c.id !== body.id)].slice(0, 80);
+        memorySocialComments.set(vid, updated);
+        recordEvent('POST', apiPath, 200, `Posted Q&A note on ${vid}`);
+        return jsonResponse({ success: true, videoId: vid, comments: updated });
+      } catch (e) {
+        return jsonResponse({ success: false, error: e.message }, 400);
+      }
+    }
   }
 
   return jsonResponse({ status: 'ok', path: apiPath, platform: 'netlify' });

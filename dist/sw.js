@@ -1,6 +1,18 @@
-// Service Worker for DevTube Mobile & Desktop PWA (Instant Update & Network-First)
-const CACHE_NAME = 'devtube-cache-v3';
+// Service Worker for DevTube Mobile & Desktop PWA (Instant Update, Bounded Cache & Offline Ready)
+const CACHE_NAME = 'devtube-cache-v4';
+const MAX_CACHE_ENTRIES = 90;
 const NEVER_CACHE_PATHS = ['/version.json', '/live-config.json', '/api/', '/sse', '/manifest.json'];
+
+async function trimCache(cacheName, maxItems) {
+  try {
+    const cache = await caches.open(cacheName);
+    const keys = await cache.keys();
+    if (keys.length > maxItems) {
+      await cache.delete(keys[0]);
+      await trimCache(cacheName, maxItems);
+    }
+  } catch {}
+}
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -46,13 +58,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first with background cache refresh for static assets
+  // Network-first with background cache refresh + bounded cache trimming for static assets
   event.respondWith(
     fetch(event.request)
       .then((response) => {
         if (response && response.status === 200) {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          caches.open(CACHE_NAME).then(async (cache) => {
+            await cache.put(event.request, copy);
+            await trimCache(CACHE_NAME, MAX_CACHE_ENTRIES);
+          });
         }
         return response;
       })

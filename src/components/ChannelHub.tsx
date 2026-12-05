@@ -43,6 +43,12 @@ import {
 } from '../utils/watchHistory';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 import { saveCustomVideo, PLAYLISTS_UPDATED_EVENT } from '../utils/customVideoStorage';
+import {
+  getFollowedChannelIds,
+  toggleFollowChannel,
+  INDIA_CREATOR_IDS,
+  SOCIAL_UPDATED_EVENT,
+} from '../utils/socialStore';
 
 function formatCreatorName(raw: string): string {
   return raw
@@ -312,7 +318,14 @@ export function ChannelHub({
   const [lastImportedSeries, setLastImportedSeries] = useState<ChannelPlaylist | null>(null);
   const [showAllGrid, setShowAllGrid] = useState(false);
   const [selectedDomainFilter, setSelectedDomainFilter] = useState<string>('All');
+  const [followedChannelIds, setFollowedChannelIds] = useState<string[]>(() => getFollowedChannelIds());
   const { history: watchHistory, clear: clearWatchHistory } = useWatchHistory();
+
+  useEffect(() => {
+    const syncFollowed = () => setFollowedChannelIds(getFollowedChannelIds());
+    window.addEventListener(SOCIAL_UPDATED_EVENT, syncFollowed);
+    return () => window.removeEventListener(SOCIAL_UPDATED_EVENT, syncFollowed);
+  }, []);
 
   // Deleted videos state
   const [deletedIds, setDeletedIds] = useState<string[]>(() => {
@@ -586,20 +599,26 @@ export function ChannelHub({
     );
   }, [customVideos, records, deletedSet]);
 
-  // Available domain filters derived from channels
+  // Available domain & community filters derived from channels
   const domainFilters = useMemo(() => {
-    const domains = new Set<string>(['All', '⚡ Dev Shorts']);
+    const domains = new Set<string>(['All', '🇮🇳 Bharat Hubs', '⭐ Following', '🌍 Global Masters', '⚡ Dev Shorts']);
     channels.forEach((c) => {
       if (c.domain) domains.add(c.domain);
     });
     return Array.from(domains);
   }, [channels]);
 
-  // Filter channels according to domain pill + live search query
+  // Filter channels according to domain/region pill + live search query
   const filteredChannels = useMemo(() => {
     return channels.filter((c) => {
       let matchesDomain = selectedDomainFilter === 'All' || c.domain === selectedDomainFilter;
-      if (selectedDomainFilter === '⚡ Dev Shorts') {
+      if (selectedDomainFilter === '🇮🇳 Bharat Hubs') {
+        matchesDomain = INDIA_CREATOR_IDS.has(c.id) || Boolean(c.tags?.some((t) => t.includes('hindi') || t.includes('hinglish') || t.includes('india')));
+      } else if (selectedDomainFilter === '⭐ Following') {
+        matchesDomain = followedChannelIds.includes(c.id);
+      } else if (selectedDomainFilter === '🌍 Global Masters') {
+        matchesDomain = !INDIA_CREATOR_IDS.has(c.id);
+      } else if (selectedDomainFilter === '⚡ Dev Shorts') {
         matchesDomain =
           Boolean(c.tags?.some((t) => t.includes('shorts') || t.includes('100s'))) ||
           ['fireship', 'bytebytego', 'web dev simplified', 'theo'].some((k) =>
@@ -617,7 +636,7 @@ export function ChannelHub({
         (c.tags && c.tags.some((t) => t.toLowerCase().includes(q)))
       );
     });
-  }, [channels, creatorSearchQuery, selectedDomainFilter]);
+  }, [channels, creatorSearchQuery, selectedDomainFilter, followedChannelIds]);
 
   // Direct 1-click tracking for any YouTube creator name
   const handleTrackDirectCreator = (creatorNameOrQuery: string) => {
@@ -1708,14 +1727,24 @@ export function ChannelHub({
         >
           {filteredChannels.map((ch) => {
             const isSelected = selectedChannelId === ch.id;
+            const isFollowed = followedChannelIds.includes(ch.id);
             return (
-              <button
+              <div
                 key={ch.id}
+                role="button"
+                tabIndex={0}
                 onClick={() => {
                   setSelectedChannelId(ch.id);
                   setSelectedPlaylistId('all');
                 }}
-                className={`relative group text-left rounded-xl border transition-all cursor-pointer flex items-center gap-2.5 ${
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedChannelId(ch.id);
+                    setSelectedPlaylistId('all');
+                  }
+                }}
+                className={`relative group text-left rounded-xl border transition-all cursor-pointer flex items-center gap-2.5 outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                   showAllGrid ? 'p-2.5 flex-col text-center' : 'px-3 py-2 shrink-0 min-w-[170px] max-w-[210px]'
                 } ${
                   isSelected
@@ -1724,13 +1753,14 @@ export function ChannelHub({
                 }`}
               >
                 {ch.id.startsWith('chan-') && (
-                  <span
+                  <button
+                    type="button"
                     onClick={(e) => handleRemoveChannel(ch.id, e)}
-                    className="absolute top-1.5 right-1.5 p-1 rounded-md text-slate-400 hover:text-rose-500"
+                    className="absolute top-1.5 right-1.5 p-1 rounded-md text-slate-400 hover:text-rose-500 cursor-pointer"
                     title="Remove tracked channel"
                   >
                     <Trash2 size={11} />
-                  </span>
+                  </button>
                 )}
                 <div className="w-9 h-9 rounded-full overflow-hidden border border-slate-200 dark:border-white/15 shrink-0 bg-zinc-900">
                   <img
@@ -1745,12 +1775,15 @@ export function ChannelHub({
                   />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold truncate">{ch.name}</div>
+                  <div className="text-xs font-semibold truncate flex items-center gap-1">
+                    <span className="truncate">{ch.name}</span>
+                    {isFollowed && <span className="text-[9px] text-amber-500 shrink-0" title="Following">★</span>}
+                  </div>
                   <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate font-mono">
                     {ch.handle}
                   </div>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
@@ -1788,6 +1821,36 @@ export function ChannelHub({
                       • {activeChannel.subscriberCount}
                     </span>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = toggleFollowChannel(activeChannel.id);
+                      setFollowedChannelIds(res.ids);
+                      setSuccessMsg(
+                        res.following
+                          ? `Following ${activeChannel.name} — added to ⭐ Following feed!`
+                          : `Unfollowed ${activeChannel.name}`
+                      );
+                      setTimeout(() => setSuccessMsg(null), 2500);
+                    }}
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer flex items-center gap-1 ${
+                      followedChannelIds.includes(activeChannel.id)
+                        ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/35'
+                        : 'bg-indigo-600 hover:bg-indigo-500 text-white border-indigo-600'
+                    }`}
+                  >
+                    {followedChannelIds.includes(activeChannel.id) ? (
+                      <>
+                        <Check size={11} />
+                        <span>Following</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus size={11} />
+                        <span>Follow</span>
+                      </>
+                    )}
+                  </button>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-zinc-400 mt-1 max-w-2xl line-clamp-2">
                   {activeChannel.description}

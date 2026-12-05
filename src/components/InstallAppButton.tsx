@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import QRCode from 'qrcode';
 import {
   Download,
   Laptop,
@@ -53,9 +52,9 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
   const [detectedIp, setDetectedIp] = useState<string>(() =>
     typeof window !== 'undefined' && window.location.hostname !== 'localhost'
       ? window.location.hostname
-      : '10.92.107.204'
+      : '127.0.0.1'
   );
-  const [allIps, setAllIps] = useState<string[]>(['10.92.107.204']);
+  const [allIps, setAllIps] = useState<string[]>(['127.0.0.1']);
   const [port, setPort] = useState<number>(3000);
   const [cloudflareUrl, setCloudflareUrl] = useState<string>('');
   const [productionUrl, setProductionUrl] = useState<string>('');
@@ -106,18 +105,22 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
 
   const mobileUrl = customUrl.trim() || activeBaseUrl;
 
-  // Generate high-resolution, perfectly square QR code
+  // Generate high-resolution, perfectly square QR code lazily only when modal is open
   useEffect(() => {
+    if (!showModal) return;
     let isCurrent = true;
-    QRCode.toDataURL(mobileUrl, {
-      width: 400,
-      margin: 1,
-      errorCorrectionLevel: 'M',
-      color: {
-        dark: '#000000',
-        light: '#ffffff',
-      },
-    })
+    import('qrcode')
+      .then((mod) =>
+        mod.default.toDataURL(mobileUrl, {
+          width: 400,
+          margin: 1,
+          errorCorrectionLevel: 'M',
+          color: {
+            dark: '#000000',
+            light: '#ffffff',
+          },
+        })
+      )
       .then((url) => {
         if (isCurrent) setQrCodeDataUrl(url);
       })
@@ -128,7 +131,7 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
     return () => {
       isCurrent = false;
     };
-  }, [mobileUrl]);
+  }, [mobileUrl, showModal]);
 
   useEffect(() => {
     if (window.matchMedia('(display-mode: standalone)').matches) {
