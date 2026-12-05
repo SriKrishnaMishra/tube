@@ -17,12 +17,22 @@ import {
   Activity,
   Upload,
   Download,
+  Bell,
 } from 'lucide-react';
 import {
   ApiLiveEvent,
   CloudflareStatusInfo,
+  LiveSyncTransportMode,
+  LIVE_SYNC_STATE_EVENT,
+  MOBILE_ALERTS_CHANGED_EVENT,
   STAY_OFFLINE_KEY,
+  dispatchMobileAlert,
+  getLiveSyncTransportMode,
+  getMobileAlertsEnabled,
+  getNotificationPermissionState,
   performCleanReload,
+  requestMobileAlertPermission,
+  setMobileAlertsEnabled,
 } from '../utils/liveSync';
 import {
   exportPortableSyncToken,
@@ -50,6 +60,9 @@ interface LiveSyncModalProps {
   isCloudflare: boolean;
   apiEvents?: ApiLiveEvent[];
   onRefreshApiEvents?: () => Promise<void>;
+  transportMode?: LiveSyncTransportMode;
+  mobileAlertsEnabled?: boolean;
+  onToggleMobileAlerts?: (enabled: boolean) => Promise<boolean>;
 }
 
 export function LiveSyncModal({
@@ -70,6 +83,9 @@ export function LiveSyncModal({
   isCloudflare,
   apiEvents = [],
   onRefreshApiEvents,
+  transportMode,
+  mobileAlertsEnabled,
+  onToggleMobileAlerts,
 }: LiveSyncModalProps) {
   const [urlInput, setUrlInput] = useState(savedLiveUrl || cloudflareStatus.productionUrl || '');
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
@@ -79,6 +95,51 @@ export function LiveSyncModal({
   const [syncTokenInput, setSyncTokenInput] = useState('');
   const [profileSyncFeedback, setProfileSyncFeedback] = useState<string | null>(null);
   const [isSyncingProfile, setIsSyncingProfile] = useState(false);
+  const [alertsEnabled, setAlertsEnabled] = useState<boolean>(
+    () => mobileAlertsEnabled ?? getMobileAlertsEnabled()
+  );
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(
+    () => getNotificationPermissionState()
+  );
+  const [liveTransport, setLiveTransport] = useState<LiveSyncTransportMode>(
+    () => transportMode ?? getLiveSyncTransportMode()
+  );
+  const [isTogglingAlerts, setIsTogglingAlerts] = useState(false);
+
+  useEffect(() => {
+    if (typeof mobileAlertsEnabled === 'boolean') {
+      setAlertsEnabled(mobileAlertsEnabled);
+    }
+  }, [mobileAlertsEnabled]);
+
+  useEffect(() => {
+    if (transportMode) {
+      setLiveTransport(transportMode);
+    }
+  }, [transportMode]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onAlertsChanged = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ enabled?: boolean }>).detail;
+      setAlertsEnabled(
+        typeof detail?.enabled === 'boolean' ? detail.enabled : getMobileAlertsEnabled()
+      );
+      setNotifPermission(getNotificationPermissionState());
+    };
+    const onSyncState = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ transportMode?: LiveSyncTransportMode }>).detail;
+      if (detail?.transportMode) {
+        setLiveTransport(detail.transportMode);
+      }
+    };
+    window.addEventListener(MOBILE_ALERTS_CHANGED_EVENT, onAlertsChanged);
+    window.addEventListener(LIVE_SYNC_STATE_EVENT, onSyncState);
+    return () => {
+      window.removeEventListener(MOBILE_ALERTS_CHANGED_EVENT, onAlertsChanged);
+      window.removeEventListener(LIVE_SYNC_STATE_EVENT, onSyncState);
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -89,8 +150,19 @@ export function LiveSyncModal({
           (isCloudflare && typeof window !== 'undefined' ? window.location.origin : '')
       );
       setStatusFeedback(null);
+      setAlertsEnabled(mobileAlertsEnabled ?? getMobileAlertsEnabled());
+      setNotifPermission(getNotificationPermissionState());
+      setLiveTransport(transportMode ?? getLiveSyncTransportMode());
     }
-  }, [isOpen, savedLiveUrl, cloudflareStatus.productionUrl, cloudflareStatus.tunnelUrl, isCloudflare]);
+  }, [
+    isOpen,
+    savedLiveUrl,
+    cloudflareStatus.productionUrl,
+    cloudflareStatus.tunnelUrl,
+    isCloudflare,
+    mobileAlertsEnabled,
+    transportMode,
+  ]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -223,6 +295,74 @@ export function LiveSyncModal({
     }
   };
 
+  const handleTogglePhoneAlerts = async () => {
+    setIsTogglingAlerts(true);
+    try {
+      if (onToggleMobileAlerts) {
+        const next = await onToggleMobileAlerts(!alertsEnabled);
+        setAlertsEnabled(next);
+        setNotifPermission(getNotificationPermissionState());
+        setStatusFeedback(
+          next
+            ? 'Phone & browser alerts enabled for API changes, new videos & site updates!'
+            : 'Phone & browser alerts paused.'
+        );
+        return;
+      }
+
+      if (alertsEnabled) {
+        setMobileAlertsEnabled(false);
+        setAlertsEnabled(false);
+        setStatusFeedback('Phone & browser alerts paused.');
+        return;
+      }
+
+      const res = await requestMobileAlertPermission();
+      setAlertsEnabled(res.enabled);
+      setNotifPermission(res.permission);
+      if (res.enabled) {
+        await dispatchMobileAlert({
+          id: `modal-alerts-on-${Date.now()}`,
+          title: '📱 Mobile Alerts Enabled',
+          message: 'Real-time API changes, new videos & site updates will alert this phone.',
+          type: 'success',
+          tag: 'devtube-mobile-alerts',
+          force: true,
+        });
+        setStatusFeedback(res.note || 'Phone & browser alerts enabled!');
+      } else {
+        setStatusFeedback(res.note || 'Could not enable browser notifications.');
+      }
+    } finally {
+      setIsTogglingAlerts(false);
+    }
+  };
+
+  const handleTestPhoneAlert = async () => {
+    const sent = await dispatchMobileAlert({
+      id: `modal-test-${Date.now()}`,
+      title: '⚡ DevTube Phone Sync Alert',
+      message: 'Browser Notification & Service Worker alert pipeline is active!',
+      type: 'success',
+      tag: 'devtube-mobile-test',
+      force: true,
+    });
+    setStatusFeedback(
+      sent
+        ? 'Dispatched test alert via Browser Notification & Service Worker!'
+        : 'Could not dispatch mobile alert in this environment.'
+    );
+  };
+
+  const transportBadge =
+    liveTransport === 'offline'
+      ? { label: 'Offline', cls: 'bg-rose-500/20 text-rose-300 border-rose-500/30' }
+      : liveTransport === 'sse' && isConnected
+      ? { label: 'Live SSE', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' }
+      : isConnected
+      ? { label: 'Adaptive Poll', cls: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' }
+      : { label: 'Polling', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/30' };
+
   return createPortal(
     <div
       className="fixed inset-0 z-[100000] overflow-y-auto p-3 sm:p-6 bg-black/85 backdrop-blur-md flex items-center justify-center animate-in fade-in duration-150"
@@ -246,13 +386,9 @@ export function LiveSyncModal({
                   Real-Time APK &amp; Cloudflare Sync
                 </h3>
                 <span
-                  className={`text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full border shrink-0 ${
-                    isConnected
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                      : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
-                  }`}
+                  className={`text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full border shrink-0 ${transportBadge.cls}`}
                 >
-                  {isConnected ? 'Live SSE' : 'Polling'}
+                  {transportBadge.label}
                 </span>
               </div>
               <p className="text-[11px] text-gray-400 truncate">
@@ -324,6 +460,56 @@ export function LiveSyncModal({
             >
               {autoReload ? 'ON' : 'OFF'}
             </button>
+          </div>
+
+          {/* Mobile & Browser Push Alerts Toggle */}
+          <div className="p-3.5 rounded-2xl border border-cyan-500/25 bg-cyan-950/15 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <Bell size={13} className="text-cyan-400 shrink-0" />
+                  <span>Phone &amp; Browser Live Alerts</span>
+                  <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-cyan-200">
+                    {notifPermission === 'granted'
+                      ? 'Push + SW'
+                      : notifPermission === 'denied'
+                      ? 'Blocked'
+                      : notifPermission === 'unsupported'
+                      ? 'SW / In-App'
+                      : 'Prompt'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  Notifies your phone immediately on API changes, newly synced videos &amp; site updates.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isTogglingAlerts}
+                onClick={() => void handleTogglePhoneAlerts()}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0 disabled:opacity-50 ${
+                  alertsEnabled
+                    ? 'bg-cyan-400 text-black hover:bg-cyan-300'
+                    : 'bg-white/10 text-gray-300 hover:bg-white/20'
+                }`}
+              >
+                {alertsEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+            {alertsEnabled && (
+              <div className="flex items-center justify-between pt-1 border-t border-white/5 text-[11px]">
+                <span className="text-cyan-200/80">
+                  Service Worker &amp; Notification alerts armed
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleTestPhoneAlert()}
+                  className="text-cyan-300 hover:text-white font-semibold cursor-pointer"
+                >
+                  Test Phone Alert
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Live Website URL Linking for APK */}

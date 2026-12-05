@@ -12,8 +12,24 @@ declare const __APP_BUILD_TIME__: number | undefined;
 export const LIVE_SITE_STORAGE_KEY = 'devtube_live_site_url';
 export const STAY_OFFLINE_KEY = 'devtube_stay_offline';
 export const AUTO_RELOAD_KEY = 'devtube_auto_reload';
+export const MOBILE_ALERTS_KEY = 'devtube_mobile_alerts_enabled';
+export const MOBILE_ALERTS_CHANGED_EVENT = 'devtube-mobile-alerts-changed';
+export const MOBILE_ALERT_DISPATCHED_EVENT = 'devtube-mobile-alert-dispatched';
+export const LIVE_SYNC_STATE_EVENT = 'devtube-live-sync-state';
 export const GITHUB_RAW_CONFIG_URL =
   'https://raw.githubusercontent.com/SriKrishnaMishra/tube/main/public/live-config.json';
+
+export type LiveSyncTransportMode = 'sse' | 'polling' | 'offline';
+
+export interface MobileAlertPayload {
+  id: string;
+  title: string;
+  message: string;
+  type: 'info' | 'success' | 'warning' | 'alert' | 'video';
+  timestamp: number;
+  url?: string;
+  tag?: string;
+}
 
 export interface LiveVersionInfo {
   buildId: string;
@@ -115,6 +131,197 @@ export function setAutoReloadEnabled(enabled: boolean): void {
   } catch {}
 }
 
+let currentTransportMode: LiveSyncTransportMode = 'polling';
+
+export function getLiveSyncTransportMode(): LiveSyncTransportMode {
+  return currentTransportMode;
+}
+
+function publishTransportMode(mode: LiveSyncTransportMode): void {
+  if (currentTransportMode === mode) return;
+  currentTransportMode = mode;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(LIVE_SYNC_STATE_EVENT, { detail: { transportMode: mode } }));
+  }
+}
+
+export function resolveSyncApiUrl(path: string): string {
+  if (typeof window === 'undefined') return path;
+  if (/^https?:\/\//i.test(path)) return path;
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  if (isCapacitorNative()) {
+    const saved = getSavedLiveSiteUrl();
+    let stayOffline = false;
+    try {
+      stayOffline = localStorage.getItem(STAY_OFFLINE_KEY) === '1';
+    } catch {}
+    if (saved && !stayOffline && /^https?:\/\//i.test(saved) && window.location.origin !== saved) {
+      return `${saved}${normalized}`;
+    }
+  }
+  return normalized;
+}
+
+export function getNotificationPermissionState(): NotificationPermission | 'unsupported' {
+  if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+  return Notification.permission;
+}
+
+export function getMobileAlertsEnabled(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem(MOBILE_ALERTS_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+async function postMessageToServiceWorker(
+  message: Record<string, unknown>
+): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+  try {
+    let reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) {
+      reg = await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 900)),
+      ]);
+    }
+    const target = reg?.active || navigator.serviceWorker.controller;
+    target?.postMessage(message);
+    return reg || null;
+  } catch {
+    return null;
+  }
+}
+
+export function setMobileAlertsEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(MOBILE_ALERTS_KEY, enabled ? 'true' : 'false');
+  } catch {}
+  window.dispatchEvent(new CustomEvent(MOBILE_ALERTS_CHANGED_EVENT, { detail: { enabled } }));
+  void postMessageToServiceWorker({
+    type: 'MOBILE_ALERTS_PREF',
+    enabled,
+    timestamp: Date.now(),
+  });
+}
+
+export async function requestMobileAlertPermission(): Promise<{
+  enabled: boolean;
+  permission: NotificationPermission | 'unsupported';
+  note?: string;
+}> {
+  if (typeof window === 'undefined') {
+    return { enabled: false, permission: 'unsupported' };
+  }
+
+  if (!('Notification' in window)) {
+    setMobileAlertsEnabled(true);
+    return {
+      enabled: true,
+      permission: 'unsupported',
+      note: 'Foreground & Service Worker alerts enabled (OS push API unavailable in this WebView).',
+    };
+  }
+
+  let perm: NotificationPermission = Notification.permission;
+  if (perm === 'default') {
+    try {
+      perm = await Notification.requestPermission();
+    } catch {
+      perm = 'denied';
+    }
+  }
+
+  if (perm === 'granted') {
+    setMobileAlertsEnabled(true);
+    return { enabled: true, permission: 'granted' };
+  }
+
+  setMobileAlertsEnabled(false);
+  return {
+    enabled: false,
+    permission: perm,
+    note: 'Notifications are blocked in browser settings.',
+  };
+}
+
+const recentMobileAlertIds = new Map<string, number>();
+
+export async function dispatchMobileAlert(input: {
+  id?: string;
+  title: string;
+  message: string;
+  type?: MobileAlertPayload['type'];
+  url?: string;
+  tag?: string;
+  force?: boolean;
+}): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if (!input.force && !getMobileAlertsEnabled()) return false;
+
+  const now = Date.now();
+  const alertId = input.id || input.tag || `${input.title}:${input.message}`;
+  const prevAt = recentMobileAlertIds.get(alertId);
+  if (!input.force && prevAt !== undefined && now - prevAt < 60_000) {
+    return false;
+  }
+
+  recentMobileAlertIds.set(alertId, now);
+  if (recentMobileAlertIds.size > 80) {
+    for (const [k, ts] of recentMobileAlertIds.entries()) {
+      if (now - ts > 300_000 || recentMobileAlertIds.size > 60) {
+        recentMobileAlertIds.delete(k);
+      }
+    }
+  }
+
+  const payload: MobileAlertPayload = {
+    id: alertId,
+    title: input.title,
+    message: input.message,
+    type: input.type || 'info',
+    timestamp: now,
+    url: input.url,
+    tag: input.tag,
+  };
+
+  window.dispatchEvent(new CustomEvent(MOBILE_ALERT_DISPATCHED_EVENT, { detail: payload }));
+
+  const reg = await postMessageToServiceWorker({
+    type: 'MOBILE_NOTIFICATION',
+    payload,
+  });
+
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try {
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(payload.title, {
+          body: payload.message,
+          icon: '/icon-192.png',
+          badge: '/icon-192.png',
+          tag: payload.tag || payload.id,
+          data: { url: payload.url || '/', timestamp: now },
+        });
+        return true;
+      }
+      new Notification(payload.title, {
+        body: payload.message,
+        icon: '/icon-192.png',
+        tag: payload.tag || payload.id,
+      });
+      return true;
+    } catch (err) {
+      console.warn('[liveSync] Mobile notification fallback note:', err);
+    }
+  }
+
+  return true;
+}
+
 /**
  * Clears Service Worker & browser caches and reloads cleanly so Cloudflare/APK immediately shows latest UI.
  */
@@ -169,7 +376,11 @@ export async function fetchLiveConfigRemote(): Promise<{
 
 export function useLiveSync() {
   const [isConnected, setIsConnected] = useState(false);
+  const [transportMode, setTransportModeState] = useState<LiveSyncTransportMode>(() =>
+    typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'polling'
+  );
   const [autoReload, setAutoReloadState] = useState<boolean>(() => getAutoReloadEnabled());
+  const [mobileAlertsEnabled, setMobileAlertsState] = useState<boolean>(() => getMobileAlertsEnabled());
   const [savedLiveUrl, setSavedLiveUrlState] = useState<string>(() => getSavedLiveSiteUrl());
   const [cloudflareStatus, setCloudflareStatus] = useState<CloudflareStatusInfo>({});
   const [updateBanner, setUpdateBanner] = useState<string | null>(null);
@@ -179,10 +390,71 @@ export function useLiveSync() {
 
   const initialSigRef = useRef<string | null>(null);
   const isReloadingRef = useRef(false);
+  const seenEventIdsRef = useRef<Set<string>>(new Set());
+  const eventsBaselineReadyRef = useRef(false);
+  const lastEventsBuildIdRef = useRef<string | null>(null);
+  const videosBaselineReadyRef = useRef(false);
+  const lastForegroundSyncRef = useRef(0);
+  const lastActivityAtRef = useRef(Date.now());
+  const sseOpenRef = useRef(false);
+  const sseSupportedRef = useRef<boolean | null>(null);
+  const sseConnectedAtRef = useRef(0);
+
+  const setTransportMode = useCallback((mode: LiveSyncTransportMode) => {
+    setTransportModeState(mode);
+    publishTransportMode(mode);
+  }, []);
 
   const toggleAutoReload = useCallback((val: boolean) => {
     setAutoReloadEnabled(val);
     setAutoReloadState(val);
+  }, []);
+
+  const toggleMobileAlerts = useCallback(async (val?: boolean): Promise<boolean> => {
+    const next = typeof val === 'boolean' ? val : !getMobileAlertsEnabled();
+    if (!next) {
+      setMobileAlertsEnabled(false);
+      setMobileAlertsState(false);
+      return false;
+    }
+    const res = await requestMobileAlertPermission();
+    setMobileAlertsState(res.enabled);
+    if (res.enabled) {
+      void dispatchMobileAlert({
+        id: `mobile-alerts-on-${Date.now()}`,
+        title: '📱 Mobile Alerts Enabled',
+        message: 'Real-time API changes, synced videos, and site updates will alert this device.',
+        type: 'success',
+        tag: 'devtube-mobile-alerts',
+        force: true,
+      });
+    }
+    return res.enabled;
+  }, []);
+
+  const sendTestMobileAlert = useCallback(async (): Promise<boolean> => {
+    return dispatchMobileAlert({
+      id: `mobile-test-${Date.now()}`,
+      title: '⚡ DevTube Live Mobile Alert',
+      message: 'Real-time phone, PWA & Service Worker alert pipeline is active.',
+      type: 'success',
+      tag: 'devtube-mobile-test',
+      force: true,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onAlertsChanged = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ enabled?: boolean }>).detail;
+      if (typeof detail?.enabled === 'boolean') {
+        setMobileAlertsState(detail.enabled);
+      } else {
+        setMobileAlertsState(getMobileAlertsEnabled());
+      }
+    };
+    window.addEventListener(MOBILE_ALERTS_CHANGED_EVENT, onAlertsChanged);
+    return () => window.removeEventListener(MOBILE_ALERTS_CHANGED_EVENT, onAlertsChanged);
   }, []);
 
   const updateSavedLiveUrl = useCallback(async (url: string) => {
@@ -192,7 +464,7 @@ export function useLiveSync() {
 
     // Save on backend too so QR codes & new devices pick up the permanent Cloudflare URL
     try {
-      await fetch('/api/cloudflare/config', {
+      await fetch(resolveSyncApiUrl('/api/cloudflare/config'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ productionUrl: clean }),
@@ -210,7 +482,7 @@ export function useLiveSync() {
     let tunnelExeExists = false;
 
     try {
-      const res = await fetch('/api/network-info', { cache: 'no-store' });
+      const res = await fetch(resolveSyncApiUrl('/api/network-info'), { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         tunnelUrl = data.cloudflareUrl || null;
@@ -220,7 +492,7 @@ export function useLiveSync() {
     } catch {}
 
     try {
-      const res = await fetch('/api/cloudflare/status', { cache: 'no-store' });
+      const res = await fetch(resolveSyncApiUrl('/api/cloudflare/status'), { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         tunnelUrl = data.tunnelUrl || tunnelUrl;
@@ -251,21 +523,12 @@ export function useLiveSync() {
     }
   }, []);
 
-  const refreshApiEvents = useCallback(async () => {
-    try {
-      const res = await fetch('/api/events/recent?limit=25', { cache: 'no-store' });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data?.events)) {
-          setApiEvents(data.events);
-        }
-      }
-    } catch {}
-  }, []);
-
   // Check for build/source updates (Cloudflare deployment OR local edit/build)
   const checkForUpdates = useCallback(async (forceManual = false) => {
-    const endpoints = [`/api/version?t=${Date.now()}`, `/version.json?t=${Date.now()}`];
+    const endpoints = [
+      resolveSyncApiUrl(`/api/version?t=${Date.now()}`),
+      resolveSyncApiUrl(`/version.json?t=${Date.now()}`),
+    ];
     for (const ep of endpoints) {
       try {
         const controller = new AbortController();
@@ -286,6 +549,13 @@ export function useLiveSync() {
 
         if (sig !== initialSigRef.current) {
           setUpdateBanner('⚡ New website update detected — reloading cleanly...');
+          void dispatchMobileAlert({
+            id: `build-${sig}`,
+            title: '⚡ New Website Update Ready',
+            message: 'Detected a newer DevTube build — syncing cleanly now.',
+            type: 'success',
+            tag: 'devtube-site-update',
+          });
           if ((getAutoReloadEnabled() || forceManual) && !isReloadingRef.current) {
             isReloadingRef.current = true;
             setTimeout(() => {
@@ -303,6 +573,93 @@ export function useLiveSync() {
     return false;
   }, []);
 
+  const syncCustomVideosWithAlert = useCallback(async () => {
+    const beforeIds = new Set(getStoredCustomVideos().map((v) => v.videoId));
+    await pullCustomVideosFromServer();
+    const after = getStoredCustomVideos();
+
+    if (!videosBaselineReadyRef.current) {
+      videosBaselineReadyRef.current = true;
+      return;
+    }
+
+    const newlySynced = after.filter((v) => v.videoId && !beforeIds.has(v.videoId));
+    if (newlySynced.length > 0) {
+      const latest = newlySynced[0];
+      lastActivityAtRef.current = Date.now();
+      setLastSyncAt(Date.now());
+      void dispatchMobileAlert({
+        id: `video-${latest.videoId}`,
+        title: newlySynced.length > 1 ? `🎬 ${newlySynced.length} New Videos Synced` : '🎬 New Video Synced',
+        message: latest.title
+          ? `${latest.title}${latest.channel ? ` • ${latest.channel}` : ''}`
+          : `Video ${latest.videoId} synced to this device.`,
+        type: 'video',
+        url: `/?v=${encodeURIComponent(latest.videoId)}`,
+        tag: `devtube-video-${latest.videoId}`,
+      });
+    }
+  }, []);
+
+  const refreshApiEvents = useCallback(async () => {
+    try {
+      const res = await fetch(resolveSyncApiUrl('/api/events/recent?limit=25'), { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+
+      if (Array.isArray(data?.events)) {
+        const incoming: ApiLiveEvent[] = data.events;
+        setApiEvents(incoming);
+
+        if (!eventsBaselineReadyRef.current) {
+          eventsBaselineReadyRef.current = true;
+          for (const evt of incoming) {
+            if (evt?.id) seenEventIdsRef.current.add(evt.id);
+          }
+        } else {
+          const freshMutations = incoming.filter(
+            (evt) =>
+              evt?.id &&
+              !seenEventIdsRef.current.has(evt.id) &&
+              (evt.isMutation || evt.method === 'WATCH')
+          );
+          for (const evt of incoming) {
+            if (evt?.id) seenEventIdsRef.current.add(evt.id);
+          }
+          if (seenEventIdsRef.current.size > 200) {
+            const recentIds = incoming.map((e) => e.id).filter(Boolean);
+            seenEventIdsRef.current = new Set(recentIds);
+          }
+          if (freshMutations.length > 0) {
+            const newest = freshMutations[0];
+            lastActivityAtRef.current = Date.now();
+            setLastSyncAt(Date.now());
+            void dispatchMobileAlert({
+              id: `api-${newest.id}`,
+              title: '🔔 Live API Change Synced',
+              message: newest.summary || `${newest.method} ${newest.path} (${newest.status})`,
+              type: 'info',
+              tag: 'devtube-api-event',
+            });
+          }
+        }
+      }
+
+      const remoteBuild =
+        typeof data?.liveSig === 'string' && data.liveSig.trim()
+          ? data.liveSig.trim()
+          : typeof data?.buildId === 'string' && data.buildId.trim()
+          ? data.buildId.trim()
+          : null;
+      if (remoteBuild) {
+        if (lastEventsBuildIdRef.current !== null && lastEventsBuildIdRef.current !== remoteBuild) {
+          void checkForUpdates(false);
+        }
+        lastEventsBuildIdRef.current = remoteBuild;
+      }
+    } catch {}
+  }, [checkForUpdates]);
+
   // Handle ?sync_url= pairing query param automatically
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -319,36 +676,96 @@ export function useLiveSync() {
     }
   }, []);
 
-  // Connect to SSE Live Sync Stream & Service Worker update listener
+  // Connect to SSE Live Sync Stream, adaptive polling fallback, foreground recovery & SW messages
   useEffect(() => {
     refreshStatus();
     refreshApiEvents();
-    pullCustomVideosFromServer();
+    syncCustomVideosWithAlert();
     checkForUpdates(false);
 
     const streamUrl =
-      (import.meta as any).env?.VITE_CLOUDFLARE_LIVE_SYNC_URL || '/api/live-sync/stream';
+      (import.meta as any).env?.VITE_CLOUDFLARE_LIVE_SYNC_URL ||
+      resolveSyncApiUrl('/api/live-sync/stream');
     let es: EventSource | null = null;
-    let retryTimer: any = null;
-    let pollTimer: any = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
+    let capHandle: { remove: () => Promise<void> } | null = null;
     let sseRetries = 0;
     let isDisposed = false;
 
+    const getAdaptivePollIntervalMs = (): number => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return 30000;
+      }
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return 30000;
+      }
+      if (sseOpenRef.current) {
+        return 20000;
+      }
+      const recentlyActive = Date.now() - lastActivityAtRef.current < 60_000;
+      return recentlyActive ? 7000 : 14000;
+    };
+
+    const scheduleNextPoll = () => {
+      if (isDisposed) return;
+      if (pollTimer) clearTimeout(pollTimer);
+      pollTimer = setTimeout(async () => {
+        if (isDisposed) return;
+        const isVisible = typeof document === 'undefined' || document.visibilityState === 'visible';
+        const isOnline = typeof navigator === 'undefined' || navigator.onLine;
+        if (isVisible && isOnline) {
+          await checkForUpdates(false);
+          if (!sseOpenRef.current) {
+            await Promise.all([refreshApiEvents(), syncCustomVideosWithAlert()]);
+          }
+        }
+        scheduleNextPoll();
+      }, getAdaptivePollIntervalMs());
+    };
+
     const connectSse = async () => {
       if (isDisposed) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        sseOpenRef.current = false;
+        setIsConnected(false);
+        setTransportMode('offline');
+        return;
+      }
 
-      // Skip EventSource on serverless hosts that explicitly report sseSupported: false (e.g. Netlify)
+      // Check /api/health to detect serverless hosts (e.g. Netlify) cleanly without reconnect storms
       if (!((import.meta as any).env?.VITE_CLOUDFLARE_LIVE_SYNC_URL)) {
         try {
-          const hRes = await fetch('/api/health', { cache: 'no-store' });
+          const hRes = await fetch(resolveSyncApiUrl('/api/health'), { cache: 'no-store' });
           if (hRes.ok) {
             const hData = await hRes.json();
+            const healthBuild =
+              typeof hData?.liveSig === 'string' && hData.liveSig.trim()
+                ? hData.liveSig.trim()
+                : typeof hData?.buildId === 'string' && hData.buildId.trim()
+                ? hData.buildId.trim()
+                : null;
+            if (healthBuild && lastEventsBuildIdRef.current && healthBuild !== lastEventsBuildIdRef.current) {
+              void checkForUpdates(false);
+            }
+            if (healthBuild) {
+              lastEventsBuildIdRef.current = healthBuild;
+            }
             if (hData && hData.sseSupported === false) {
-              setIsConnected(true); // Live via /api/version & /version.json polling
+              sseSupportedRef.current = false;
+              sseOpenRef.current = false;
+              setTransportMode('polling');
+              setIsConnected(true);
               return;
             }
+            sseSupportedRef.current = true;
           }
         } catch {}
+      }
+
+      if (es) {
+        es.close();
+        es = null;
       }
 
       try {
@@ -356,21 +773,36 @@ export function useLiveSync() {
 
         es.onopen = () => {
           sseRetries = 0;
+          sseOpenRef.current = true;
+          sseConnectedAtRef.current = Date.now();
+          setTransportMode('sse');
           setIsConnected(true);
         };
 
         es.addEventListener('connected', (evt: MessageEvent) => {
+          sseOpenRef.current = true;
+          sseConnectedAtRef.current = Date.now();
           setIsConnected(true);
           try {
             const payload = JSON.parse(evt.data);
             if (payload?.version?.liveSig && initialSigRef.current === null) {
               initialSigRef.current = payload.version.liveSig;
             }
+            if (payload?.serverless === true || payload?.mode === 'snapshot') {
+              sseSupportedRef.current = false;
+            }
           } catch {}
         });
 
         es.addEventListener('reload', () => {
           setUpdateBanner('⚡ Live update pushed from host — reloading now...');
+          void dispatchMobileAlert({
+            id: `reload-${Date.now()}`,
+            title: '⚡ Live Update Pushed',
+            message: 'Host triggered a real-time website & APK refresh.',
+            type: 'success',
+            tag: 'devtube-site-update',
+          });
           if (getAutoReloadEnabled() && !isReloadingRef.current) {
             isReloadingRef.current = true;
             setTimeout(() => {
@@ -384,7 +816,18 @@ export function useLiveSync() {
             const vid = JSON.parse(evt.data);
             if (vid?.videoId) {
               mergeSyncedCustomVideos([vid]);
+              lastActivityAtRef.current = Date.now();
               setLastSyncAt(Date.now());
+              void dispatchMobileAlert({
+                id: `video-${vid.videoId}`,
+                title: '🎬 New Video Synced',
+                message: vid.title
+                  ? `${vid.title}${vid.channel ? ` • ${vid.channel}` : ''}`
+                  : `Video ${vid.videoId} added to your library.`,
+                type: 'video',
+                url: `/?v=${encodeURIComponent(vid.videoId)}`,
+                tag: `devtube-video-${vid.videoId}`,
+              });
             }
           } catch {}
         });
@@ -419,80 +862,225 @@ export function useLiveSync() {
           try {
             const apiEvt: ApiLiveEvent = JSON.parse(evt.data);
             if (apiEvt?.id) {
+              seenEventIdsRef.current.add(apiEvt.id);
               setApiEvents((prev) => [apiEvt, ...prev.filter((e) => e.id !== apiEvt.id)].slice(0, 30));
+              lastActivityAtRef.current = Date.now();
               setLastSyncAt(Date.now());
+              if (apiEvt.isMutation || apiEvt.method === 'WATCH') {
+                void dispatchMobileAlert({
+                  id: `api-${apiEvt.id}`,
+                  title: '🔔 Live API Activity',
+                  message: apiEvt.summary || `${apiEvt.method} ${apiEvt.path} (${apiEvt.status})`,
+                  type: 'info',
+                  tag: 'devtube-api-event',
+                });
+              }
             }
           } catch {}
         });
 
         es.onerror = () => {
-          setIsConnected(false);
+          const wasShortLivedServerless =
+            sseSupportedRef.current === false ||
+            (sseConnectedAtRef.current > 0 && Date.now() - sseConnectedAtRef.current < 4500);
+          sseOpenRef.current = false;
           es?.close();
+          es = null;
+
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            setIsConnected(false);
+            setTransportMode('offline');
+            return;
+          }
+
+          if (wasShortLivedServerless) {
+            sseSupportedRef.current = false;
+            setTransportMode('polling');
+            setIsConnected(true);
+            scheduleNextPoll();
+            return;
+          }
+
+          setTransportMode('polling');
+          setIsConnected(true);
+          scheduleNextPoll();
+
           if (!isDisposed && sseRetries < 3) {
             sseRetries += 1;
-            const delay = sseRetries === 1 ? 5000 : sseRetries === 2 ? 15000 : 45000;
-            retryTimer = setTimeout(connectSse, delay);
+            const delay = sseRetries === 1 ? 5000 : sseRetries === 2 ? 15000 : 35000;
+            if (retryTimer) clearTimeout(retryTimer);
+            retryTimer = setTimeout(() => {
+              if (!isDisposed && (typeof document === 'undefined' || document.visibilityState === 'visible')) {
+                void connectSse();
+              }
+            }, delay);
           }
         };
       } catch {
-        setIsConnected(false);
+        sseOpenRef.current = false;
+        setTransportMode(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'polling');
+        setIsConnected(typeof navigator === 'undefined' || navigator.onLine);
         if (!isDisposed && sseRetries < 3) {
           sseRetries += 1;
-          retryTimer = setTimeout(connectSse, 10000);
+          if (retryTimer) clearTimeout(retryTimer);
+          retryTimer = setTimeout(() => {
+            void connectSse();
+          }, 10000);
         }
       }
     };
 
-    connectSse();
+    void connectSse();
+    scheduleNextPoll();
 
-    // Poll /version.json every 15s (works seamlessly on Cloudflare Workers too!)
-    pollTimer = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        checkForUpdates(false);
+    const triggerForegroundSync = (reason: string) => {
+      if (isDisposed) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setIsConnected(false);
+        setTransportMode('offline');
+        return;
       }
-    }, 15000);
+      const now = Date.now();
+      if (reason !== 'online' && now - lastForegroundSyncRef.current < 1200) {
+        return;
+      }
+      lastForegroundSyncRef.current = now;
+      lastActivityAtRef.current = now;
 
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === 'visible') {
-        checkForUpdates(false);
-        pullCustomVideosFromServer();
+      if (sseSupportedRef.current === false) {
+        setTransportMode('polling');
+        setIsConnected(true);
       }
+
+      void Promise.all([
+        checkForUpdates(false),
+        refreshApiEvents(),
+        syncCustomVideosWithAlert(),
+        refreshStatus(),
+      ]);
+
+      if (!sseOpenRef.current && sseSupportedRef.current !== false) {
+        sseRetries = 0;
+        if (retryTimer) {
+          clearTimeout(retryTimer);
+          retryTimer = null;
+        }
+        void connectSse();
+      }
+      scheduleNextPoll();
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        triggerForegroundSync('visibilitychange');
+      }
+    };
+
+    const onWindowFocus = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        triggerForegroundSync('focus');
+      }
+    };
+
+    const onPageShow = () => {
+      triggerForegroundSync('pageshow');
+    };
+
+    const onOnline = () => {
+      triggerForegroundSync('online');
+    };
+
+    const onOffline = () => {
+      sseOpenRef.current = false;
+      es?.close();
+      es = null;
+      setIsConnected(false);
+      setTransportMode('offline');
+    };
+
+    const onCapacitorResume = () => {
+      triggerForegroundSync('resume');
     };
 
     const onSwMessage = (evt: MessageEvent) => {
-      if (evt.data?.type === 'SW_UPDATED' && getAutoReloadEnabled() && !isReloadingRef.current) {
-        setUpdateBanner('⚡ New Cloudflare / PWA build ready — updating...');
-        isReloadingRef.current = true;
-        setTimeout(() => {
-          window.location.reload();
-        }, 800);
+      if (evt.data?.type === 'SW_UPDATED') {
+        void dispatchMobileAlert({
+          id: `sw-${evt.data?.cache || 'updated'}`,
+          title: '📦 PWA Update Ready',
+          message: 'New DevTube offline & live cache is ready.',
+          type: 'success',
+          tag: 'devtube-sw-update',
+        });
+        if (getAutoReloadEnabled() && !isReloadingRef.current) {
+          setUpdateBanner('⚡ New Cloudflare / PWA build ready — updating...');
+          isReloadingRef.current = true;
+          setTimeout(() => {
+            window.location.reload();
+          }, 800);
+        }
+      } else if (evt.data?.type === 'SYNC_NOW' || evt.data?.type === 'PUSH_RECEIVED') {
+        triggerForegroundSync('sw');
       }
     };
 
-    window.addEventListener('focus', onFocusOrVisible);
-    document.addEventListener('visibilitychange', onFocusOrVisible);
+    window.addEventListener('focus', onWindowFocus);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('resume', onCapacitorResume);
+
+    try {
+      const capApp = (window as any).Capacitor?.Plugins?.App;
+      if (capApp && typeof capApp.addListener === 'function') {
+        Promise.resolve(
+          capApp.addListener('appStateChange', (state: { isActive?: boolean }) => {
+            if (state?.isActive) {
+              triggerForegroundSync('capacitor-app-state');
+            }
+          })
+        )
+          .then((handle: { remove: () => Promise<void> }) => {
+            if (isDisposed) {
+              void handle?.remove?.();
+            } else {
+              capHandle = handle;
+            }
+          })
+          .catch(() => {});
+      }
+    } catch {}
+
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('message', onSwMessage);
     }
 
     return () => {
       isDisposed = true;
+      sseOpenRef.current = false;
       es?.close();
       if (retryTimer) clearTimeout(retryTimer);
-      if (pollTimer) clearInterval(pollTimer);
-      window.removeEventListener('focus', onFocusOrVisible);
-      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      if (pollTimer) clearTimeout(pollTimer);
+      if (capHandle) {
+        void capHandle.remove().catch(() => {});
+      }
+      window.removeEventListener('focus', onWindowFocus);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('resume', onCapacitorResume);
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.removeEventListener('message', onSwMessage);
       }
     };
-  }, [checkForUpdates, refreshStatus, refreshApiEvents]);
+  }, [checkForUpdates, refreshStatus, refreshApiEvents, syncCustomVideosWithAlert, setTransportMode]);
 
   // Action: Broadcast reload to ALL devices (Web, Cloudflare, APK)
   const triggerGlobalReload = useCallback(async (reason = 'Synced latest website changes') => {
     setUpdateBanner('⚡ Syncing & reloading all connected devices...');
     try {
-      await fetch('/api/live-sync/reload', {
+      await fetch(resolveSyncApiUrl('/api/live-sync/reload'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason, hardReload: true }),
@@ -509,7 +1097,7 @@ export function useLiveSync() {
   }> => {
     setIsReloadingCloudflare(true);
     try {
-      const res = await fetch('/api/cloudflare/reload', { method: 'POST' });
+      const res = await fetch(resolveSyncApiUrl('/api/cloudflare/reload'), { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
         await refreshStatus();
@@ -530,8 +1118,12 @@ export function useLiveSync() {
 
   return {
     isConnected,
+    transportMode,
     autoReload,
     toggleAutoReload,
+    mobileAlertsEnabled,
+    toggleMobileAlerts,
+    sendTestMobileAlert,
     savedLiveUrl,
     updateSavedLiveUrl,
     cloudflareStatus,

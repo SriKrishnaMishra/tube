@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Bell,
   CheckCircle,
@@ -9,12 +9,21 @@ import {
   Radio,
   ExternalLink,
   Trash2,
-  Check,
   Send,
   Sparkles,
+  Smartphone,
 } from 'lucide-react';
 import { useCloudflareNotifications } from '../utils/cloudflareNotifications';
 import { AppNotification } from '../types';
+import {
+  MOBILE_ALERTS_CHANGED_EVENT,
+  MOBILE_ALERT_DISPATCHED_EVENT,
+  MobileAlertPayload,
+  dispatchMobileAlert,
+  getMobileAlertsEnabled,
+  getNotificationPermissionState,
+  setMobileAlertsEnabled,
+} from '../utils/liveSync';
 
 interface NotificationCenterProps {
   onOpenVideo?: (url: string) => void;
@@ -28,7 +37,12 @@ export function NotificationCenter({ onOpenVideo }: NotificationCenterProps) {
   const [customType, setCustomType] = useState<AppNotification['type']>('info');
   const [isSending, setIsSending] = useState(false);
   const [sentSuccess, setSentSuccess] = useState(false);
+  const [mobileAlertsEnabled, setMobileAlertsState] = useState<boolean>(() => getMobileAlertsEnabled());
+  const [mobileAlertToast, setMobileAlertToast] = useState<MobileAlertPayload | null>(null);
+  const [mobileLiveAlerts, setMobileLiveAlerts] = useState<MobileAlertPayload[]>([]);
+  const [alertFeedback, setAlertFeedback] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const mobileToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const {
     notifications,
@@ -43,6 +57,78 @@ export function NotificationCenter({ onOpenVideo }: NotificationCenterProps) {
     sendTestNotification,
     broadcastNotification,
   } = useCloudflareNotifications();
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onAlertsChanged = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ enabled?: boolean }>).detail;
+      setMobileAlertsState(
+        typeof detail?.enabled === 'boolean' ? detail.enabled : getMobileAlertsEnabled()
+      );
+    };
+    const onMobileAlert = (evt: Event) => {
+      const payload = (evt as CustomEvent<MobileAlertPayload>).detail;
+      if (!payload?.id) return;
+      setMobileLiveAlerts((prev) => [payload, ...prev.filter((item) => item.id !== payload.id)].slice(0, 15));
+      setMobileAlertToast(payload);
+      if (mobileToastTimerRef.current) clearTimeout(mobileToastTimerRef.current);
+      mobileToastTimerRef.current = setTimeout(() => {
+        setMobileAlertToast(null);
+      }, 4500);
+    };
+    window.addEventListener(MOBILE_ALERTS_CHANGED_EVENT, onAlertsChanged);
+    window.addEventListener(MOBILE_ALERT_DISPATCHED_EVENT, onMobileAlert);
+    return () => {
+      window.removeEventListener(MOBILE_ALERTS_CHANGED_EVENT, onAlertsChanged);
+      window.removeEventListener(MOBILE_ALERT_DISPATCHED_EVENT, onMobileAlert);
+      if (mobileToastTimerRef.current) clearTimeout(mobileToastTimerRef.current);
+    };
+  }, []);
+
+  const handleToggleMobileAlerts = useCallback(async () => {
+    setAlertFeedback(null);
+    if (mobileAlertsEnabled) {
+      setMobileAlertsEnabled(false);
+      setMobileAlertsState(false);
+      setAlertFeedback('Mobile sync alerts paused.');
+      return;
+    }
+
+    const permState = getNotificationPermissionState();
+    if (permState === 'unsupported') {
+      setMobileAlertsEnabled(true);
+      setMobileAlertsState(true);
+      setAlertFeedback('In-app & Service Worker alerts enabled.');
+      void dispatchMobileAlert({
+        id: `alerts-enabled-${Date.now()}`,
+        title: '📱 Mobile Alerts Enabled',
+        message: 'Foreground & Service Worker sync alerts are active on this device.',
+        type: 'success',
+        tag: 'devtube-mobile-alerts',
+        force: true,
+      });
+      return;
+    }
+
+    const perm = permState === 'granted' ? 'granted' : await requestPermission();
+    if (perm === 'granted') {
+      setMobileAlertsEnabled(true);
+      setMobileAlertsState(true);
+      setAlertFeedback('Phone push & SW alerts active!');
+      void dispatchMobileAlert({
+        id: `alerts-enabled-${Date.now()}`,
+        title: '📱 Mobile Alerts Active',
+        message: 'Real-time API changes, new videos & site updates will alert this phone.',
+        type: 'success',
+        tag: 'devtube-mobile-alerts',
+        force: true,
+      });
+    } else {
+      setMobileAlertsEnabled(false);
+      setMobileAlertsState(false);
+      setAlertFeedback('Notifications blocked in browser settings.');
+    }
+  }, [mobileAlertsEnabled, requestPermission]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -129,9 +215,12 @@ export function NotificationCenter({ onOpenVideo }: NotificationCenterProps) {
             </div>
 
             <div className="flex items-center gap-1">
-              {notifications.length > 0 && (
+              {(notifications.length > 0 || mobileLiveAlerts.length > 0) && (
                 <button
-                  onClick={clearAll}
+                  onClick={() => {
+                    clearAll();
+                    setMobileLiveAlerts([]);
+                  }}
                   className="p-1 rounded-md hover:bg-white/10 text-gray-400 hover:text-rose-400 transition-colors"
                   title="Clear all notifications"
                 >
@@ -147,21 +236,58 @@ export function NotificationCenter({ onOpenVideo }: NotificationCenterProps) {
             </div>
           </div>
 
-          {/* Mobile / Native Push Notification Banner */}
-          {pushPermission !== 'granted' && (
-            <div className="p-2.5 bg-gradient-to-r from-indigo-950/60 to-purple-950/60 border-b border-white/10 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2 text-[11px] text-indigo-200">
-                <Sparkles size={13} className="text-indigo-400 shrink-0" />
-                <span>Get alerts on your phone lock screen</span>
+          {/* Mobile / Native Push & SW Alert Controls */}
+          <div className="p-2.5 bg-gradient-to-r from-indigo-950/60 to-purple-950/60 border-b border-white/10 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[11px] text-indigo-200 min-w-0">
+                <Smartphone size={13} className="text-indigo-400 shrink-0" />
+                <span className="truncate">
+                  {mobileAlertsEnabled
+                    ? pushPermission === 'granted'
+                      ? 'Phone & SW alerts active'
+                      : 'In-app & SW alerts active'
+                    : 'Get alerts on your phone lock screen'}
+                </span>
               </div>
-              <button
-                onClick={requestPermission}
-                className="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-bold shrink-0 transition-colors cursor-pointer"
-              >
-                Enable Push
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {mobileAlertsEnabled && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void dispatchMobileAlert({
+                        id: `nc-test-${Date.now()}`,
+                        title: '📱 DevTube Mobile Alert',
+                        message: 'Live API, video & build alerts are active on your device.',
+                        type: 'success',
+                        tag: 'devtube-mobile-test',
+                        force: true,
+                      })
+                    }
+                    className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-emerald-300 text-[10px] font-semibold transition-colors cursor-pointer"
+                  >
+                    Test
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleToggleMobileAlerts()}
+                  className={`px-2 py-1 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                    mobileAlertsEnabled
+                      ? 'bg-emerald-500 text-black hover:bg-emerald-400'
+                      : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                  }`}
+                >
+                  {mobileAlertsEnabled ? 'ON' : pushPermission === 'granted' ? 'Enable' : 'Enable Push'}
+                </button>
+              </div>
             </div>
-          )}
+            {alertFeedback && (
+              <div className="text-[10px] text-indigo-200/90 flex items-center gap-1">
+                <Sparkles size={10} className="text-indigo-400 shrink-0" />
+                <span>{alertFeedback}</span>
+              </div>
+            )}
+          </div>
 
           {/* Quick Action Bar: Broadcast Message to All Connected Devices */}
           <div className="p-2.5 bg-slate-900/60 border-b border-white/10 flex items-center justify-between gap-2">
@@ -273,23 +399,49 @@ export function NotificationCenter({ onOpenVideo }: NotificationCenterProps) {
 
           {/* Notification List */}
           <div className="max-h-80 overflow-y-auto divide-y divide-white/5">
-            {notifications.length === 0 ? (
-              <div className="p-8 text-center text-gray-400">
-                <Bell size={24} className="mx-auto mb-2 text-gray-600" />
-                <p className="text-xs font-semibold">No notifications yet</p>
-                <p className="text-[10px] text-gray-500 mt-1">
-                  Alerts from Cloudflare Worker, video updates, and verification tasks appear here in real-time.
-                </p>
-                <button
-                  onClick={() => sendTestNotification()}
-                  className="mt-3 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-emerald-300 font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Send size={11} />
-                  <span>Send Test Notification</span>
-                </button>
-              </div>
-            ) : (
-              notifications.map((item) => (
+            {(() => {
+              const combinedItems: AppNotification[] = [
+                ...notifications,
+                ...mobileLiveAlerts
+                  .filter(
+                    (m) =>
+                      !notifications.some(
+                        (n) =>
+                          n.id === m.id ||
+                          (n.title === m.title && Math.abs(n.timestamp - m.timestamp) < 3000)
+                      )
+                  )
+                  .map((m) => ({
+                    id: m.id,
+                    title: m.title,
+                    message: m.message,
+                    type: m.type,
+                    timestamp: m.timestamp,
+                    url: m.url,
+                    read: false,
+                  })),
+              ].sort((a, b) => b.timestamp - a.timestamp);
+
+              if (combinedItems.length === 0) {
+                return (
+                  <div className="p-8 text-center text-gray-400">
+                    <Bell size={24} className="mx-auto mb-2 text-gray-600" />
+                    <p className="text-xs font-semibold">No notifications yet</p>
+                    <p className="text-[10px] text-gray-500 mt-1">
+                      Alerts from Cloudflare Worker, video updates, and verification tasks appear here in real-time.
+                    </p>
+                    <button
+                      onClick={() => sendTestNotification()}
+                      className="mt-3 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-emerald-300 font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Send size={11} />
+                      <span>Send Test Notification</span>
+                    </button>
+                  </div>
+                );
+              }
+
+              return combinedItems.map((item) => (
                 <div
                   key={item.id}
                   className={`p-3 transition-colors hover:bg-white/[0.03] flex items-start gap-2.5 ${
@@ -324,8 +476,8 @@ export function NotificationCenter({ onOpenVideo }: NotificationCenterProps) {
                     )}
                   </div>
                 </div>
-              ))
-            )}
+              ));
+            })()}
           </div>
 
           {/* Footer with Test Notification Trigger */}
@@ -345,27 +497,33 @@ export function NotificationCenter({ onOpenVideo }: NotificationCenterProps) {
         </div>
       )}
 
-      {/* Floating Real-Time Toast Alert (Pops up when a live notification arrives) */}
-      {activeToast && (
-        <div className="fixed top-20 right-4 sm:right-6 z-[999999] max-w-sm w-full bg-[#10131f] border border-emerald-500/40 shadow-2xl rounded-2xl p-4 text-white flex items-start gap-3 animate-in slide-in-from-top-4 duration-200">
-          <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
-            {getNotificationIcon(activeToast.type)}
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between mb-0.5">
-              <span className="text-xs font-bold text-white truncate">{activeToast.title}</span>
-              <span className="text-[10px] text-emerald-400 font-mono font-bold">NOW</span>
+      {/* Floating Real-Time Toast Alert (Pops up when a live notification or mobile sync alert arrives) */}
+      {(activeToast || mobileAlertToast) && (() => {
+        const toast = activeToast || mobileAlertToast!;
+        return (
+          <div className="fixed top-20 right-4 sm:right-6 z-[999999] max-w-sm w-full bg-[#10131f] border border-emerald-500/40 shadow-2xl rounded-2xl p-4 text-white flex items-start gap-3 animate-in slide-in-from-top-4 duration-200">
+            <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
+              {getNotificationIcon(toast.type)}
             </div>
-            <p className="text-xs text-gray-300 leading-snug">{activeToast.message}</p>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between mb-0.5">
+                <span className="text-xs font-bold text-white truncate">{toast.title}</span>
+                <span className="text-[10px] text-emerald-400 font-mono font-bold">NOW</span>
+              </div>
+              <p className="text-xs text-gray-300 leading-snug">{toast.message}</p>
+            </div>
+            <button
+              onClick={() => {
+                if (activeToast) dismissToast();
+                else setMobileAlertToast(null);
+              }}
+              className="p-1 rounded-md text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
+            >
+              <X size={14} />
+            </button>
           </div>
-          <button
-            onClick={dismissToast}
-            className="p-1 rounded-md text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

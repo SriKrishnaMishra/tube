@@ -74,6 +74,31 @@ function emitEdgeApiEvent(method, path, status, summary, notifyTitle, notifyMess
   return evt;
 }
 
+async function resolveEdgeVersion(env, origin) {
+  const now = Date.now();
+  if (env && env.ASSETS) {
+    try {
+      const verReq = new Request(new URL("/version.json", origin), { method: "GET" });
+      const assetRes = await env.ASSETS.fetch(verReq);
+      if (assetRes.ok) {
+        const data = await assetRes.json();
+        const buildId = data?.buildId || data?.liveSig || "cloudflare-edge";
+        return {
+          ...data,
+          buildId,
+          liveSig: data?.liveSig || buildId,
+          buildTime: data?.buildTime || now,
+        };
+      }
+    } catch (_) {}
+  }
+  return {
+    buildId: "cloudflare-edge",
+    liveSig: "cloudflare-edge",
+    buildTime: now,
+  };
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -106,10 +131,18 @@ export default {
 
     // 1. Health & Info
     if (url.pathname === "/health" || url.pathname === "/api/health") {
+      const now = Date.now();
+      const version = await resolveEdgeVersion(env, url.origin);
       return new Response(
         JSON.stringify({
           status: "online",
+          platform: "cloudflare",
+          sseSupported: true,
           service: "DevTube Cloudflare Edge & Live Sync Engine",
+          buildId: version.buildId,
+          liveSig: version.liveSig,
+          buildTime: version.buildTime,
+          serverTime: now,
           activeSseClients: sseClients.size,
           activeWsClients: wsClients.size,
           endpoints: {
@@ -120,7 +153,7 @@ export default {
             broadcast: "/notify",
             version: "/version.json",
           },
-          timestamp: Date.now(),
+          timestamp: now,
         }),
         {
           headers: { ...CORS_HEADERS, ...NO_CACHE_HEADERS, "Content-Type": "application/json" },
@@ -150,6 +183,8 @@ export default {
       url.pathname === "/api/live-sync/stream" ||
       url.pathname === "/api/events/stream"
     ) {
+      const now = Date.now();
+      const version = await resolveEdgeVersion(env, url.origin);
       const { readable, writable } = new TransformStream();
       const writer = writable.getWriter();
       const encoder = new TextEncoder();
@@ -158,7 +193,14 @@ export default {
         encoder.encode(
           `event: connected\ndata: ${JSON.stringify({
             message: "Connected to Cloudflare Global Edge Live Sync & Notification Hub",
-            timestamp: Date.now(),
+            platform: "cloudflare",
+            version,
+            buildId: version.buildId,
+            liveSig: version.liveSig,
+            buildTime: version.buildTime,
+            serverTime: now,
+            recentCount: recentApiEvents.length,
+            timestamp: now,
           })}\n\n`
         )
       );
@@ -253,9 +295,25 @@ export default {
 
     // 5b. Recent Edge API Events (/api/events/recent)
     if (url.pathname === "/api/events/recent" && request.method === "GET") {
-      return new Response(JSON.stringify({ total: recentApiEvents.length, events: recentApiEvents }), {
-        headers: { ...CORS_HEADERS, ...NO_CACHE_HEADERS, "Content-Type": "application/json" },
-      });
+      const now = Date.now();
+      const version = await resolveEdgeVersion(env, url.origin);
+      const limit = Math.min(60, Math.max(1, Number(url.searchParams.get("limit")) || 30));
+      return new Response(
+        JSON.stringify({
+          total: recentApiEvents.length,
+          events: recentApiEvents.slice(0, limit),
+          buildId: version.buildId,
+          liveSig: version.liveSig,
+          buildTime: version.buildTime,
+          serverTime: now,
+          platform: "cloudflare",
+          activeSseClients: sseClients.size,
+          activeWsClients: wsClients.size,
+        }),
+        {
+          headers: { ...CORS_HEADERS, ...NO_CACHE_HEADERS, "Content-Type": "application/json" },
+        }
+      );
     }
 
     // 6. Broadcast Notification Endpoint (HTTP POST)

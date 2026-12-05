@@ -38,6 +38,87 @@ function recordEvent(method, path, status, summary) {
   ].slice(0, 40);
 }
 
+async function resolveLiveVersion(origin) {
+  const fallbackId = process.env.DEPLOY_ID || process.env.COMMIT_REF || 'netlify-live';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1200);
+  try {
+    const verRes = await fetch(new URL('/version.json', origin), {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (verRes.ok) {
+      const verJson = await verRes.json();
+      const buildId = verJson?.buildId || verJson?.liveSig || fallbackId;
+      return {
+        ...verJson,
+        buildId,
+        liveSig: verJson?.liveSig || buildId,
+        buildTime: verJson?.buildTime || Date.now(),
+      };
+    }
+  } catch {} finally {
+    clearTimeout(timer);
+  }
+  return { buildId: fallbackId, liveSig: fallbackId, buildTime: Date.now() };
+}
+
+async function sseSnapshotResponse(streamPath, origin) {
+  const now = Date.now();
+  const version = await resolveLiveVersion(origin);
+  const recent = memoryEvents.slice(0, 10);
+  const isNotifications = streamPath === '/api/notifications/stream';
+  const isEvents = streamPath === '/api/events/stream';
+  const message = isNotifications
+    ? 'Connected to DevTube Netlify Serverless Notification Stream'
+    : isEvents
+    ? 'Subscribed to DevTube Netlify Serverless API Events'
+    : 'Connected to DevTube Netlify Serverless Live Sync';
+
+  const chunks = [
+    'retry: 45000\n\n',
+    `event: connected\ndata: ${JSON.stringify({
+      message,
+      platform: 'netlify',
+      mode: 'lightweight-sse',
+      stream: streamPath,
+      version,
+      buildId: version.buildId,
+      liveSig: version.liveSig,
+      buildTime: version.buildTime,
+      serverTime: now,
+      productionUrl: origin,
+      recentCount: memoryEvents.length,
+      recentEvents: recent,
+    })}\n\n`,
+  ];
+
+  for (const evt of [...recent].reverse()) {
+    chunks.push(`event: api_event\ndata: ${JSON.stringify(evt)}\n\n`);
+  }
+
+  chunks.push(
+    `event: ping\ndata: ${JSON.stringify({
+      ts: now,
+      serverTime: now,
+      buildId: version.buildId,
+      liveSig: version.liveSig,
+      version,
+    })}\n\n`
+  );
+
+  return new Response(chunks.join(''), {
+    status: 200,
+    headers: {
+      ...CORS_HEADERS,
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    },
+  });
+}
+
 export default async function handler(request) {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -73,25 +154,26 @@ export default async function handler(request) {
 
   // 1. Health & capabilities
   if (apiPath === '/api/health') {
+    const now = Date.now();
+    const version = await resolveLiveVersion(url.origin);
     return jsonResponse({
       status: 'online',
       platform: 'netlify',
       sseSupported: false,
+      lightweightSse: true,
+      sseMode: 'snapshot',
       service: 'DevTube Netlify Serverless API',
-      timestamp: Date.now(),
+      buildId: version.buildId,
+      liveSig: version.liveSig,
+      buildTime: version.buildTime,
+      serverTime: now,
+      timestamp: now,
     });
   }
 
   // 2. Uncached Version Manifest
   if (apiPath === '/api/version') {
-    try {
-      const verRes = await fetch(new URL('/version.json', url.origin), { cache: 'no-store' });
-      if (verRes.ok) {
-        const verJson = await verRes.json();
-        return jsonResponse(verJson);
-      }
-    } catch {}
-    return jsonResponse({ buildId: 'netlify-live', liveSig: 'netlify-live', buildTime: Date.now() });
+    return jsonResponse(await resolveLiveVersion(url.origin));
   }
 
   // 3. YouTube & YouTube Premium oEmbed Resolver
@@ -824,8 +906,26 @@ export default async function handler(request) {
   }
 
   // 8. Live Sync, Network, Events & Notifications graceful responses on Netlify
+  if (
+    apiPath === '/api/live-sync/stream' ||
+    apiPath === '/api/events/stream' ||
+    apiPath === '/api/notifications/stream'
+  ) {
+    return sseSnapshotResponse(apiPath, url.origin);
+  }
   if (apiPath === '/api/events/recent') {
-    return jsonResponse({ total: memoryEvents.length, events: memoryEvents });
+    const now = Date.now();
+    const version = await resolveLiveVersion(url.origin);
+    const limit = Math.min(60, Math.max(1, Number(url.searchParams.get('limit')) || 30));
+    return jsonResponse({
+      total: memoryEvents.length,
+      events: memoryEvents.slice(0, limit),
+      buildId: version.buildId,
+      liveSig: version.liveSig,
+      buildTime: version.buildTime,
+      serverTime: now,
+      platform: 'netlify',
+    });
   }
   if (apiPath === '/api/cloudflare/status') {
     return jsonResponse({
