@@ -359,11 +359,19 @@ export function VideoPlayerModal({
     }
   };
 
-  // Fetch Groq AI Key Takeaways
+  // Fetch Groq AI Key Takeaways (grounded with loaded transcript when available)
   const handleFetchAiSummary = async () => {
     if (!activeRecord) return;
     setLoadingAi(true);
     setAiError(null);
+    const transcriptExcerpt =
+      transcriptSegments.length > 0
+        ? transcriptSegments
+            .slice(0, 90)
+            .map((s) => s.text)
+            .join(' ')
+            .slice(0, 4000)
+        : '';
     try {
       const res = await fetch('/api/video/summarize', {
         method: 'POST',
@@ -374,6 +382,7 @@ export function VideoPlayerModal({
           channel: activeRecord.channel,
           category: activeRecord.category,
           domain: activeRecord.domain,
+          transcript: transcriptExcerpt,
         }),
       });
 

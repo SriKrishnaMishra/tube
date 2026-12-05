@@ -16,8 +16,9 @@ let memoryEvents = [];
 
 const memorySyncProfiles = new Map();
 
-function jsonResponse(data, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: CORS_HEADERS });
+function jsonResponse(data, status = 200, cacheControl) {
+  const headers = cacheControl ? { ...CORS_HEADERS, 'Cache-Control': cacheControl } : CORS_HEADERS;
+  return new Response(JSON.stringify(data), { status, headers });
 }
 
 function recordEvent(method, path, status, summary) {
@@ -244,14 +245,18 @@ export default async function handler(request) {
 
     const videos = fullVideos.length >= rssVideos.length && fullVideos.length > 0 ? fullVideos : rssVideos;
     recordEvent('GET', apiPath, 200, `Resolved playlist ${playlistId} (${videos.length} videos)`);
-    return jsonResponse({
-      success: videos.length > 0,
-      playlistId,
-      title: playlistTitle,
-      author: playlistAuthor,
-      total: videos.length,
-      videos,
-    });
+    return jsonResponse(
+      {
+        success: videos.length > 0,
+        playlistId,
+        title: playlistTitle,
+        author: playlistAuthor,
+        total: videos.length,
+        videos,
+      },
+      200,
+      videos.length > 0 ? 'public, s-maxage=1800, stale-while-revalidate=3600' : undefined
+    );
   }
 
   // 3c. Live Universal YouTube Search (/api/search?q=...&limit=18)
@@ -337,7 +342,11 @@ export default async function handler(request) {
     } catch {}
 
     recordEvent('GET', apiPath, 200, `Searched YouTube for "${q}" (${matches.length} videos)`);
-    return jsonResponse({ query: q, total: matches.length, matches });
+    return jsonResponse(
+      { query: q, total: matches.length, matches },
+      200,
+      matches.length > 0 ? 'public, s-maxage=900, stale-while-revalidate=1800' : undefined
+    );
   }
 
   // 3d. YouTube Channel & @handle Full Catalog Sync (/api/channel/resolve?q=@handle)
@@ -472,16 +481,20 @@ export default async function handler(request) {
     } catch {}
 
     recordEvent('GET', apiPath, 200, `Synced channel ${channelName} (${videos.length} uploads)`);
-    return jsonResponse({
-      success: videos.length > 0,
-      channelName,
-      handle,
-      avatarUrl,
-      subscriberCount,
-      channelUrl: `https://www.youtube.com${channelPath}`,
-      total: videos.length,
-      videos,
-    });
+    return jsonResponse(
+      {
+        success: videos.length > 0,
+        channelName,
+        handle,
+        avatarUrl,
+        subscriberCount,
+        channelUrl: `https://www.youtube.com${channelPath}`,
+        total: videos.length,
+        videos,
+      },
+      200,
+      videos.length > 0 ? 'public, s-maxage=1800, stale-while-revalidate=3600' : undefined
+    );
   }
 
   // 3e. Interactive Transcript & Timed Chapters (/api/youtube/transcript?v={id})
@@ -748,42 +761,45 @@ export default async function handler(request) {
     }
   }
 
-  // 7. Groq AI Video Takeaways
+  // 7. Groq AI Video Takeaways (with transcript grounding + llama-3.3-70b-versatile fallback)
   if (apiPath === '/api/video/summarize' && request.method === 'POST') {
     try {
       const req = await request.json();
       const groqKey = process.env.GROQ_API_KEY;
+      const transcriptHint = req.transcript ? `\nSpoken Transcript Excerpt:\n${String(req.transcript).slice(0, 3500)}` : '';
       if (groqKey) {
-        try {
-          const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${groqKey}`,
-            },
-            body: JSON.stringify({
-              model: 'qwen/qwen3.8-27b',
-              temperature: 0.2,
-              max_tokens: 600,
-              messages: [
-                { role: 'system', content: 'Respond ONLY with raw valid JSON.' },
-                {
-                  role: 'user',
-                  content: `Summarize tutorial "${req.title}" by ${req.channel} (${req.category || req.domain}). JSON keys: overview (string), prerequisites (string[]), keyTakeaways (string[]), codeSnippets (string[]), difficulty (string).`,
-                },
-              ],
-            }),
-          });
-          if (groqRes.ok) {
-            const payload = await groqRes.json();
-            let raw = payload?.choices?.[0]?.message?.content?.trim() || '';
-            if (raw.startsWith('```')) {
-              raw = raw.replace(/^```(?:json)?\n?/i, '').replace(/```$/, '').trim();
+        for (const modelId of ['qwen/qwen3.8-27b', 'llama-3.3-70b-versatile']) {
+          try {
+            const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${groqKey}`,
+              },
+              body: JSON.stringify({
+                model: modelId,
+                temperature: 0.2,
+                max_tokens: 700,
+                messages: [
+                  { role: 'system', content: 'Respond ONLY with raw valid JSON.' },
+                  {
+                    role: 'user',
+                    content: `Summarize tutorial "${req.title}" by ${req.channel} (${req.category || req.domain}).${transcriptHint}\nJSON keys: overview (string), prerequisites (string[]), keyTakeaways (string[]), codeSnippets (string[]), difficulty (string).`,
+                  },
+                ],
+              }),
+            });
+            if (groqRes.ok) {
+              const payload = await groqRes.json();
+              let raw = payload?.choices?.[0]?.message?.content?.trim() || '';
+              if (raw.startsWith('```')) {
+                raw = raw.replace(/^```(?:json)?\n?/i, '').replace(/```$/, '').trim();
+              }
+              const parsed = JSON.parse(raw);
+              return jsonResponse({ success: true, engine: `netlify-${modelId}`, videoId: req.videoId, ...parsed });
             }
-            const parsed = JSON.parse(raw);
-            return jsonResponse({ success: true, engine: 'netlify-groq', videoId: req.videoId, ...parsed });
-          }
-        } catch {}
+          } catch {}
+        }
       }
 
       const topic = req.category || req.domain || 'Software Engineering';

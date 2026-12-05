@@ -278,11 +278,13 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
             <button
               onClick={() => {
                 if (results.length > 0) {
-                  const target = results[0];
-                  if (onPlayInModal) {
-                    onPlayInModal(target.record);
-                  }
+                  if (onPlayInModal) onPlayInModal(results[0].record);
                   setIsOpen(false);
+                } else if (liveResults.length > 0) {
+                  if (onPlayInModal) onPlayInModal(liveResults[0]);
+                  setIsOpen(false);
+                } else {
+                  void handleLiveYouTubeSearch(query);
                 }
               }}
               className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold transition-all shadow cursor-pointer active:scale-95"

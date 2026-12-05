@@ -19,17 +19,43 @@ export interface WatchProgressItem {
 const STORAGE_KEY = 'devtube_watch_history_v1';
 const HISTORY_UPDATE_EVENT = 'devtube-watch-history-updated';
 
+// In-memory cache avoids re-parsing localStorage + sorting O(N log N) inside 200+ card .map() renders
+let cachedHistory: WatchProgressItem[] | null = null;
+let cachedProgressMap: Map<string, WatchProgressItem> | null = null;
+
+function invalidateWatchCache(): void {
+  cachedHistory = null;
+  cachedProgressMap = null;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (!e.key || e.key === STORAGE_KEY) invalidateWatchCache();
+  });
+}
+
 /**
  * Retrieve all saved watch history items ordered by most recently watched.
  */
 export function getWatchHistory(): WatchProgressItem[] {
   if (typeof window === 'undefined') return [];
+  if (cachedHistory !== null) return cachedHistory;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
+    if (!raw) {
+      cachedHistory = [];
+      cachedProgressMap = new Map();
+      return cachedHistory;
+    }
     const parsed: WatchProgressItem[] = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.sort((a, b) => b.lastWatchedAt - a.lastWatchedAt);
+    if (!Array.isArray(parsed)) {
+      cachedHistory = [];
+      cachedProgressMap = new Map();
+      return cachedHistory;
+    }
+    cachedHistory = parsed.sort((a, b) => b.lastWatchedAt - a.lastWatchedAt);
+    cachedProgressMap = new Map(cachedHistory.map((item) => [item.videoId, item]));
+    return cachedHistory;
   } catch (err) {
     console.warn('[watchHistory] Failed to read watch history:', err);
     return [];
@@ -37,12 +63,14 @@ export function getWatchHistory(): WatchProgressItem[] {
 }
 
 /**
- * Get watch progress for a single video.
+ * Get watch progress for a single video in O(1) from memoized cache.
  */
 export function getWatchProgress(videoId: string): WatchProgressItem | null {
   if (!videoId) return null;
-  const history = getWatchHistory();
-  return history.find((item) => item.videoId === videoId) || null;
+  if (!cachedProgressMap) {
+    getWatchHistory();
+  }
+  return cachedProgressMap?.get(videoId) || null;
 }
 
 /**
@@ -92,6 +120,7 @@ export function saveWatchProgress(params: {
 
     // Keep up to 60 most recent watched videos
     const trimmed = currentList.slice(0, 60);
+    invalidateWatchCache();
     localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
 
     window.dispatchEvent(new CustomEvent(HISTORY_UPDATE_EVENT, { detail: { videoId: params.videoId } }));
@@ -107,6 +136,7 @@ export function removeWatchProgress(videoId: string): void {
   if (typeof window === 'undefined') return;
   try {
     const history = getWatchHistory().filter((item) => item.videoId !== videoId);
+    invalidateWatchCache();
     localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
     window.dispatchEvent(new CustomEvent(HISTORY_UPDATE_EVENT, { detail: { videoId } }));
   } catch (err) {
@@ -120,6 +150,7 @@ export function removeWatchProgress(videoId: string): void {
 export function clearWatchHistory(): void {
   if (typeof window === 'undefined') return;
   try {
+    invalidateWatchCache();
     localStorage.removeItem(STORAGE_KEY);
     window.dispatchEvent(new CustomEvent(HISTORY_UPDATE_EVENT, { detail: null }));
   } catch (err) {

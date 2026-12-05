@@ -421,12 +421,12 @@ export function ChannelHub({
     setTimeout(() => setSuccessMsg(null), 4000);
   };
 
-  // Force-sync avatars on mount so no stale cached images can persist
+  // Force-sync avatars on mount while preserving live-fetched YouTube avatars
   useEffect(() => {
     setChannels((prev) =>
       prev.map((c) => ({
         ...c,
-        avatarUrl: resolveCreatorAvatar(c.name, c.handle),
+        avatarUrl: resolveCreatorAvatar(c.name, c.handle, c.avatarUrl),
       }))
     );
   }, []);
