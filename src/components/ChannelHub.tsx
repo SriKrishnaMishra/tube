@@ -24,6 +24,10 @@ import {
   Link2,
   RefreshCw,
   AlertCircle,
+  Star,
+  Globe2,
+  Zap,
+  Languages,
 } from 'lucide-react';
 import { ContentRecord, TrackedChannel, ChannelPlaylist } from '../types';
 import { getAffinityCategories } from '../taxonomy';
@@ -310,7 +314,7 @@ export function ChannelHub({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [creatorSearchQuery, setCreatorSearchQuery] = useState('');
   const [showAddCreatorForm, setShowAddCreatorForm] = useState(false);
-  const [showImportPlaylistForm, setShowImportPlaylistForm] = useState(true);
+  const [showImportPlaylistForm, setShowImportPlaylistForm] = useState(false);
   const [importPlaylistUrl, setImportPlaylistUrl] = useState('');
   const [importPlaylistDomain, setImportPlaylistDomain] = useState('AI & Machine Learning');
   const [isImportingPlaylist, setIsImportingPlaylist] = useState(false);
@@ -602,7 +606,7 @@ export function ChannelHub({
 
   // Available domain & community filters derived from channels
   const domainFilters = useMemo(() => {
-    const domains = new Set<string>(['All', '🇮🇳 Bharat Hubs', '⭐ Following', '🌍 Global Masters', '⚡ Dev Shorts']);
+    const domains = new Set<string>(['All', 'Bharat Hubs', 'Following', 'Global', 'Shorts']);
     channels.forEach((c) => {
       if (c.domain) domains.add(c.domain);
     });
@@ -613,13 +617,13 @@ export function ChannelHub({
   const filteredChannels = useMemo(() => {
     return channels.filter((c) => {
       let matchesDomain = selectedDomainFilter === 'All' || c.domain === selectedDomainFilter;
-      if (selectedDomainFilter === '🇮🇳 Bharat Hubs') {
+      if (selectedDomainFilter === 'Bharat Hubs') {
         matchesDomain = INDIA_CREATOR_IDS.has(c.id) || Boolean(c.tags?.some((t) => t.includes('hindi') || t.includes('hinglish') || t.includes('india')));
-      } else if (selectedDomainFilter === '⭐ Following') {
+      } else if (selectedDomainFilter === 'Following') {
         matchesDomain = followedChannelIds.includes(c.id);
-      } else if (selectedDomainFilter === '🌍 Global Masters') {
+      } else if (selectedDomainFilter === 'Global') {
         matchesDomain = !INDIA_CREATOR_IDS.has(c.id);
-      } else if (selectedDomainFilter === '⚡ Dev Shorts') {
+      } else if (selectedDomainFilter === 'Shorts') {
         matchesDomain =
           Boolean(c.tags?.some((t) => t.includes('shorts') || t.includes('100s'))) ||
           ['fireship', 'bytebytego', 'web dev simplified', 'theo'].some((k) =>
@@ -1273,49 +1277,49 @@ export function ChannelHub({
     return (
       <div
         key={`${opts?.playlistContext?.id || 'vid'}-${vid.id || vid.videoId}`}
-        className="group rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#11131c] hover:border-indigo-500/40 dark:hover:border-indigo-500/40 hover:shadow-xl transition-all duration-200 flex flex-col justify-between overflow-hidden"
+        className="group rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] hover:border-[#0D99FF]/50 transition-colors flex flex-col justify-between overflow-hidden"
       >
         <div>
           {/* 16:9 Cinema Thumbnail */}
           <div
             onClick={() => onPlayInModal && onPlayInModal(playTarget)}
-            className="w-full aspect-video bg-black overflow-hidden relative cursor-pointer"
+            className="w-full aspect-video bg-zinc-950 overflow-hidden relative cursor-pointer"
           >
             <img
               src={getVideoThumbnail(vid)}
               alt={vid.title}
               loading="lazy"
               decoding="async"
-              className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+              className="w-full h-full object-cover"
               onError={(e) => handleThumbnailError(e, vid.videoId)}
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent opacity-50 group-hover:opacity-30 transition-opacity" />
+            <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 transition-colors" />
 
             {/* Center Play Button Overlay */}
-            <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-              <div className="w-10 h-10 rounded-full bg-indigo-600/90 hover:bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-black/50 backdrop-blur-sm transform group-hover:scale-105 transition-transform">
-                <Play size={16} fill="white" className="ml-0.5" />
+            <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+              <div className="w-9 h-9 rounded-full bg-[#0D99FF] hover:bg-[#0B87E0] text-white flex items-center justify-center">
+                <Play size={15} fill="white" className="ml-0.5" />
               </div>
             </div>
 
             {typeof opts?.episodeIndex === 'number' && (
-              <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-sm text-[10px] font-mono font-medium text-white">
+              <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono font-medium text-white">
                 EP {String(opts.episodeIndex + 1).padStart(2, '0')}
               </span>
             )}
 
             {isResumable ? (
-              <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-indigo-600/95 backdrop-blur-sm text-[10px] font-mono font-semibold text-white flex items-center gap-1 shadow">
+              <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-[#0D99FF] text-[10px] font-mono font-medium text-white flex items-center gap-1">
                 <Play size={8} fill="currentColor" /> {formatDuration(watchProgress.currentTime)}
               </span>
             ) : opts?.accentTag ? (
-              <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-indigo-600/90 backdrop-blur-sm text-[10px] font-medium text-white">
+              <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#0D99FF] text-[10px] font-medium text-white">
                 {opts.accentTag}
               </span>
             ) : null}
 
             {vid.duration && (
-              <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/85 backdrop-blur-sm text-[10px] font-mono text-white">
+              <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
                 {formatDuration(vid.duration)}
               </span>
             )}
@@ -1324,7 +1328,7 @@ export function ChannelHub({
             {watchProgress && watchProgress.progressPercent > 0 && (
               <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/60 z-10">
                 <div
-                  className="h-full bg-indigo-500 transition-all duration-300"
+                  className="h-full bg-[#0D99FF] transition-all duration-300"
                   style={{ width: `${watchProgress.progressPercent}%` }}
                 />
               </div>
@@ -1332,17 +1336,17 @@ export function ChannelHub({
           </div>
 
           {/* Card Meta */}
-          <div className="p-3.5 pb-2">
+          <div className="p-3 pb-2">
             <h4
               onClick={() => onPlayInModal && onPlayInModal(playTarget)}
-              className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-zinc-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 line-clamp-2 leading-snug cursor-pointer transition-colors"
+              className="text-xs sm:text-[13px] font-semibold text-zinc-900 dark:text-zinc-100 group-hover:text-[#0D99FF] line-clamp-2 leading-snug cursor-pointer transition-colors"
               title={vid.title}
             >
               {vid.title}
             </h4>
-            <div className="flex items-center justify-between gap-2 mt-2 text-[11px] text-slate-500 dark:text-zinc-400">
-              <span className="truncate font-medium hover:text-slate-700 dark:hover:text-zinc-200">{vid.channel}</span>
-              <span className="truncate text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-white/5 shrink-0">
+            <div className="flex items-center justify-between gap-2 mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+              <span className="truncate font-medium hover:text-zinc-800 dark:hover:text-zinc-200">{vid.channel}</span>
+              <span className="truncate text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-white/[0.06] shrink-0">
                 {vid.category}
               </span>
             </div>
@@ -1350,18 +1354,18 @@ export function ChannelHub({
         </div>
 
         {/* Minimal Bottom Bar */}
-        <div className="px-3.5 py-2 border-t border-slate-100 dark:border-white/[0.05] flex items-center justify-between text-[11px]">
+        <div className="px-3 py-2 border-t border-zinc-100 dark:border-white/[0.06] flex items-center justify-between text-[11px]">
           <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] inline-block" />
             Ad-Free
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               onClick={(e) => {
                 e.stopPropagation();
                 handleDeleteVideo(vid.id || vid.videoId, vid.title, opts?.playlistContext?.id);
               }}
-              className="p-1 text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
+              className="p-1 rounded-md text-zinc-400 hover:text-rose-500 hover:bg-zinc-100 dark:hover:bg-[#202026] transition-colors cursor-pointer"
               title="Remove from view"
             >
               <Trash2 size={12} />
@@ -1369,7 +1373,7 @@ export function ChannelHub({
             {onPlayInModal && (
               <button
                 onClick={() => onPlayInModal(playTarget)}
-                className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                className="px-2 py-0.5 rounded-md bg-[#0D99FF]/10 hover:bg-[#0D99FF] text-[#0D99FF] hover:text-white font-medium flex items-center gap-1 cursor-pointer transition-colors"
               >
                 <Play size={10} fill="currentColor" />
                 <span>{isResumable ? 'Resume' : 'Play'}</span>
@@ -1381,27 +1385,37 @@ export function ChannelHub({
     );
   };
 
+  const renderFilterIcon = (dom: string) => {
+    if (dom === 'Bharat Hubs') return <Languages size={12} strokeWidth={1.75} />;
+    if (dom === 'Following') return <Star size={12} strokeWidth={1.75} />;
+    if (dom === 'Global') return <Globe2 size={12} strokeWidth={1.75} />;
+    if (dom === 'Shorts') return <Zap size={12} strokeWidth={1.75} />;
+    return null;
+  };
+
   return (
-    <div className="space-y-5 max-w-7xl mx-auto pb-8">
+    <div className="space-y-4 max-w-7xl mx-auto pb-8">
       {/* Studio Toolbar Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-white/[0.08]">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-white/[0.08]">
         <div>
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight">Creator Studios</h2>
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[11px] font-medium">
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+              Creator Studios
+            </h2>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#202026] text-emerald-600 dark:text-emerald-400 border border-zinc-200 dark:border-white/[0.08] text-[11px] font-medium">
               <ShieldCheck size={12} />
               Ad-Free Stream
             </span>
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-zinc-400 mt-1">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
             {channels.length} vetted developer channels across 8 domains — click any creator to stream playlists on-site.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Creator Search */}
-          <div className="relative flex-1 sm:w-64 sm:flex-none">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500" />
+          <div className="relative flex-1 sm:w-56 sm:flex-none">
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 dark:text-zinc-500" />
             <input
               type="text"
               value={creatorSearchQuery}
@@ -1413,12 +1427,12 @@ export function ChannelHub({
                 }
               }}
               placeholder="Filter creators..."
-              className="w-full pl-9 pr-8 py-2 rounded-xl bg-white dark:bg-[#111116] border border-slate-200 dark:border-white/10 text-xs placeholder-slate-400 dark:placeholder-zinc-500 outline-none focus:border-indigo-500 transition-colors"
+              className="w-full pl-8 pr-7 py-1.5 rounded-md bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-white/[0.08] text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#0D99FF] transition-colors"
             />
             {creatorSearchQuery && (
               <button
                 onClick={() => setCreatorSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 p-0.5 cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-0.5 cursor-pointer"
                 title="Clear search"
               >
                 <X size={12} />
@@ -1428,33 +1442,33 @@ export function ChannelHub({
 
           <button
             onClick={() => setShowImportPlaylistForm((v) => !v)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer border ${
+            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
               showImportPlaylistForm
-                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm shadow-emerald-500/20'
-                : 'bg-white dark:bg-[#111116] border-slate-200 dark:border-white/10 hover:border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
+                : 'bg-white dark:bg-[#18181C] border-zinc-200 dark:border-white/[0.08] hover:bg-zinc-50 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-200'
             }`}
           >
-            <ListVideo size={14} />
-            <span>Import Playlist (1 URL)</span>
+            <ListVideo size={13} />
+            <span>Import Playlist</span>
           </button>
 
           <button
             onClick={() => setShowAddCreatorForm((v) => !v)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
+            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
               showAddCreatorForm
-                ? 'bg-indigo-600 text-white border-indigo-600'
-                : 'bg-white dark:bg-[#111116] border-slate-200 dark:border-white/10 hover:border-indigo-500/40'
+                ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
+                : 'bg-white dark:bg-[#18181C] border-zinc-200 dark:border-white/[0.08] hover:bg-zinc-50 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-200'
             }`}
           >
-            <Plus size={14} />
+            <Plus size={13} />
             <span>Track Channel</span>
           </button>
 
           <button
             onClick={() => setShowAllGrid((v) => !v)}
-            className="px-3 py-2 rounded-xl text-xs font-medium bg-white dark:bg-[#111116] border border-slate-200 dark:border-white/10 hover:border-indigo-500/40 transition-colors flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-1.5 rounded-md text-xs font-medium bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-white/[0.08] hover:bg-zinc-50 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-200 transition-colors flex items-center gap-1.5 cursor-pointer"
           >
-            <Users size={14} className="text-indigo-500" />
+            <Users size={13} className="text-zinc-500 dark:text-zinc-400" />
             <span>{showAllGrid ? 'Compact Rail' : `All ${filteredChannels.length}`}</span>
           </button>
         </div>
@@ -1462,20 +1476,20 @@ export function ChannelHub({
 
       {/* Dedicated 1-URL YouTube Playlist Importer Section */}
       {showImportPlaylistForm && (
-        <div className="p-4 sm:p-5 rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-50/80 via-white to-indigo-50/50 dark:from-emerald-950/25 dark:via-[#111116] dark:to-indigo-950/20 space-y-3">
+        <div className="p-4 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-                <ListVideo size={16} />
+              <div className="w-7 h-7 rounded-md bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] flex items-center justify-center text-[#0D99FF]">
+                <ListVideo size={15} />
               </div>
               <div>
-                <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
                   <span>Import Entire YouTube Playlist from 1 URL</span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                  <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#202026] text-emerald-600 dark:text-emerald-400 border border-zinc-200 dark:border-white/[0.08]">
                     0 YouTube Redirects
                   </span>
                 </h4>
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                   Paste one YouTube playlist link to pull every episode straight into DevTube for ad-free in-portal streaming.
                 </p>
               </div>
@@ -1487,16 +1501,16 @@ export function ChannelHub({
                   'https://www.youtube.com/playlist?list=PL8dPuuaLjXtNlUrzyH5r6jN9ulIgZBpdo'
                 )
               }
-              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 hover:border-emerald-500/40 text-slate-700 dark:text-zinc-300 cursor-pointer"
+              className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50 text-zinc-700 dark:text-zinc-300 cursor-pointer"
               title="Load CrashCourse Computer Science (41 episodes) sample URL"
             >
               Try CrashCourse CS (41 Videos)
             </button>
           </div>
 
-          <form onSubmit={handleImportFullPlaylist} className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+          <form onSubmit={handleImportFullPlaylist} className="grid grid-cols-1 md:grid-cols-12 gap-2">
             <div className="md:col-span-7 relative">
-              <Link2 size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-emerald-500" />
+              <Link2 size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
               <input
                 type="url"
                 value={importPlaylistUrl}
@@ -1505,13 +1519,13 @@ export function ChannelHub({
                   if (playlistImportError) setPlaylistImportError(null);
                 }}
                 placeholder="Paste 1 YouTube Playlist URL (e.g. youtube.com/playlist?list=PL8dPuua...)..."
-                className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-white dark:bg-[#09090b] border border-slate-200 dark:border-white/10 text-xs outline-none focus:border-emerald-500"
+                className="w-full pl-8 pr-3 py-2 rounded-md bg-zinc-50 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:border-[#0D99FF]"
               />
             </div>
             <select
               value={importPlaylistDomain}
               onChange={(e) => setImportPlaylistDomain(e.target.value)}
-              className="md:col-span-3 px-3 py-2.5 rounded-xl bg-white dark:bg-[#09090b] border border-slate-200 dark:border-white/10 text-xs outline-none focus:border-emerald-500"
+              className="md:col-span-3 px-3 py-2 rounded-md bg-zinc-50 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:border-[#0D99FF]"
             >
               <option value="AI & Machine Learning">AI & Machine Learning</option>
               <option value="Software Engineering Practice">Software Engineering</option>
@@ -1525,7 +1539,7 @@ export function ChannelHub({
             <button
               type="submit"
               disabled={!importPlaylistUrl.trim() || isImportingPlaylist}
-              className="md:col-span-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+              className="md:col-span-2 py-2 px-3.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] disabled:opacity-40 text-white text-xs font-medium transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
             >
               {isImportingPlaylist ? (
                 <>
@@ -1534,7 +1548,7 @@ export function ChannelHub({
                 </>
               ) : (
                 <>
-                  <Plus size={14} />
+                  <Plus size={13} />
                   <span>Import All</span>
                 </>
               )}
@@ -1542,24 +1556,24 @@ export function ChannelHub({
           </form>
 
           {playlistImportError && (
-            <div className="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-500/30 text-red-700 dark:text-red-300 text-xs flex items-center gap-2">
+            <div className="p-2.5 rounded-md bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-2">
               <AlertCircle size={14} className="shrink-0" />
               <span>{playlistImportError}</span>
             </div>
           )}
 
           {lastImportedSeries && lastImportedSeries.videos.length > 0 && (
-            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs text-emerald-800 dark:text-emerald-200 font-medium">
-                Saved <span className="font-bold">{lastImportedSeries.videos.length} episodes</span> from{' '}
-                <span className="font-bold">&ldquo;{lastImportedSeries.title}&rdquo;</span> directly to DevTube!
+            <div className="p-2.5 rounded-md bg-emerald-500/10 border border-emerald-500/25 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs text-emerald-700 dark:text-emerald-300 font-medium">
+                Saved <span className="font-semibold">{lastImportedSeries.videos.length} episodes</span> from{' '}
+                <span className="font-semibold">&ldquo;{lastImportedSeries.title}&rdquo;</span> directly to DevTube.
               </div>
               <button
                 type="button"
                 onClick={() => onPlayInModal?.(lastImportedSeries.videos[0])}
-                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-1 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
               >
-                <Play size={12} fill="currentColor" />
+                <Play size={11} fill="currentColor" />
                 <span>Play Episode 1 In-Portal</span>
               </button>
             </div>
@@ -1574,28 +1588,28 @@ export function ChannelHub({
             handleAddChannel(e);
             setShowAddCreatorForm(false);
           }}
-          className="p-4 rounded-2xl border border-indigo-500/30 bg-indigo-50/50 dark:bg-indigo-950/20 grid grid-cols-1 md:grid-cols-12 gap-3"
+          className="p-3.5 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] grid grid-cols-1 md:grid-cols-12 gap-2.5"
         >
           <input
             type="text"
             value={newChannelInput}
             onChange={(e) => setNewChannelInput(e.target.value)}
             placeholder="Creator name or @handle (e.g. Krish Naik, @Fireship)..."
-            className="md:col-span-6 px-3.5 py-2 rounded-xl bg-white dark:bg-[#09090b] border border-slate-200 dark:border-white/10 text-xs outline-none focus:border-indigo-500"
+            className="md:col-span-6 px-3 py-2 rounded-md bg-zinc-50 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:border-[#0D99FF]"
           />
           <input
             type="text"
             value={newPlaylistInput}
             onChange={(e) => setNewPlaylistInput(e.target.value)}
             placeholder="Optional: YouTube Playlist URL..."
-            className="md:col-span-4 px-3.5 py-2 rounded-xl bg-white dark:bg-[#09090b] border border-slate-200 dark:border-white/10 text-xs outline-none focus:border-indigo-500"
+            className="md:col-span-4 px-3 py-2 rounded-md bg-zinc-50 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:border-[#0D99FF]"
           />
           <button
             type="submit"
             disabled={!newChannelInput.trim()}
-            className="md:col-span-2 py-2 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+            className="md:col-span-2 py-2 px-3.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] disabled:opacity-40 text-white text-xs font-medium transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <Plus size={14} />
+            <Plus size={13} />
             <span>Add</span>
           </button>
         </form>
@@ -1603,92 +1617,92 @@ export function ChannelHub({
 
       {/* Success Toast */}
       {successMsg && (
-        <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-medium flex items-center gap-2">
-          <CheckCircle2 size={15} />
+        <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-medium flex items-center gap-2">
+          <CheckCircle2 size={14} />
           <span>{successMsg}</span>
         </div>
       )}
 
       {/* Domain Filter Pills */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
         {domainFilters.map((dom) => (
           <button
             key={dom}
             onClick={() => setSelectedDomainFilter(dom)}
-            className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors cursor-pointer border ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer border ${
               selectedDomainFilter === dom
-                ? 'bg-indigo-600 text-white border-indigo-600'
-                : 'bg-white dark:bg-[#111116] text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-white/[0.08] hover:border-indigo-500/40'
+                ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
+                : 'bg-white dark:bg-[#18181C] text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-white/[0.08] hover:border-zinc-300 dark:hover:border-white/20 hover:text-zinc-900 dark:hover:text-zinc-200'
             }`}
           >
-            {dom}
+            {renderFilterIcon(dom)}
+            <span>{dom}</span>
           </button>
         ))}
       </div>
 
-      {/* India Regional Tech Hubs (Hindi/Hinglish, Tamil, Telugu, Bengali, Marathi) */}
+      {/* Regional Tech Hubs (Compact Single-Strip Bar / Collapsible Drawer) */}
       <RegionalHubBanner onPlayInModal={onPlayInModal} />
 
       {/* Continue Watching / In-Progress Videos Shelf */}
       {watchHistory.length > 0 && (
-        <div className="p-4 sm:p-5 rounded-2xl border border-indigo-500/20 bg-indigo-50/30 dark:bg-indigo-950/20 space-y-3">
+        <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-pulse" />
-              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-[#0D99FF]" />
+              <h3 className="text-xs sm:text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
                 <span>Continue Watching</span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-bold border border-indigo-500/30">
-                  {watchHistory.length} in progress
+                <span className="text-[11px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-300 font-mono border border-zinc-200 dark:border-white/[0.08]">
+                  {watchHistory.length}
                 </span>
               </h3>
             </div>
             <button
               onClick={clearWatchHistory}
-              className="text-[11px] text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
+              className="text-[11px] text-zinc-500 hover:text-rose-500 transition-colors cursor-pointer"
             >
               Clear History
             </button>
           </div>
 
-          <div className="flex items-stretch gap-3 overflow-x-auto pb-2 scrollbar-thin">
+          <div className="flex items-stretch gap-3 overflow-x-auto pb-1 scrollbar-thin">
             {watchHistory.map((item) => (
               <div
                 key={item.videoId}
                 onClick={() => onPlayInModal && onPlayInModal(watchItemToContentRecord(item))}
-                className="w-56 shrink-0 p-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111116] hover:border-indigo-500/50 hover:shadow-lg transition-all cursor-pointer group flex flex-col justify-between"
+                className="w-52 shrink-0 p-2 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#141417] hover:border-[#0D99FF]/50 transition-colors cursor-pointer group flex flex-col justify-between"
               >
                 <div>
-                  <div className="relative w-full aspect-video rounded-lg bg-black overflow-hidden mb-2">
+                  <div className="relative w-full aspect-video rounded-md bg-zinc-950 overflow-hidden mb-2">
                     <img
                       src={getVideoThumbnail(item)}
                       alt={item.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                      className="w-full h-full object-cover"
                       onError={(e) => handleThumbnailError(e, item.videoId)}
                     />
-                    <div className="absolute inset-0 bg-black/30 group-hover:bg-black/0 transition-colors" />
+                    <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 transition-colors" />
                     <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                      <div className="w-9 h-9 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow-lg">
-                        <Play size={14} fill="white" className="ml-0.5" />
+                      <div className="w-8 h-8 rounded-full bg-[#0D99FF] text-white flex items-center justify-center">
+                        <Play size={13} fill="white" className="ml-0.5" />
                       </div>
                     </div>
                     <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
                       {formatDuration(item.currentTime)} / {formatDuration(item.duration)}
                     </span>
-                    {/* Progress Bar */}
                     <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/60">
                       <div
-                        className="h-full bg-indigo-500"
+                        className="h-full bg-[#0D99FF]"
                         style={{ width: `${item.progressPercent}%` }}
                       />
                     </div>
                   </div>
-                  <h4 className="text-xs font-bold text-slate-900 dark:text-white line-clamp-2 leading-tight group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                  <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 line-clamp-2 leading-tight group-hover:text-[#0D99FF] transition-colors">
                     {item.title}
                   </h4>
                 </div>
-                <div className="mt-2 pt-2 border-t border-slate-100 dark:border-white/5 flex items-center justify-between text-[10px] text-slate-500 dark:text-zinc-400">
-                  <span className="truncate max-w-[120px]">{item.channel}</span>
-                  <span className="text-indigo-600 dark:text-indigo-400 font-bold flex items-center gap-0.5">
+                <div className="mt-2 pt-1.5 border-t border-zinc-200/70 dark:border-white/[0.06] flex items-center justify-between text-[10px] text-zinc-500 dark:text-zinc-400">
+                  <span className="truncate max-w-[115px]">{item.channel}</span>
+                  <span className="text-[#0D99FF] font-medium flex items-center gap-0.5">
                     <Play size={8} fill="currentColor" /> Resume
                   </span>
                 </div>
@@ -1700,21 +1714,23 @@ export function ChannelHub({
 
       {/* Empty Search Fallback */}
       {filteredChannels.length === 0 && creatorSearchQuery.trim() && (
-        <div className="p-4 rounded-2xl border border-dashed border-indigo-500/40 bg-indigo-50/40 dark:bg-[#111116] flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="p-4 rounded-lg border border-dashed border-zinc-300 dark:border-white/15 bg-white dark:bg-[#18181C] flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <Users size={18} className="text-indigo-500 shrink-0" />
+            <Users size={17} className="text-[#0D99FF] shrink-0" />
             <div>
-              <p className="text-xs font-semibold">&ldquo;{creatorSearchQuery}&rdquo; is not in your tracked list yet</p>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+              <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                &ldquo;{creatorSearchQuery}&rdquo; is not in your tracked list yet
+              </p>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                 Add this creator now to generate their streamable curriculum immediately.
               </p>
             </div>
           </div>
           <button
             onClick={() => handleTrackDirectCreator(creatorSearchQuery)}
-            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
+            className="px-3.5 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-xs font-medium flex items-center gap-1.5 shrink-0 cursor-pointer"
           >
-            <Plus size={14} />
+            <Plus size={13} />
             <span>Track Creator</span>
           </button>
         </div>
@@ -1725,8 +1741,8 @@ export function ChannelHub({
         <div
           className={
             showAllGrid
-              ? 'grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5'
-              : 'flex items-center gap-2.5 overflow-x-auto pb-2 scrollbar-none'
+              ? 'grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2'
+              : 'flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none'
           }
         >
           {filteredChannels.map((ch) => {
@@ -1748,25 +1764,25 @@ export function ChannelHub({
                     setSelectedPlaylistId('all');
                   }
                 }}
-                className={`relative group text-left rounded-xl border transition-all cursor-pointer flex items-center gap-2.5 outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                  showAllGrid ? 'p-2.5 flex-col text-center' : 'px-3 py-2 shrink-0 min-w-[170px] max-w-[210px]'
+                className={`relative group text-left rounded-lg border transition-colors cursor-pointer flex items-center gap-2.5 outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF] ${
+                  showAllGrid ? 'p-2.5 flex-col text-center' : 'px-2.5 py-2 shrink-0 min-w-[165px] max-w-[200px]'
                 } ${
                   isSelected
-                    ? 'bg-indigo-50/80 dark:bg-indigo-950/40 border-indigo-500 shadow-sm'
-                    : 'bg-white dark:bg-[#11131c] border-slate-200 dark:border-white/[0.07] hover:border-indigo-500/30'
+                    ? 'bg-[#0D99FF]/[0.08] dark:bg-[#0D99FF]/[0.14] border-[#0D99FF]'
+                    : 'bg-white dark:bg-[#18181C] border-zinc-200 dark:border-white/[0.08] hover:border-zinc-300 dark:hover:border-white/20'
                 }`}
               >
                 {ch.id.startsWith('chan-') && (
                   <button
                     type="button"
                     onClick={(e) => handleRemoveChannel(ch.id, e)}
-                    className="absolute top-1.5 right-1.5 p-1 rounded-md text-slate-400 hover:text-rose-500 cursor-pointer"
+                    className="absolute top-1.5 right-1.5 p-1 rounded-md text-zinc-400 hover:text-rose-500 cursor-pointer"
                     title="Remove tracked channel"
                   >
                     <Trash2 size={11} />
                   </button>
                 )}
-                <div className="w-9 h-9 rounded-full overflow-hidden border border-slate-200 dark:border-white/15 shrink-0 bg-zinc-900">
+                <div className="w-8 h-8 rounded-full overflow-hidden border border-zinc-200 dark:border-white/10 shrink-0 bg-zinc-900">
                   <img
                     src={ch.avatarUrl || resolveCreatorAvatar(ch.name, ch.handle)}
                     alt={ch.name}
@@ -1779,11 +1795,11 @@ export function ChannelHub({
                   />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold truncate flex items-center gap-1">
+                  <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate flex items-center gap-1">
                     <span className="truncate">{ch.name}</span>
-                    {isFollowed && <span className="text-[9px] text-amber-500 shrink-0" title="Following">★</span>}
+                    {isFollowed && <Star size={10} className="text-amber-500 fill-amber-500 shrink-0" />}
                   </div>
-                  <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate font-mono">
+                  <div className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate font-mono">
                     {ch.handle}
                   </div>
                 </div>
@@ -1797,12 +1813,12 @@ export function ChannelHub({
       {activeChannel && (
         <div
           id="creator-spotlight-section"
-          className="rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#111116] p-4 sm:p-6 shadow-sm space-y-5"
+          className="rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] p-4 sm:p-5 space-y-4"
         >
           {/* Spotlight Header */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-200 dark:border-white/[0.08]">
-            <div className="flex items-start sm:items-center gap-4">
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden border border-slate-200 dark:border-white/15 shrink-0 bg-zinc-900">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-zinc-200 dark:border-white/[0.08]">
+            <div className="flex items-start sm:items-center gap-3.5">
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden border border-zinc-200 dark:border-white/10 shrink-0 bg-zinc-900">
                 <img
                   src={activeChannel.avatarUrl || resolveCreatorAvatar(activeChannel.name, activeChannel.handle)}
                   alt={activeChannel.name}
@@ -1816,13 +1832,15 @@ export function ChannelHub({
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-lg sm:text-xl font-bold tracking-tight">{activeChannel.name}</h3>
-                  <span className="text-xs font-mono text-indigo-600 dark:text-indigo-400">
+                  <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                    {activeChannel.name}
+                  </h3>
+                  <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
                     {activeChannel.handle}
                   </span>
                   {activeChannel.subscriberCount && (
-                    <span className="text-xs text-slate-500 dark:text-zinc-400">
-                      • {activeChannel.subscriberCount}
+                    <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                      · {activeChannel.subscriberCount}
                     </span>
                   )}
                   <button
@@ -1832,15 +1850,15 @@ export function ChannelHub({
                       setFollowedChannelIds(res.ids);
                       setSuccessMsg(
                         res.following
-                          ? `Following ${activeChannel.name} — added to ⭐ Following feed!`
+                          ? `Following ${activeChannel.name} — added to Following feed.`
                           : `Unfollowed ${activeChannel.name}`
                       );
                       setTimeout(() => setSuccessMsg(null), 2500);
                     }}
-                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer flex items-center gap-1 ${
+                    className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium border transition-colors cursor-pointer flex items-center gap-1 ${
                       followedChannelIds.includes(activeChannel.id)
-                        ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/35'
-                        : 'bg-indigo-600 hover:bg-indigo-500 text-white border-indigo-600'
+                        ? 'bg-zinc-100 dark:bg-[#202026] text-zinc-800 dark:text-zinc-200 border-zinc-300 dark:border-white/15'
+                        : 'bg-[#0D99FF] hover:bg-[#0B87E0] text-white border-[#0D99FF]'
                     }`}
                   >
                     {followedChannelIds.includes(activeChannel.id) ? (
@@ -1856,14 +1874,14 @@ export function ChannelHub({
                     )}
                   </button>
                 </div>
-                <p className="text-xs text-slate-600 dark:text-zinc-400 mt-1 max-w-2xl line-clamp-2">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 max-w-2xl line-clamp-2">
                   {activeChannel.description}
                 </p>
-                <div className="flex items-center gap-2 mt-2 flex-wrap text-[11px]">
-                  <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 font-medium">
+                <div className="flex items-center gap-1.5 mt-2 flex-wrap text-[11px]">
+                  <span className="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 font-medium">
                     {activeChannel.domain}
                   </span>
-                  <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-medium">
+                  <span className="px-2 py-0.5 rounded-md bg-[#0D99FF]/10 text-[#0D99FF] font-medium">
                     {activeChannel.category}
                   </span>
                 </div>
@@ -1871,13 +1889,13 @@ export function ChannelHub({
             </div>
 
             {/* Clean Segmented Control */}
-            <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#09090b] p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] self-stretch sm:self-auto overflow-x-auto scrollbar-none">
+            <div className="flex items-center gap-1 bg-zinc-100 dark:bg-[#141417] p-1 rounded-lg border border-zinc-200 dark:border-white/[0.08] self-stretch sm:self-auto overflow-x-auto scrollbar-none shrink-0">
               <button
                 onClick={() => setActiveTab('creator-videos')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                   activeTab === 'creator-videos'
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-[#0D99FF] text-white'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
                 }`}
               >
                 <Tv size={13} />
@@ -1886,10 +1904,10 @@ export function ChannelHub({
 
               <button
                 onClick={() => setActiveTab('playlists')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                   activeTab === 'playlists'
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-[#0D99FF] text-white'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
                 }`}
               >
                 <ListVideo size={13} />
@@ -1898,10 +1916,10 @@ export function ChannelHub({
 
               <button
                 onClick={() => setActiveTab('affinity-videos')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                   activeTab === 'affinity-videos'
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-[#0D99FF] text-white'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
                 }`}
               >
                 <Sparkles size={13} />
@@ -1911,7 +1929,7 @@ export function ChannelHub({
               <button
                 onClick={() => void syncLiveChannelUploads(activeChannel)}
                 disabled={isSyncingChannel}
-                className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                className="px-2.5 py-1.5 rounded-md text-[11px] font-medium text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                 title="Fetch latest uploads live from YouTube channel"
               >
                 <RefreshCw size={12} className={isSyncingChannel ? 'animate-spin' : ''} />
@@ -1920,7 +1938,7 @@ export function ChannelHub({
 
               <button
                 onClick={handleReloadAllVideos}
-                className="p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-emerald-500 hover:bg-emerald-500/10 transition-colors cursor-pointer"
+                className="p-1.5 rounded-md text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/70 dark:hover:bg-[#202026] transition-colors cursor-pointer"
                 title="Refresh creator catalog"
               >
                 <RotateCcw size={13} />
@@ -1935,12 +1953,12 @@ export function ChannelHub({
               value={customVideoUrl}
               onChange={(e) => setCustomVideoUrl(e.target.value)}
               placeholder={`Paste any YouTube URL to add to ${activeChannel.name}...`}
-              className="flex-1 px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-[#09090b] border border-slate-200 dark:border-white/[0.08] text-xs placeholder-slate-400 dark:placeholder-zinc-500 outline-none focus:border-indigo-500 transition-colors"
+              className="flex-1 px-3 py-1.5 rounded-md bg-zinc-50 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#0D99FF] transition-colors"
             />
             <button
               type="submit"
               disabled={!customVideoUrl.trim()}
-              className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-white/[0.08] hover:bg-slate-800 dark:hover:bg-white/[0.14] text-white text-xs font-medium transition-colors disabled:opacity-40 flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+              className="px-3.5 py-1.5 rounded-md bg-zinc-900 dark:bg-[#202026] hover:bg-zinc-800 dark:hover:bg-[#2A2A32] border border-zinc-900 dark:border-white/[0.08] text-white text-xs font-medium transition-colors disabled:opacity-40 flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
             >
               <Plus size={13} />
               <span>Add Video</span>
@@ -1949,15 +1967,15 @@ export function ChannelHub({
 
           {/* Tab: Playlists & Series */}
           {activeTab === 'playlists' && (
-            <div className="space-y-5">
+            <div className="space-y-4">
               {activeChannelPlaylists.length > 0 && (
-                <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
                   <button
                     onClick={() => setSelectedPlaylistId('all')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium shrink-0 cursor-pointer border ${
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium shrink-0 cursor-pointer border ${
                       selectedPlaylistId === 'all'
-                        ? 'bg-indigo-600 text-white border-indigo-600'
-                        : 'bg-slate-50 dark:bg-[#09090b] text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-white/[0.08]'
+                        ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
+                        : 'bg-zinc-50 dark:bg-[#141417] text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-white/[0.08]'
                     }`}
                   >
                     All Series ({activeChannelPlaylists.length})
@@ -1966,10 +1984,10 @@ export function ChannelHub({
                     <button
                       key={pl.id}
                       onClick={() => setSelectedPlaylistId(pl.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium shrink-0 flex items-center gap-1.5 cursor-pointer border ${
+                      className={`px-2.5 py-1 rounded-md text-xs font-medium shrink-0 flex items-center gap-1.5 cursor-pointer border ${
                         selectedPlaylistId === pl.id
-                          ? 'bg-indigo-600 text-white border-indigo-600'
-                          : 'bg-slate-50 dark:bg-[#09090b] text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-white/[0.08]'
+                          ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
+                          : 'bg-zinc-50 dark:bg-[#141417] text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-white/[0.08]'
                       }`}
                     >
                       <ListVideo size={12} />
@@ -1981,44 +1999,46 @@ export function ChannelHub({
               )}
 
               {displayedPlaylists.length === 0 ? (
-                <div className="text-center py-10 border border-dashed border-slate-200 dark:border-white/10 rounded-2xl p-6 space-y-2">
-                  <ListVideo size={28} className="text-slate-400 mx-auto" />
-                  <p className="text-sm font-semibold">No playlists saved for {activeChannel.name}</p>
-                  <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-md mx-auto">
+                <div className="text-center py-10 border border-dashed border-zinc-200 dark:border-white/10 rounded-lg p-6 space-y-2">
+                  <ListVideo size={24} className="text-zinc-400 mx-auto" />
+                  <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                    No playlists saved for {activeChannel.name}
+                  </p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-md mx-auto">
                     Use &ldquo;Track Channel&rdquo; above with a YouTube playlist link to import episodes.
                   </p>
                 </div>
               ) : (
-                <div className="space-y-6">
+                <div className="space-y-4">
                   {displayedPlaylists.map((pl) => (
                     <div
                       key={pl.id}
-                      className="rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#09090b]/60 p-4 sm:p-5 space-y-4"
+                      className="rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#141417] p-4 space-y-3.5"
                     >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-white/[0.08]">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-white/[0.08]">
                         <div className="min-w-0">
                           <h4
                             onClick={() => handlePlayEntirePlaylist(pl)}
-                            className="text-sm sm:text-base font-bold hover:text-indigo-500 cursor-pointer transition-colors"
+                            className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 hover:text-[#0D99FF] cursor-pointer transition-colors"
                           >
                             {pl.title}
                           </h4>
-                          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 line-clamp-1">
-                            {pl.videos.length} episodes • {pl.description}
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 line-clamp-1">
+                            {pl.videos.length} episodes · {pl.description}
                           </p>
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             onClick={() => handlePlayEntirePlaylist(pl)}
-                            className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                            className="px-3 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
                           >
-                            <Play size={13} fill="currentColor" />
+                            <Play size={12} fill="currentColor" />
                             <span>Play Series</span>
                           </button>
                           <button
                             onClick={() => handleDeletePlaylist(pl.id, pl.title)}
-                            className="p-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
+                            className="p-1.5 rounded-md border border-zinc-200 dark:border-white/[0.08] text-zinc-400 hover:text-rose-500 transition-colors cursor-pointer"
                             title="Delete playlist"
                           >
                             <Trash2 size={14} />
@@ -2026,7 +2046,7 @@ export function ChannelHub({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                         {pl.videos.map((vid, idx) =>
                           renderVideoCard(vid, { episodeIndex: idx, playlistContext: pl })
                         )}
@@ -2042,15 +2062,17 @@ export function ChannelHub({
           {activeTab === 'creator-videos' && (
             <div>
               {channelVideos.length === 0 ? (
-                <div className="text-center py-10 border border-dashed border-slate-200 dark:border-white/10 rounded-2xl p-6 space-y-2">
-                  <Tv size={28} className="text-slate-400 mx-auto" />
-                  <p className="text-sm font-semibold">No videos attached yet for {activeChannel.name}</p>
-                  <p className="text-xs text-slate-500 dark:text-zinc-400">
+                <div className="text-center py-10 border border-dashed border-zinc-200 dark:border-white/10 rounded-lg p-6 space-y-2">
+                  <Tv size={24} className="text-zinc-400 mx-auto" />
+                  <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                    No videos attached yet for {activeChannel.name}
+                  </p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     Paste any YouTube video URL above to add and stream immediately.
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                   {channelVideos.map((vid) => renderVideoCard(vid))}
                 </div>
               )}
@@ -2061,11 +2083,11 @@ export function ChannelHub({
           {activeTab === 'affinity-videos' && (
             <div>
               {sameTypesOfVideos.length === 0 ? (
-                <div className="text-center py-10 text-xs text-slate-500 dark:text-zinc-400">
+                <div className="text-center py-10 text-xs text-zinc-500 dark:text-zinc-400">
                   No related videos found for this stack yet.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                   {sameTypesOfVideos.map((vid) =>
                     renderVideoCard(vid, { accentTag: 'Related Stack' })
                   )}
@@ -2078,14 +2100,14 @@ export function ChannelHub({
 
       {/* Undo Delete Toast */}
       {deleteToast && (
-        <div className="fixed bottom-6 right-6 z-[99999] px-4 py-3 rounded-2xl bg-zinc-900 border border-white/15 text-white shadow-2xl flex items-center gap-3">
-          <Trash2 size={15} className="text-rose-400 shrink-0" />
+        <div className="fixed bottom-6 right-6 z-[99999] px-3.5 py-2.5 rounded-lg bg-zinc-900 dark:bg-[#202026] border border-white/10 text-white shadow-sm flex items-center gap-3">
+          <Trash2 size={14} className="text-rose-400 shrink-0" />
           <span className="text-xs font-medium truncate max-w-xs">
             Removed &ldquo;{deleteToast.title}&rdquo;
           </span>
           <button
             onClick={handleUndoDelete}
-            className="ml-2 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold transition-colors cursor-pointer shrink-0"
+            className="ml-2 px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-xs font-medium transition-colors cursor-pointer shrink-0"
           >
             Undo
           </button>

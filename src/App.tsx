@@ -25,8 +25,8 @@ const LiveSyncModal = lazy(() => import('./components/LiveSyncModal').then((m) =
 
 function PageLoader() {
   return (
-    <div className="flex items-center justify-center py-20 text-xs text-slate-400 dark:text-zinc-400 gap-2.5">
-      <div className="w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+    <div className="flex items-center justify-center py-20 text-xs text-zinc-500 dark:text-zinc-400 gap-2.5">
+      <div className="w-4 h-4 border-2 border-[#0D99FF] border-t-transparent rounded-full animate-spin" />
       <span>Loading view...</span>
     </div>
   );
@@ -42,12 +42,12 @@ import { useLiveSync } from './utils/liveSync';
 import { Menu, RotateCcw, Sun, Moon, Tv, Map, Search, Sparkles, Link2, Radio, Brain, Users } from 'lucide-react';
 
 const mobileBottomNavItems: { id: TabId; label: string; icon: React.ReactNode }[] = [
-  { id: 'channels', label: 'Studios', icon: <Tv size={18} /> },
-  { id: 'community', label: 'Community', icon: <Users size={18} /> },
-  { id: 'roadmaps', label: 'Roadmaps', icon: <Map size={18} /> },
-  { id: 'flashcards', label: 'Cards', icon: <Brain size={18} /> },
-  { id: 'recommendations', label: 'AI Curate', icon: <Sparkles size={18} /> },
-  { id: 'browser', label: 'Browse', icon: <Search size={18} /> },
+  { id: 'channels', label: 'Studios', icon: <Tv size={16} strokeWidth={1.75} /> },
+  { id: 'community', label: 'Community', icon: <Users size={16} strokeWidth={1.75} /> },
+  { id: 'roadmaps', label: 'Roadmaps', icon: <Map size={16} strokeWidth={1.75} /> },
+  { id: 'flashcards', label: 'Cards', icon: <Brain size={16} strokeWidth={1.75} /> },
+  { id: 'recommendations', label: 'AI Curate', icon: <Sparkles size={16} strokeWidth={1.75} /> },
+  { id: 'browser', label: 'Browse', icon: <Search size={16} strokeWidth={1.75} /> },
 ];
 
 export default function App() {
@@ -397,24 +397,24 @@ export default function App() {
       <div className={`min-h-screen transition-colors duration-300 ${currentThemeDef.bgClass} ${currentThemeDef.textClass}`}>
       {activeTab === 'landing' ? (
         <div className="relative">
-          <header className="fixed top-0 left-0 right-0 z-50 backdrop-blur-xl border-b border-white/5">
-            <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center shadow-sm">
-                  <span className="text-white text-sm font-bold">D</span>
+          <header className={`fixed top-0 left-0 right-0 z-50 border-b ${currentThemeDef.headerBgClass}`}>
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 h-12 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-6 h-6 rounded-md bg-[#0D99FF] flex items-center justify-center">
+                  <span className="text-white text-xs font-semibold">D</span>
                 </div>
-                <span className="font-semibold text-lg tracking-tight">DevTube</span>
+                <span className="font-semibold text-sm tracking-tight">DevTube</span>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
                 <button
                   onClick={() => toggleTheme()}
-                  className="p-2 rounded-lg border border-white/10 hover:bg-white/5 transition-colors"
+                  className="p-1.5 rounded-md border border-zinc-200 dark:border-white/[0.08] hover:bg-zinc-100 dark:hover:bg-[#202026] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
                 >
-                  {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+                  {theme !== 'light' ? <Sun size={15} strokeWidth={1.75} /> : <Moon size={15} strokeWidth={1.75} />}
                 </button>
                 <button
                   onClick={() => setActiveTab('dashboard')}
-                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors"
+                  className="px-3 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
                 >
                   Open Dashboard
                 </button>
@@ -434,7 +434,7 @@ export default function App() {
           )}
 
           {/* Sidebar */}
-          <div className={`fixed lg:static inset-y-0 left-0 z-50 transform transition-transform duration-300 lg:transform-none ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
+          <div className={`fixed lg:static inset-y-0 left-0 z-50 transform transition-transform duration-200 lg:transform-none ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
             <Sidebar
               activeTab={activeTab}
               onTabChange={(tab: TabId) => {
@@ -447,16 +447,16 @@ export default function App() {
 
           {/* Main content */}
           <div className="flex-1 flex flex-col overflow-hidden">
-            <header className={`relative z-[100] h-16 border-b flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-5 lg:px-6 ${currentThemeDef.headerBgClass} backdrop-blur-xl`}>
+            <header className={`relative z-[100] h-12 shrink-0 border-b flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-5 lg:px-6 ${currentThemeDef.headerBgClass}`}>
               <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                 <button
                   onClick={() => setSidebarOpen(true)}
-                  className="lg:hidden p-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                  className="lg:hidden p-1.5 rounded-md hover:bg-zinc-100 dark:hover:bg-[#202026] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
                   aria-label="Open navigation menu"
                 >
-                  <Menu size={20} />
+                  <Menu size={18} strokeWidth={1.75} />
                 </button>
-                <h1 className="text-sm font-semibold capitalize hidden md:block tracking-tight">
+                <h1 className="text-[13px] font-semibold hidden md:block tracking-tight">
                   {activeTab === 'channels'
                     ? 'Channels & Studios'
                     : activeTab === 'community'
@@ -494,48 +494,48 @@ export default function App() {
                 {/* Dedicated Universal YouTube / Premium Link Button */}
                 <button
                   onClick={() => setIsPasteModalOpen(true)}
-                  className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 via-indigo-500 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-bold transition-all shadow-md shadow-indigo-600/20 cursor-pointer shrink-0"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-xs font-medium transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
                   title="Paste any YouTube or YouTube Premium video link to stream ad-free on website"
                 >
-                  <Link2 size={13} className="shrink-0" />
+                  <Link2 size={13} strokeWidth={1.75} className="shrink-0" />
                   <span className="hidden sm:inline">Paste Link</span>
                 </button>
 
                 {/* Live Sync & Cloudflare / APK Reload Pill */}
                 <button
                   onClick={() => setIsLiveSyncModalOpen(true)}
-                  className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 dark:text-emerald-300 text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                  className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#18181C] hover:bg-zinc-100 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-200 text-xs font-medium transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
                   title="Real-time APK & Cloudflare live reload settings"
                 >
                   <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      liveSync.isConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      liveSync.isConnected ? 'bg-[#10B981]' : 'bg-[#F59E0B]'
                     }`}
                   />
-                  <Radio size={12} className="shrink-0 hidden sm:inline" />
+                  <Radio size={12} strokeWidth={1.75} className="shrink-0 hidden sm:inline text-zinc-500 dark:text-zinc-400" />
                   <span className="hidden md:inline">Live Sync</span>
                 </button>
 
                 <button
                   onClick={loadAllCatalogRecords}
-                  className="hidden sm:flex text-xs px-2.5 py-1.5 rounded-lg border border-black/10 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/5 transition-colors font-medium items-center gap-1.5 cursor-pointer shrink-0"
+                  className="hidden sm:flex text-xs px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-white/[0.08] hover:bg-zinc-100 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-300 transition-colors font-medium items-center gap-1.5 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
                   title="Sync and reload catalog"
                 >
-                  <RotateCcw size={13} className="text-emerald-500" />
+                  <RotateCcw size={13} strokeWidth={1.75} className="text-zinc-500 dark:text-zinc-400" />
                   <span className="hidden lg:inline">Sync</span>
                 </button>
                 <NotificationCenter />
                 <ThemeSelector currentTheme={theme} onSelectTheme={setTheme} />
               </div>
             </header>
-            <main className="relative z-10 isolate flex-1 overflow-y-auto p-3 sm:p-5 lg:p-7 pb-20 lg:pb-7">
+            <main className="relative z-10 isolate flex-1 overflow-y-auto p-3 sm:p-5 lg:p-6 pb-20 lg:pb-6">
               <Suspense fallback={<PageLoader />}>
                 {renderContent()}
               </Suspense>
             </main>
 
-            {/* Mobile Bottom Navigation Bar (1-Thumb Easy Navigation for All Phones & Tablets) */}
-            <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-[#0c0d18]/95 backdrop-blur-xl border-t border-slate-200 dark:border-white/10 px-2 flex items-center justify-around shadow-2xl">
+            {/* Mobile Bottom Navigation Bar */}
+            <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white dark:bg-[#141417] border-t border-zinc-200 dark:border-white/[0.08] px-1 flex items-center justify-around">
               {mobileBottomNavItems.map((item) => {
                 const isActive = activeTab === item.id;
                 return (
@@ -545,13 +545,13 @@ export default function App() {
                       setActiveTab(item.id);
                       setSidebarOpen(false);
                     }}
-                    className={`flex flex-col items-center justify-center flex-1 h-full py-1 text-center transition-all cursor-pointer ${
+                    className={`flex flex-col items-center justify-center flex-1 h-full py-1 text-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF] ${
                       isActive
-                        ? 'text-indigo-600 dark:text-indigo-400 font-bold'
-                        : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white font-medium'
+                        ? 'text-[#0D99FF] font-semibold'
+                        : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 font-medium'
                     }`}
                   >
-                    <div className={`p-1 rounded-xl transition-all ${isActive ? 'bg-indigo-500/15 scale-110' : ''}`}>
+                    <div className={`px-2 py-0.5 rounded-md ${isActive ? 'bg-[#0D99FF]/10' : ''}`}>
                       {item.icon}
                     </div>
                     <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[64px]">{item.label}</span>
@@ -616,12 +616,12 @@ export default function App() {
 
       {/* Floating Auto-Reload Live Update Banner */}
       {liveSync.updateBanner && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100001] px-4 py-2.5 rounded-2xl bg-emerald-950/95 border border-emerald-400/50 text-emerald-100 text-xs font-bold shadow-2xl flex items-center gap-2.5 backdrop-blur-xl animate-in slide-in-from-top-3 duration-200">
-          <RotateCcw size={14} className="text-emerald-400 animate-spin shrink-0" />
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100001] px-3.5 py-2 rounded-lg bg-[#18181C] border border-white/[0.12] text-zinc-100 text-xs font-medium shadow-md flex items-center gap-2 animate-in slide-in-from-top-3 duration-200">
+          <RotateCcw size={13} strokeWidth={1.75} className="text-[#10B981] animate-spin shrink-0" />
           <span>{liveSync.updateBanner}</span>
           <button
             onClick={liveSync.dismissUpdateBanner}
-            className="text-emerald-300/70 hover:text-white ml-1 cursor-pointer"
+            className="text-zinc-400 hover:text-white ml-1 cursor-pointer"
           >
             ✕
           </button>

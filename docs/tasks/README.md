@@ -15,6 +15,7 @@ This directory maintains one dedicated Markdown specification for every complete
 | [TASK_09_COMMUNITY_FEED_AND_STUDY_ROOMS.md](./TASK_09_COMMUNITY_FEED_AND_STUDY_ROOMS.md) | Build-in-Public demos feed, System Design/DSA challenges & Co-Watch Study Rooms | `communityFeedStore.ts`, `CommunityFeedView.tsx` |
 | [TASK_10_INDIA_REGIONAL_LANGUAGE_HUBS.md](./TASK_10_INDIA_REGIONAL_LANGUAGE_HUBS.md) | 31 verified regional tutorials across Hindi/Hinglish, Tamil, Telugu, Bengali & Marathi | `indianTechHubs.ts`, `RegionalHubBanner.tsx` |
 | [TASK_11_SIGNED_APK_AND_DEEP_LINK_INTENTS.md](./TASK_11_SIGNED_APK_AND_DEEP_LINK_INTENTS.md) | Signed APK release workflow, Gradle caching, Android App Links & YouTube Share intents | `.github/workflows/build-apk.yml`, `capacitor.config.ts` |
+| [TASK_12_STITCH_FIGMA_UI_REDESIGN.md](./TASK_12_STITCH_FIGMA_UI_REDESIGN.md) | Stitch + Figma Studio UI skill & precision workspace redesign | `.agents/skills/stitch-figma-ui/SKILL.md`, `App.tsx`, `Sidebar.tsx`, `ChannelHub.tsx` |
 
 ## Verification Commands
 ```bash
