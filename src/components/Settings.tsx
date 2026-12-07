@@ -2,6 +2,7 @@ import { ThemeMode } from '../types';
 import { THEMES } from '../themeConfig';
 import { AlertTriangle, Download, Github, BookOpen, Trash2, Palette, Check } from 'lucide-react';
 import { downloadExtensionZip } from '../utils/extensionZip';
+import { AuthSyncPanel } from './AuthSyncPanel';
 
 interface SettingsProps {
   onClear: () => void;
@@ -21,8 +22,11 @@ export function Settings({ onClear, theme, onToggleTheme }: SettingsProps) {
       {/* Header */}
       <div>
         <h2 className="text-2xl font-bold">Settings</h2>
-        <p className="text-sm text-gray-500 mt-1">Configure your extension preferences</p>
+        <p className="text-sm text-gray-500 mt-1">Configure your extension preferences and cloud sync account</p>
       </div>
+
+      {/* Cloud Authentication & Persistent DB Sync */}
+      <AuthSyncPanel />
 
       {/* Appearance & Themes (Vibrant Redesign) */}
       <div className="rounded-2xl border border-indigo-500/20 bg-gradient-to-br from-indigo-950/20 via-slate-900/60 to-purple-950/20 p-6 shadow-xl backdrop-blur-xl">

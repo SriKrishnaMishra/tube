@@ -18,6 +18,7 @@ const ContentBrowser = lazy(() => import('./components/ContentBrowser').then((m)
 const AIRecommendations = lazy(() => import('./components/AIRecommendations').then((m) => ({ default: m.AIRecommendations })));
 const RoadmapBuilder = lazy(() => import('./components/RoadmapBuilder').then((m) => ({ default: m.RoadmapBuilder })));
 const FlashcardsView = lazy(() => import('./components/FlashcardsView').then((m) => ({ default: m.FlashcardsView })));
+const CommunityFeedView = lazy(() => import('./components/CommunityFeedView').then((m) => ({ default: m.CommunityFeedView })));
 const VideoPlayerModal = lazy(() => import('./components/VideoPlayerModal').then((m) => ({ default: m.VideoPlayerModal })));
 const PasteLinkModal = lazy(() => import('./components/PasteLinkModal').then((m) => ({ default: m.PasteLinkModal })));
 const LiveSyncModal = lazy(() => import('./components/LiveSyncModal').then((m) => ({ default: m.LiveSyncModal })));
@@ -38,15 +39,15 @@ import {
 } from './universalYouTubeSearch';
 import { getStoredCustomVideos, CUSTOM_VIDEOS_UPDATED_EVENT } from './utils/customVideoStorage';
 import { useLiveSync } from './utils/liveSync';
-import { Menu, RotateCcw, Sun, Moon, Tv, Map, Search, Sparkles, LayoutDashboard, Link2, Radio, Brain } from 'lucide-react';
+import { Menu, RotateCcw, Sun, Moon, Tv, Map, Search, Sparkles, Link2, Radio, Brain, Users } from 'lucide-react';
 
 const mobileBottomNavItems: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'channels', label: 'Studios', icon: <Tv size={18} /> },
+  { id: 'community', label: 'Community', icon: <Users size={18} /> },
   { id: 'roadmaps', label: 'Roadmaps', icon: <Map size={18} /> },
   { id: 'flashcards', label: 'Cards', icon: <Brain size={18} /> },
-  { id: 'browser', label: 'Browse', icon: <Search size={18} /> },
   { id: 'recommendations', label: 'AI Curate', icon: <Sparkles size={18} /> },
-  { id: 'dashboard', label: 'Stats', icon: <LayoutDashboard size={18} /> },
+  { id: 'browser', label: 'Browse', icon: <Search size={18} /> },
 ];
 
 export default function App() {
@@ -165,10 +166,13 @@ export default function App() {
     return () => window.removeEventListener(CUSTOM_VIDEOS_UPDATED_EVENT, handleCustomVideosUpdated);
   }, []);
 
-  // Auto-merge ?profileSync= cross-device token if opened via Portable Sync Link
+  // Auto-merge ?profileSync= cross-device token & ?room= Co-Watch Study Room deep link
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
+    if (params.get('room')) {
+      setActiveTab('community');
+    }
     const syncToken = params.get('profileSync');
     if (syncToken) {
       try {
@@ -330,6 +334,13 @@ export default function App() {
         );
       case 'landing':
         return <LandingHero onGetStarted={() => setActiveTab('dashboard')} />;
+      case 'community':
+        return (
+          <CommunityFeedView
+            records={filteredRecords}
+            onPlayInModal={(rec) => setActiveModalVideo(rec)}
+          />
+        );
       case 'roadmaps':
         return (
           <RoadmapBuilder
@@ -448,6 +459,8 @@ export default function App() {
                 <h1 className="text-sm font-semibold capitalize hidden md:block tracking-tight">
                   {activeTab === 'channels'
                     ? 'Channels & Studios'
+                    : activeTab === 'community'
+                    ? 'Community & Study Rooms'
                     : activeTab === 'roadmaps'
                     ? 'Curriculum Roadmaps'
                     : activeTab === 'flashcards'

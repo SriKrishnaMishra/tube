@@ -14,6 +14,7 @@ import {
   Tv,
   Map,
   Brain,
+  Users,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -24,6 +25,7 @@ interface SidebarProps {
 
 const navItems: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'channels', label: 'Channels & Studios', icon: <Tv size={18} className="text-rose-400" /> },
+  { id: 'community', label: 'Community & Rooms', icon: <Users size={18} className="text-indigo-400" /> },
   { id: 'roadmaps', label: 'Curriculum Roadmaps', icon: <Map size={18} className="text-amber-400" /> },
   { id: 'flashcards', label: 'Flashcards & Readiness', icon: <Brain size={18} className="text-indigo-400" /> },
   { id: 'browser', label: 'Content Browser', icon: <Search size={18} className="text-cyan-400" /> },

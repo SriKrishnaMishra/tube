@@ -10,6 +10,11 @@ This directory maintains one dedicated Markdown specification for every complete
 | [TASK_04_INTERACTIVE_TRANSCRIPTS_AND_AI_STUDY.md](./TASK_04_INTERACTIVE_TRANSCRIPTS_AND_AI_STUDY.md) | Searchable captions, chapters, transcript-grounded Groq AI summaries & Flashcards | `FlashcardsView.tsx`, `flashcardStorage.ts`, `/api/youtube/transcript` |
 | [TASK_05_CROSS_DEVICE_AND_MOBILE_REALTIME_SYNC.md](./TASK_05_CROSS_DEVICE_AND_MOBILE_REALTIME_SYNC.md) | Cross-device sync codes/links, mobile foreground recovery, SSE/polling & phone notifications | `liveSync.ts`, `cloudSync.ts`, `LiveSyncModal.tsx`, `NotificationCenter.tsx` |
 | [TASK_06_SOCIAL_COMMUNITY_AND_PERFORMANCE_V2.md](./TASK_06_SOCIAL_COMMUNITY_AND_PERFORMANCE_V2.md) | Creator Follow, Bharat/Global filters, Community Q&A, lazy chunking, SEO & smoke tests | `socialStore.ts`, `ErrorBoundary.tsx`, `vite.config.js`, `smoke-test.mjs` |
+| [TASK_07_SUPABASE_AUTH_AND_CLOUD_DB.md](./TASK_07_SUPABASE_AUTH_AND_CLOUD_DB.md) | Optional Supabase Google OAuth / Magic Link auth & Postgres RLS cloud persistence | `supabaseClient.ts`, `AuthSyncPanel.tsx`, `supabase/schema.sql`, `.env.example` |
+| [TASK_08_PERFORMANCE_PAGINATION_AND_CONTRAST.md](./TASK_08_PERFORMANCE_PAGINATION_AND_CONTRAST.md) | Lazy catalog helper, 24-card pagination, keyboard accessibility & light-mode contrast fixes | `lazyCatalog.ts`, `ContentBrowser.tsx`, `AIRecommendations.tsx`, `Dashboard.tsx` |
+| [TASK_09_COMMUNITY_FEED_AND_STUDY_ROOMS.md](./TASK_09_COMMUNITY_FEED_AND_STUDY_ROOMS.md) | Build-in-Public demos feed, System Design/DSA challenges & Co-Watch Study Rooms | `communityFeedStore.ts`, `CommunityFeedView.tsx` |
+| [TASK_10_INDIA_REGIONAL_LANGUAGE_HUBS.md](./TASK_10_INDIA_REGIONAL_LANGUAGE_HUBS.md) | 31 verified regional tutorials across Hindi/Hinglish, Tamil, Telugu, Bengali & Marathi | `indianTechHubs.ts`, `RegionalHubBanner.tsx` |
+| [TASK_11_SIGNED_APK_AND_DEEP_LINK_INTENTS.md](./TASK_11_SIGNED_APK_AND_DEEP_LINK_INTENTS.md) | Signed APK release workflow, Gradle caching, Android App Links & YouTube Share intents | `.github/workflows/build-apk.yml`, `capacitor.config.ts` |
 
 ## Verification Commands
 ```bash

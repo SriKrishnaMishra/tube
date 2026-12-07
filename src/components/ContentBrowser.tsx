@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   Search,
   Filter,
@@ -36,6 +36,8 @@ interface ContentBrowserProps {
   onRestoreRecord?: (id: string) => void;
 }
 
+const PAGE_SIZE = 24;
+
 const COMMON_ALIASES: Record<string, string[]> = {
   '100s': ['100', 'seconds', '100s', '100 seconds'],
   '100seconds': ['100', 'seconds', '100s', '100 seconds'],
@@ -63,6 +65,7 @@ export function ContentBrowser({
   const [selectedChannel, setSelectedChannel] = useState<string>('');
   const [selectedDuration, setSelectedDuration] = useState<string>('');
   const [showFilters, setShowFilters] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [dateFilter, setDateFilter] = useState<DateFilterState>({
     preset: 'all',
     recencyWeight: 0.5,
@@ -342,6 +345,17 @@ export function ContentBrowser({
   }, [filtered.length, search, deletedSet]);
 
   const displayRecords = filtered.length > 0 ? filtered : fallbackCards;
+
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [search, selectedDomain, selectedCategory, selectedChannel, selectedDuration, dateFilter]);
+
+  const visibleRecords = useMemo(
+    () => displayRecords.slice(0, visibleCount),
+    [displayRecords, visibleCount]
+  );
+  const remainingCount = Math.max(0, displayRecords.length - visibleRecords.length);
+  const nextBatchCount = Math.min(PAGE_SIZE, remainingCount);
 
   const clearFilters = () => {
     setSearch('');
@@ -687,14 +701,14 @@ export function ContentBrowser({
       ) : (
         <div className="space-y-4">
           {filtered.length === 0 && fallbackCards.length > 0 && (
-            <div className="p-3.5 rounded-2xl bg-indigo-950/40 border border-indigo-500/40 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+            <div className="p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-500/40 text-slate-900 dark:text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
               <div className="flex items-center gap-2.5">
-                <Sparkles size={16} className="text-amber-400 shrink-0" />
+                <Sparkles size={16} className="text-amber-500 dark:text-amber-400 shrink-0" />
                 <div>
-                  <p className="text-xs font-bold text-white">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
                     Direct YouTube Matches for &ldquo;{search}&rdquo; ({fallbackCards.length} curated masterclasses)
                   </p>
-                  <p className="text-[11px] text-gray-300">
+                  <p className="text-[11px] text-slate-600 dark:text-gray-300">
                     Instantly matched curated high-relevance video courses from YouTube.
                   </p>
                 </div>
@@ -711,27 +725,33 @@ export function ContentBrowser({
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {displayRecords.map((record) => {
-              const youtubeUrl =
-                record.url ||
-                `https://www.youtube.com/watch?v=${record.videoId}`;
-
+            {visibleRecords.map((record) => {
               const progress = getWatchProgress(record.videoId);
               const isResumable = progress && progress.currentTime > 5 && !progress.completed;
+              const triggerPlay = () => {
+                if (onPlayInModal) onPlayInModal(record);
+              };
 
               return (
                 <div
                   key={record.id}
                   className="group rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#11131c] hover:border-indigo-500/40 dark:hover:border-indigo-500/40 hover:shadow-xl transition-all duration-200 flex flex-col justify-between overflow-hidden"
                 >
-                  <div>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Play ${record.title}`}
+                    onClick={triggerPlay}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        triggerPlay();
+                      }
+                    }}
+                    className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-inset rounded-t-xl"
+                  >
                     {/* 16:9 Cinema Thumbnail */}
-                    <div
-                      onClick={() => {
-                        if (onPlayInModal) onPlayInModal(record);
-                      }}
-                      className="w-full aspect-video bg-black overflow-hidden relative cursor-pointer"
-                    >
+                    <div className="w-full aspect-video bg-black overflow-hidden relative">
                       <img
                         src={getVideoThumbnail(record)}
                         alt={record.title}
@@ -774,10 +794,7 @@ export function ContentBrowser({
                     <div className="p-3.5 pb-2">
                       {/* Title */}
                       <h3
-                        onClick={() => {
-                          if (onPlayInModal) onPlayInModal(record);
-                        }}
-                        className="text-xs sm:text-sm font-semibold line-clamp-2 text-slate-900 dark:text-zinc-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors leading-snug cursor-pointer"
+                        className="text-xs sm:text-sm font-semibold line-clamp-2 text-slate-900 dark:text-zinc-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors leading-snug"
                         title={record.title}
                       >
                         {record.title}
@@ -826,6 +843,22 @@ export function ContentBrowser({
               );
             })}
           </div>
+
+          {remainingCount > 0 && (
+            <div className="flex flex-col items-center gap-2 pt-3 pb-2">
+              <p className="text-xs text-slate-600 dark:text-gray-400">
+                Showing <span className="font-semibold text-slate-900 dark:text-white">{visibleRecords.length}</span> of{' '}
+                <span className="font-semibold text-slate-900 dark:text-white">{displayRecords.length}</span> videos
+              </p>
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-500/25 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+              >
+                Show More (+{nextBatchCount})
+              </button>
+            </div>
+          )}
         </div>
       )}
 

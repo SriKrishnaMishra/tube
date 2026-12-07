@@ -43,6 +43,7 @@ import {
 } from '../utils/watchHistory';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 import { saveCustomVideo, PLAYLISTS_UPDATED_EVENT } from '../utils/customVideoStorage';
+import { RegionalHubBanner } from './RegionalHubBanner';
 import {
   getFollowedChannelIds,
   toggleFollowChannel,
@@ -1624,6 +1625,9 @@ export function ChannelHub({
           </button>
         ))}
       </div>
+
+      {/* India Regional Tech Hubs (Hindi/Hinglish, Tamil, Telugu, Bengali, Marathi) */}
+      <RegionalHubBanner onPlayInModal={onPlayInModal} />
 
       {/* Continue Watching / In-Progress Videos Shelf */}
       {watchHistory.length > 0 && (

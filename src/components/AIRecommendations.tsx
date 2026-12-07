@@ -33,6 +33,7 @@ import {
   Cloud,
   Terminal,
   Lock,
+  AlertCircle,
 } from 'lucide-react';
 import {
   DashboardStats,
@@ -49,6 +50,7 @@ import { DateFilterBar } from './DateFilterBar';
 import { DOMAINS, getCategoryById } from '../taxonomy';
 import { formatDuration } from '../utils/watchHistory';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
+import { searchUniversalYouTube } from '../universalYouTubeSearch';
 
 interface AIRecommendationsProps {
   stats: DashboardStats | null;
@@ -347,7 +349,14 @@ export function AIRecommendations({
   // Groq Live Assistant State
   const [groqGoal, setGroqGoal] = useState<string>('I want to master Agentic AI, LangGraph, and RAG with Krish Naik');
   const [groqLoading, setGroqLoading] = useState<boolean>(false);
+  const [groqError, setGroqError] = useState<string | null>(null);
+  const [lastGroqPrompt, setLastGroqPrompt] = useState<string>('');
   const [groqResult, setGroqResult] = useState<GroqCurateResult | null>(null);
+
+  // Roadmap Step Dynamic Resolution State (avoids blind fallback to records[0])
+  const [resolvedStepVideos, setResolvedStepVideos] = useState<Record<string, ContentRecord>>({});
+  const [resolvingStepKey, setResolvingStepKey] = useState<string | null>(null);
+  const [roadmapStepError, setRoadmapStepError] = useState<string | null>(null);
 
   const [interactions, setInteractions] = useState<UserInteraction[]>([]);
   const [likedVideoIds, setLikedVideoIds] = useState<Set<string>>(new Set());
@@ -431,10 +440,46 @@ export function AIRecommendations({
     const goalText = customPrompt || groqGoal;
     if (!goalText.trim()) return;
     setGroqLoading(true);
+    setGroqError(null);
+    setLastGroqPrompt(goalText);
 
     try {
-      // Send the top 35 records to Groq for ranking
-      const candidates = records.slice(0, 35).map((r) => ({
+      // Pre-filter candidate videos by active topic chip, domain, and subcategory before slicing top 35
+      let candidatePool = topicFilteredRecords;
+      if (selectedDomain !== 'all') {
+        const domainMatches = candidatePool.filter(
+          (r) => (r.domain || '').toLowerCase() === selectedDomain.toLowerCase()
+        );
+        if (domainMatches.length > 0) {
+          candidatePool = domainMatches;
+        }
+      }
+      if (selectedSubcategoryId !== undefined) {
+        const subMatches = candidatePool.filter((r) => r.subcategoryId === selectedSubcategoryId);
+        if (subMatches.length > 0) {
+          candidatePool = subMatches;
+        }
+      }
+      if (candidatePool.length === 0) {
+        candidatePool = records;
+      }
+
+      const goalTerms = goalText
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((term) => term.length > 2);
+      const prioritizedPool =
+        goalTerms.length > 0 && candidatePool.length > 35
+          ? [...candidatePool].sort((a, b) => {
+              const scoreCandidate = (rec: ContentRecord) => {
+                const haystack = `${rec.title} ${rec.channel} ${rec.category} ${rec.domain || ''} ${(rec.tags || []).join(' ')}`.toLowerCase();
+                return goalTerms.reduce((acc, term) => (haystack.includes(term) ? acc + 1 : acc), 0);
+              };
+              return scoreCandidate(b) - scoreCandidate(a);
+            })
+          : candidatePool;
+
+      const candidates = prioritizedPool.slice(0, 35).map((r) => ({
         id: r.id,
         videoId: r.videoId,
         title: r.title,
@@ -457,12 +502,33 @@ export function AIRecommendations({
         }),
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        setGroqResult(data);
+      if (!res.ok) {
+        let errorMessage = `Groq AI curation failed (HTTP ${res.status}).`;
+        try {
+          const errPayload = await res.json();
+          if (errPayload?.error || errPayload?.detail || errPayload?.message) {
+            errorMessage = errPayload.error || errPayload.detail || errPayload.message;
+          }
+        } catch {
+          // Non-JSON error response
+        }
+        setGroqError(errorMessage);
+        return;
       }
+
+      const data = await res.json();
+      if (!data || !Array.isArray(data.recommendations)) {
+        setGroqError('Received an invalid response format from Groq AI curation.');
+        return;
+      }
+      setGroqResult(data);
     } catch (err) {
       console.warn('Groq curate fetch error:', err);
+      setGroqError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to reach Groq AI curation service. Please check your connection and retry.'
+      );
     } finally {
       setGroqLoading(false);
     }
@@ -538,6 +604,90 @@ export function AIRecommendations({
     return ROLE_ROADMAPS.find((r) => r.id === selectedRoadmapId) || ROLE_ROADMAPS[0];
   }, [selectedRoadmapId]);
 
+  const findRoadmapStepMatch = (step: RoleRoadmap['steps'][number], stepKey: string): ContentRecord | undefined => {
+    if (resolvedStepVideos[stepKey]) return resolvedStepVideos[stepKey];
+    const exactMatch = records.find((r) => r.videoId === step.suggestedVideoId);
+    if (exactMatch) return exactMatch;
+    const queryWords = step.searchQuery
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((w) => w.length > 3);
+    return records.find(
+      (r) =>
+        r.channel.toLowerCase() === step.creator.toLowerCase() &&
+        queryWords.some((w) => r.title.toLowerCase().includes(w))
+    );
+  };
+
+  // Proactively resolve missing roadmap step video IDs via searchUniversalYouTube
+  useEffect(() => {
+    if (activeMainTab !== 'roadmaps') return;
+    let cancelled = false;
+
+    const missingSteps = selectedRoadmap.steps.filter((st) => {
+      const stepKey = `${selectedRoadmap.id}-${st.stepNumber}`;
+      return !findRoadmapStepMatch(st, stepKey);
+    });
+
+    if (missingSteps.length === 0) return;
+
+    (async () => {
+      for (const st of missingSteps) {
+        if (cancelled) break;
+        const stepKey = `${selectedRoadmap.id}-${st.stepNumber}`;
+        try {
+          let results = await searchUniversalYouTube(st.searchQuery);
+          if ((!results || results.length === 0) && st.suggestedVideoId) {
+            results = await searchUniversalYouTube(st.suggestedVideoId);
+          }
+          if (!cancelled && results && results.length > 0) {
+            setResolvedStepVideos((prev) => (prev[stepKey] ? prev : { ...prev, [stepKey]: results[0] }));
+          }
+        } catch {
+          // On-click resolver will retry if needed
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMainTab, selectedRoadmap, records]);
+
+  const handlePlayRoadmapStep = async (
+    step: RoleRoadmap['steps'][number],
+    stepKey: string,
+    existingMatch?: ContentRecord
+  ) => {
+    if (!onPlayInModal) return;
+    setRoadmapStepError(null);
+    if (existingMatch) {
+      handleRecordView(existingMatch);
+      onPlayInModal(existingMatch);
+      return;
+    }
+
+    setResolvingStepKey(stepKey);
+    try {
+      let results = await searchUniversalYouTube(step.searchQuery);
+      if ((!results || results.length === 0) && step.suggestedVideoId) {
+        results = await searchUniversalYouTube(step.suggestedVideoId);
+      }
+      if (results && results.length > 0) {
+        const resolved = results[0];
+        setResolvedStepVideos((prev) => ({ ...prev, [stepKey]: resolved }));
+        handleRecordView(resolved);
+        onPlayInModal(resolved);
+      } else {
+        setRoadmapStepError(`Could not resolve a playable video for "${step.title}".`);
+      }
+    } catch {
+      setRoadmapStepError(`Failed to resolve "${step.title}". Please try again.`);
+    } finally {
+      setResolvingStepKey(null);
+    }
+  };
+
   // Topic-filtered records for current view
   const topicFilteredRecords = useMemo(() => {
     if (selectedTopicChip === 'all') return records;
@@ -572,62 +722,62 @@ export function AIRecommendations({
       id: 'hybrid',
       label: 'Hybrid AI Engine',
       desc: 'Content + Affinity + Recency',
-      icon: <Zap size={18} className="text-indigo-400" />,
+      icon: <Zap size={18} className="text-indigo-500 dark:text-indigo-400" />,
       tag: '⚡ 4-Layer Blend',
       activeClass:
         'bg-gradient-to-br from-indigo-600 via-purple-600 to-indigo-700 text-white shadow-xl shadow-indigo-500/30 border-indigo-400 ring-2 ring-indigo-400/30',
       inactiveClass:
-        'bg-gradient-to-br from-indigo-950/40 to-slate-900/60 border-indigo-500/20 text-gray-300 hover:border-indigo-400/50 hover:bg-indigo-950/60',
+        'bg-white dark:bg-gradient-to-br dark:from-indigo-950/40 dark:to-slate-900/60 border-indigo-200 dark:border-indigo-500/20 text-slate-700 dark:text-gray-300 hover:border-indigo-400 dark:hover:border-indigo-400/50 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/60 shadow-sm dark:shadow-none',
     },
     {
       id: 'affinity',
       label: 'Category Affinity',
       desc: 'Discovers related tech graph',
-      icon: <LinkIcon size={18} className="text-cyan-400" />,
+      icon: <LinkIcon size={18} className="text-cyan-500 dark:text-cyan-400" />,
       tag: '🌐 Knowledge Graph',
       activeClass:
         'bg-gradient-to-br from-cyan-600 via-blue-600 to-teal-600 text-white shadow-xl shadow-cyan-500/30 border-cyan-400 ring-2 ring-cyan-400/30',
       inactiveClass:
-        'bg-gradient-to-br from-cyan-950/40 to-slate-900/60 border-cyan-500/20 text-gray-300 hover:border-cyan-400/50 hover:bg-cyan-950/60',
+        'bg-white dark:bg-gradient-to-br dark:from-cyan-950/40 dark:to-slate-900/60 border-cyan-200 dark:border-cyan-500/20 text-slate-700 dark:text-gray-300 hover:border-cyan-400 dark:hover:border-cyan-400/50 hover:bg-cyan-50/50 dark:hover:bg-cyan-950/60 shadow-sm dark:shadow-none',
     },
     {
       id: 'collaborative',
       label: 'User Interactions',
       desc: 'Favors liked & saved topics',
-      icon: <Users size={18} className="text-pink-400" />,
+      icon: <Users size={18} className="text-pink-500 dark:text-pink-400" />,
       tag: '❤️ Personalized',
       activeClass:
         'bg-gradient-to-br from-pink-600 via-rose-600 to-purple-600 text-white shadow-xl shadow-pink-500/30 border-pink-400 ring-2 ring-pink-400/30',
       inactiveClass:
-        'bg-gradient-to-br from-pink-950/40 to-slate-900/60 border-pink-500/20 text-gray-300 hover:border-pink-400/50 hover:bg-pink-950/60',
+        'bg-white dark:bg-gradient-to-br dark:from-pink-950/40 dark:to-slate-900/60 border-pink-200 dark:border-pink-500/20 text-slate-700 dark:text-gray-300 hover:border-pink-400 dark:hover:border-pink-400/50 hover:bg-pink-50/50 dark:hover:bg-pink-950/60 shadow-sm dark:shadow-none',
     },
     {
       id: 'trending',
       label: 'Trending & Views',
       desc: 'High views & momentum',
-      icon: <Flame size={18} className="text-amber-400" />,
+      icon: <Flame size={18} className="text-amber-500 dark:text-amber-400" />,
       tag: '🔥 High Velocity',
       activeClass:
         'bg-gradient-to-br from-amber-600 via-orange-600 to-red-600 text-white shadow-xl shadow-amber-500/30 border-amber-400 ring-2 ring-amber-400/30',
       inactiveClass:
-        'bg-gradient-to-br from-amber-950/40 to-slate-900/60 border-amber-500/20 text-gray-300 hover:border-amber-400/50 hover:bg-amber-950/60',
+        'bg-white dark:bg-gradient-to-br dark:from-amber-950/40 dark:to-slate-900/60 border-amber-200 dark:border-amber-500/20 text-slate-700 dark:text-gray-300 hover:border-amber-400 dark:hover:border-amber-400/50 hover:bg-amber-50/50 dark:hover:bg-amber-950/60 shadow-sm dark:shadow-none',
     },
   ];
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Header & Controls Bar */}
-      <div className="relative z-30 flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-3xl bg-gradient-to-r from-indigo-950/60 via-purple-950/40 to-slate-950/70 border border-indigo-500/30 backdrop-blur-xl shadow-2xl">
+      <div className="relative z-30 flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-3xl bg-gradient-to-r from-indigo-50 via-purple-50/80 to-white dark:from-indigo-950/60 dark:via-purple-950/40 dark:to-slate-950/70 border border-indigo-200 dark:border-indigo-500/30 backdrop-blur-xl shadow-lg dark:shadow-2xl">
         <div>
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-emerald-500 via-teal-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-emerald-500/30">
               <Sparkles size={24} className="text-white animate-pulse" />
             </div>
             <div>
-              <h2 className="text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white via-indigo-100 to-purple-200">
+              <h2 className="text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-slate-900 via-indigo-800 to-purple-800 dark:from-white dark:via-indigo-100 dark:to-purple-200">
                 Topic-Wise Custom Recommendations
               </h2>
-              <p className="text-xs text-indigo-200/90 mt-0.5">
+              <p className="text-xs text-indigo-700 dark:text-indigo-200/90 mt-0.5">
                 Curated Software Developer & AI/ML Masterclasses • 100% Ad-Free In-Portal Stream • Zero Redirection
               </p>
             </div>
@@ -635,13 +785,13 @@ export function AIRecommendations({
         </div>
 
         {/* View Mode Switcher Pills */}
-        <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-black/60 border border-white/10 shrink-0 self-start md:self-auto flex-wrap">
+        <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-100 dark:bg-black/60 border border-slate-200 dark:border-white/10 shrink-0 self-start md:self-auto flex-wrap">
           <button
             onClick={() => setActiveMainTab('roadmaps')}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
               activeMainTab === 'roadmaps'
                 ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md'
-                : 'text-gray-400 hover:text-white hover:bg-white/5'
+                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
             }`}
           >
             <GraduationCap size={14} />
@@ -653,10 +803,10 @@ export function AIRecommendations({
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
               activeMainTab === 'groq'
                 ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white shadow-md'
-                : 'text-gray-400 hover:text-white hover:bg-white/5'
+                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
             }`}
           >
-            <Bot size={14} className="text-pink-300" />
+            <Bot size={14} className={activeMainTab === 'groq' ? 'text-pink-200' : 'text-pink-600 dark:text-pink-300'} />
             <span>Groq AI Live Curation</span>
           </button>
 
@@ -665,7 +815,7 @@ export function AIRecommendations({
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
               activeMainTab === 'feed'
                 ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-md'
-                : 'text-gray-400 hover:text-white hover:bg-white/5'
+                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
             }`}
           >
             <Zap size={14} />
@@ -685,13 +835,13 @@ export function AIRecommendations({
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 border cursor-pointer ${
                 isSelected
                   ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white border-emerald-400 shadow-md shadow-emerald-500/20'
-                  : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10 hover:border-emerald-400/40'
+                  : 'bg-white dark:bg-white/5 hover:bg-slate-50 dark:hover:bg-white/10 text-slate-700 dark:text-gray-300 border-slate-200 dark:border-white/10 hover:border-emerald-400/50 dark:hover:border-emerald-400/40'
               }`}
             >
               <span>{chip.label}</span>
               <span
                 className={`text-[10px] font-mono px-1.5 py-0.2 rounded-md ${
-                  isSelected ? 'bg-black/30 text-white font-extrabold' : 'bg-white/10 text-gray-400'
+                  isSelected ? 'bg-black/30 text-white font-extrabold' : 'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-gray-400'
                 }`}
               >
                 {chip.count}
@@ -715,21 +865,21 @@ export function AIRecommendations({
                   className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between ${
                     isSelected
                       ? `bg-gradient-to-br ${rm.gradient} border-white/30 text-white shadow-xl shadow-indigo-500/20 ring-2 ring-emerald-400/40`
-                      : 'bg-slate-900/60 border-white/10 text-gray-300 hover:border-white/20 hover:bg-slate-900/90'
+                      : 'bg-white dark:bg-slate-900/60 border-slate-200 dark:border-white/10 text-slate-700 dark:text-gray-300 hover:border-indigo-300 dark:hover:border-white/20 hover:bg-slate-50 dark:hover:bg-slate-900/90 shadow-sm dark:shadow-none'
                   }`}
                 >
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <div className="w-8 h-8 rounded-lg bg-black/40 flex items-center justify-center">
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${isSelected ? 'bg-black/40' : 'bg-slate-100 dark:bg-black/40'}`}>
                         {rm.icon}
                       </div>
-                      <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-md bg-black/40 text-emerald-300">
+                      <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-md ${isSelected ? 'bg-black/40 text-emerald-300' : 'bg-emerald-50 dark:bg-black/40 text-emerald-700 dark:text-emerald-300'}`}>
                         {rm.badge}
                       </span>
                     </div>
-                    <div className="text-xs font-bold text-white leading-tight">{rm.title}</div>
+                    <div className={`text-xs font-bold leading-tight ${isSelected ? 'text-white' : 'text-slate-900 dark:text-white'}`}>{rm.title}</div>
                   </div>
-                  <div className="text-[10px] text-gray-300 mt-2 font-medium">
+                  <div className={`text-[10px] mt-2 font-medium ${isSelected ? 'text-white/90' : 'text-slate-600 dark:text-gray-300'}`}>
                     {rm.steps.length} Sequential Steps
                   </div>
                 </button>
@@ -738,17 +888,17 @@ export function AIRecommendations({
           </div>
 
           {/* Active Roadmap Detailed Curriculum Shelf */}
-          <div className="p-6 rounded-3xl border border-white/10 bg-slate-900/70 backdrop-blur-xl shadow-2xl">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 mb-5 border-b border-white/10">
+          <div className="p-6 rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/80 backdrop-blur-xl shadow-lg dark:shadow-2xl">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 mb-5 border-b border-slate-200 dark:border-white/10">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-extrabold uppercase">
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 text-[10px] font-extrabold uppercase">
                     Step-by-Step Curriculum
                   </span>
-                  <span className="text-xs text-gray-400 font-medium">Curated for 100% In-Portal Streaming</span>
+                  <span className="text-xs text-slate-600 dark:text-gray-400 font-medium">Curated for 100% In-Portal Streaming</span>
                 </div>
-                <h3 className="text-xl font-black text-white mt-1">{selectedRoadmap.title}</h3>
-                <p className="text-xs text-gray-300 mt-0.5 max-w-2xl">{selectedRoadmap.description}</p>
+                <h3 className="text-xl font-black text-slate-900 dark:text-white mt-1">{selectedRoadmap.title}</h3>
+                <p className="text-xs text-slate-600 dark:text-gray-300 mt-0.5 max-w-2xl">{selectedRoadmap.description}</p>
               </div>
 
               <div className="flex items-center gap-2">
@@ -766,52 +916,69 @@ export function AIRecommendations({
               </div>
             </div>
 
+            {roadmapStepError && (
+              <div className="mb-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-500/40 text-xs text-rose-800 dark:text-rose-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertCircle size={15} className="text-rose-600 dark:text-rose-400 shrink-0" />
+                  <span>{roadmapStepError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRoadmapStepError(null)}
+                  className="text-rose-700 dark:text-rose-300 font-semibold hover:underline cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
             {/* Curriculum Step Cards */}
             <div className="space-y-4">
               {selectedRoadmap.steps.map((st) => {
-                // Find matching video in catalog
-                const matchedRecord = records.find(
-                  (r) =>
-                    r.videoId === st.suggestedVideoId ||
-                    r.title.toLowerCase().includes(st.searchQuery.toLowerCase().split(' ')[0]) ||
-                    (r.tags || []).some((t) => t.toLowerCase() === st.creator.toLowerCase())
-                ) || records[0];
+                const stepKey = `${selectedRoadmap.id}-${st.stepNumber}`;
+                const matchedRecord = findRoadmapStepMatch(st, stepKey);
+                const isResolving = resolvingStepKey === stepKey;
 
                 return (
                   <div
                     key={st.stepNumber}
-                    className="p-4 rounded-2xl border border-white/10 bg-black/40 hover:border-emerald-500/40 hover:bg-black/60 transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 group"
+                    className="p-4 rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-black/40 hover:border-emerald-500/40 hover:bg-emerald-50/40 dark:hover:bg-black/60 transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 group"
                   >
                     <div className="flex items-start gap-4">
-                      <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 font-extrabold flex items-center justify-center shrink-0 text-sm">
+                      <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 font-extrabold flex items-center justify-center shrink-0 text-sm">
                         #{st.stepNumber}
                       </div>
                       <div>
-                        <div className="flex items-center gap-2">
-                          <h4 className="text-sm font-bold text-white group-hover:text-emerald-300 transition-colors">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-emerald-700 dark:group-hover:text-emerald-300 transition-colors">
                             {st.title}
                           </h4>
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-gray-300">
-                            {st.creator}
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-200 dark:bg-white/10 text-slate-700 dark:text-gray-300">
+                            {matchedRecord ? matchedRecord.channel : st.creator}
                           </span>
                         </div>
-                        <p className="text-xs text-gray-400 mt-1">{st.desc}</p>
+                        <p className="text-xs text-slate-600 dark:text-gray-400 mt-1">{st.desc}</p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-3 shrink-0 self-end md:self-auto">
                       <button
-                        onClick={() => {
-                          if (matchedRecord && onPlayInModal) {
-                            handleRecordView(matchedRecord);
-                            onPlayInModal(matchedRecord);
-                          }
-                        }}
-                        className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-lg shadow-emerald-600/20 transition-all cursor-pointer"
+                        onClick={() => handlePlayRoadmapStep(st, stepKey, matchedRecord)}
+                        disabled={isResolving}
+                        className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-60 text-white font-bold text-xs flex items-center gap-1.5 shadow-lg shadow-emerald-600/20 transition-all cursor-pointer"
                         title="Stream masterclass ad-free inside website"
                       >
-                        <Play size={12} fill="white" />
-                        <span>Play on Website</span>
+                        {isResolving ? (
+                          <>
+                            <Loader2 size={12} className="animate-spin" />
+                            <span>Resolving...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Play size={12} fill="white" />
+                            <span>Play on Website</span>
+                          </>
+                        )}
                       </button>
                     </div>
                   </div>
@@ -825,20 +992,20 @@ export function AIRecommendations({
       {/* VIEW 2: Groq AI Live Curation */}
       {activeMainTab === 'groq' && (
         <div className="space-y-6 animate-in fade-in duration-200">
-          <div className="p-6 rounded-3xl border border-purple-500/30 bg-gradient-to-b from-purple-950/40 via-slate-900/80 to-slate-950/90 backdrop-blur-xl shadow-2xl">
+          <div className="p-6 rounded-3xl border border-purple-200 dark:border-purple-500/30 bg-gradient-to-b from-purple-50 via-white to-slate-50 dark:from-purple-950/40 dark:via-slate-900/80 dark:to-slate-950/90 backdrop-blur-xl shadow-lg dark:shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-purple-600/30 border border-purple-400/40 flex items-center justify-center">
-                  <Bot size={20} className="text-purple-300" />
+                <div className="w-9 h-9 rounded-xl bg-purple-100 dark:bg-purple-600/30 border border-purple-300 dark:border-purple-400/40 flex items-center justify-center">
+                  <Bot size={20} className="text-purple-700 dark:text-purple-300" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
                     <span>Groq AI Real-Time Assistant</span>
-                    <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                    <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-500/30">
                       qwen-3.8-27b
                     </span>
                   </h3>
-                  <p className="text-xs text-purple-200/70">
+                  <p className="text-xs text-purple-700 dark:text-purple-200/70">
                     Type your specific career goal, role, or topic to generate an exact curriculum from the 220+ video catalog.
                   </p>
                 </div>
@@ -847,7 +1014,7 @@ export function AIRecommendations({
 
             {/* Quick Prompt Preset Chips */}
             <div className="flex items-center gap-2 overflow-x-auto pb-3 scrollbar-none text-xs">
-              <span className="text-gray-400 font-semibold shrink-0">Quick Goals:</span>
+              <span className="text-slate-600 dark:text-gray-400 font-semibold shrink-0">Quick Goals:</span>
               {[
                 '⚡ Krish Naik Agentic AI, WorkIQ & RAG Masterclass',
                 '💻 Full-Stack Software Engineer with React 19 & FastAPI',
@@ -860,7 +1027,7 @@ export function AIRecommendations({
                     setGroqGoal(preset);
                     handleTriggerGroqCurate(preset);
                   }}
-                  className="px-3 py-1 rounded-xl bg-white/5 hover:bg-purple-600/30 border border-white/10 hover:border-purple-400/40 text-gray-300 hover:text-white transition-colors shrink-0 cursor-pointer"
+                  className="px-3 py-1 rounded-xl bg-white dark:bg-white/5 hover:bg-purple-50 dark:hover:bg-purple-600/30 border border-slate-200 dark:border-white/10 hover:border-purple-400/60 dark:hover:border-purple-400/40 text-slate-700 dark:text-gray-300 hover:text-purple-900 dark:hover:text-white transition-colors shrink-0 cursor-pointer"
                 >
                   {preset}
                 </button>
@@ -877,7 +1044,7 @@ export function AIRecommendations({
                   if (e.key === 'Enter') handleTriggerGroqCurate();
                 }}
                 placeholder="E.g., I want to master AI Agents and LangChain with Krish Naik..."
-                className="flex-1 px-4 py-3 rounded-2xl bg-black/60 border border-white/15 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-purple-500 shadow-inner"
+                className="flex-1 px-4 py-3 rounded-2xl bg-white dark:bg-black/60 border border-slate-300 dark:border-white/15 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-purple-500 shadow-inner"
               />
               <button
                 onClick={() => handleTriggerGroqCurate()}
@@ -898,14 +1065,48 @@ export function AIRecommendations({
               </button>
             </div>
 
+            {/* Inline Error & Retry Banner */}
+            {groqError && (
+              <div
+                role="alert"
+                className="mt-4 p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-500/40 text-xs text-rose-900 dark:text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle size={16} className="text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold text-rose-900 dark:text-white">Groq Curation Unavailable</p>
+                    <p className="text-rose-700 dark:text-rose-200/90 mt-0.5">{groqError}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => handleTriggerGroqCurate(lastGroqPrompt || groqGoal)}
+                    disabled={groqLoading}
+                    className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <RotateCcw size={12} />
+                    <span>Retry</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGroqError(null)}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-100 dark:bg-white/10 hover:bg-rose-200 dark:hover:bg-white/20 text-rose-800 dark:text-rose-200 font-semibold text-xs transition-colors cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Groq Result Display */}
             {groqResult && (
-              <div className="mt-6 pt-6 border-t border-white/10 space-y-4 animate-in fade-in duration-300">
+              <div className="mt-6 pt-6 border-t border-slate-200 dark:border-white/10 space-y-4 animate-in fade-in duration-300">
                 {/* Persona Summary Banner */}
-                <div className="p-4 rounded-2xl bg-purple-900/30 border border-purple-500/30 text-xs text-purple-200 leading-relaxed flex items-start gap-3">
-                  <Sparkles size={18} className="text-purple-400 shrink-0 mt-0.5" />
+                <div className="p-4 rounded-2xl bg-purple-50 dark:bg-purple-900/30 border border-purple-200 dark:border-purple-500/30 text-xs text-purple-900 dark:text-purple-200 leading-relaxed flex items-start gap-3">
+                  <Sparkles size={18} className="text-purple-600 dark:text-purple-400 shrink-0 mt-0.5" />
                   <div>
-                    <span className="font-extrabold text-white">AI Curriculum Rationale: </span>
+                    <span className="font-extrabold text-slate-900 dark:text-white">AI Curriculum Rationale: </span>
                     {groqResult.personaSummary}
                   </div>
                 </div>
@@ -913,11 +1114,11 @@ export function AIRecommendations({
                 {/* Key Skills */}
                 {groqResult.topRoleSkills && groqResult.topRoleSkills.length > 0 && (
                   <div className="flex items-center gap-2 flex-wrap text-xs">
-                    <span className="text-gray-400 font-semibold">Key Competencies:</span>
+                    <span className="text-slate-600 dark:text-gray-400 font-semibold">Key Competencies:</span>
                     {groqResult.topRoleSkills.map((sk) => (
                       <span
                         key={sk}
-                        className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold"
+                        className="px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 font-semibold"
                       >
                         ✓ {sk}
                       </span>
@@ -928,30 +1129,55 @@ export function AIRecommendations({
                 {/* Recommendations Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {groqResult.recommendations.map((gr) => {
-                    const matched = records.find((r) => r.videoId === gr.videoId) || records[0];
+                    const matched =
+                      records.find((r) => r.videoId === gr.videoId) ||
+                      records.find((r) => r.id === gr.videoId) ||
+                      ({
+                        id: `groq-${gr.videoId}`,
+                        videoId: gr.videoId,
+                        title: gr.curriculumStep || `Recommended Video (${gr.videoId})`,
+                        channel: 'DevTube Curated',
+                        domain: selectedDomain !== 'all' ? selectedDomain : 'Software Engineering',
+                        category: 'AI Curation',
+                        subcategoryId: 1,
+                        timestamp: Date.now(),
+                        source: 'search',
+                        url: `https://www.youtube.com/watch?v=${gr.videoId}`,
+                        thumbnailUrl: `https://i.ytimg.com/vi/${gr.videoId}/hqdefault.jpg`,
+                      } as ContentRecord);
+                    const playGroqMatch = () => {
+                      if (onPlayInModal) {
+                        handleRecordView(matched);
+                        onPlayInModal(matched);
+                      }
+                    };
                     return (
                       <div
                         key={gr.videoId + gr.rank}
-                        className="p-4 rounded-2xl border border-white/10 bg-slate-900/80 hover:border-purple-400/50 transition-all flex flex-col justify-between"
+                        className="p-4 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/80 hover:border-purple-400/50 transition-all flex flex-col justify-between shadow-sm dark:shadow-none"
                       >
                         <div>
                           <div className="flex items-center justify-between mb-2">
-                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-purple-50 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-500/30">
                               {gr.curriculumStep || `Step ${gr.rank}`}
                             </span>
-                            <span className="text-[10px] font-bold text-emerald-400">
+                            <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
                               {gr.relevanceScore}% Match
                             </span>
                           </div>
 
                           <div
-                            onClick={() => {
-                              if (onPlayInModal) {
-                                handleRecordView(matched);
-                                onPlayInModal(matched);
+                            role="button"
+                            tabIndex={0}
+                            aria-label={`Play ${matched.title}`}
+                            onClick={playGroqMatch}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                playGroqMatch();
                               }
                             }}
-                            className="relative w-full h-32 rounded-xl bg-black overflow-hidden mb-2.5 cursor-pointer shadow group/thumb"
+                            className="relative w-full h-32 rounded-xl bg-black overflow-hidden mb-2.5 cursor-pointer shadow group/thumb focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
                           >
                             <img
                               src={getVideoThumbnail(matched)}
@@ -967,23 +1193,18 @@ export function AIRecommendations({
                             </div>
                           </div>
 
-                          <h4 className="text-xs font-bold text-white line-clamp-2 mb-1">{matched.title}</h4>
-                          <p className="text-[11px] text-gray-400 mb-2">{matched.channel}</p>
-                          <p className="text-[11px] text-purple-200/80 italic line-clamp-2">{gr.reason}</p>
+                          <h4 className="text-xs font-bold text-slate-900 dark:text-white line-clamp-2 mb-1">{matched.title}</h4>
+                          <p className="text-[11px] text-slate-600 dark:text-gray-400 mb-2">{matched.channel}</p>
+                          <p className="text-[11px] text-purple-700 dark:text-purple-200/80 italic line-clamp-2">{gr.reason}</p>
                         </div>
 
-                        <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between">
-                          <span className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
+                        <div className="mt-3 pt-3 border-t border-slate-100 dark:border-white/10 flex items-center justify-between">
+                          <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1">
                             <ShieldCheck size={12} />
                             Ad-Free
                           </span>
                           <button
-                            onClick={() => {
-                              if (onPlayInModal) {
-                                handleRecordView(matched);
-                                onPlayInModal(matched);
-                              }
-                            }}
+                            onClick={playGroqMatch}
                             className="px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
                           >
                             <Play size={11} fill="white" />
@@ -1016,19 +1237,19 @@ export function AIRecommendations({
                   }`}
                 >
                   <div className="flex items-center justify-between mb-2">
-                    <div className="w-8 h-8 rounded-lg bg-black/30 backdrop-blur-md flex items-center justify-center">
+                    <div className={`w-8 h-8 rounded-lg backdrop-blur-md flex items-center justify-center ${isActive ? 'bg-black/30' : 'bg-slate-100 dark:bg-black/30'}`}>
                       {strat.icon}
                     </div>
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        isActive ? 'bg-white/20 text-white' : 'bg-white/5 text-gray-300'
+                        isActive ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-gray-300'
                       }`}
                     >
                       {strat.tag}
                     </span>
                   </div>
-                  <div className="text-sm font-bold tracking-tight text-white">{strat.label}</div>
-                  <div className={`text-xs mt-1 ${isActive ? 'text-white/80' : 'text-gray-400'}`}>
+                  <div className={`text-sm font-bold tracking-tight ${isActive ? 'text-white' : 'text-slate-900 dark:text-white'}`}>{strat.label}</div>
+                  <div className={`text-xs mt-1 ${isActive ? 'text-white/80' : 'text-slate-600 dark:text-gray-400'}`}>
                     {strat.desc}
                   </div>
                 </button>
@@ -1051,26 +1272,26 @@ export function AIRecommendations({
 
       {/* Recommendations Feed List (Visible across all tabs for fast discovery) */}
       <div className="pt-2">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
           <div className="flex items-center gap-2">
-            <Star size={18} className="text-amber-400 fill-amber-400" />
-            <h3 className="text-base font-bold text-white">
+            <Star size={18} className="text-amber-500 dark:text-amber-400 fill-amber-500 dark:fill-amber-400" />
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
               {selectedTopicChip === 'all'
                 ? `Curated Masterclasses (${recommendations.length} results)`
                 : `${chipsWithCounts.find((c) => c.id === selectedTopicChip)?.label} (${recommendations.length} results)`}
             </h3>
           </div>
-          <span className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20">
+          <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20">
             <ShieldCheck size={13} />
             Plays Ad-Free Inside Website
           </span>
         </div>
 
         {recommendations.length === 0 ? (
-          <div className="text-center py-16 border border-dashed border-indigo-500/30 rounded-3xl bg-indigo-950/10 backdrop-blur-xl space-y-3">
-            <Compass size={36} className="mx-auto text-indigo-400" />
-            <p className="text-base font-bold text-white">Showing latest available masterclasses for this filter</p>
-            <p className="text-xs text-gray-400 max-w-md mx-auto">
+          <div className="text-center py-16 border border-dashed border-indigo-300 dark:border-indigo-500/30 rounded-3xl bg-indigo-50/50 dark:bg-indigo-950/10 backdrop-blur-xl space-y-3">
+            <Compass size={36} className="mx-auto text-indigo-500 dark:text-indigo-400" />
+            <p className="text-base font-bold text-slate-900 dark:text-white">Showing latest available masterclasses for this filter</p>
+            <p className="text-xs text-slate-600 dark:text-gray-400 max-w-md mx-auto">
               Reset your date filter to view the entire authentic catalog across all 57 categories.
             </p>
             <button
@@ -1090,16 +1311,20 @@ export function AIRecommendations({
             {recommendations.map((rec) => {
               const isLiked = likedVideoIds.has(rec.videoId);
               const isSaved = savedVideoIds.has(rec.videoId);
+              const triggerPlay = () => {
+                handleRecordView(rec);
+                if (onPlayInModal) onPlayInModal(rec);
+              };
 
               return (
                 <div
                   key={rec.id}
-                  className="group rounded-3xl border border-white/10 bg-slate-900/60 hover:bg-slate-900/90 hover:border-emerald-400/50 hover:shadow-2xl hover:shadow-emerald-500/10 transition-all duration-300 p-4 flex flex-col justify-between backdrop-blur-xl"
+                  className="group rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/80 hover:bg-slate-50/70 dark:hover:bg-slate-900/95 hover:border-emerald-500/50 dark:hover:border-emerald-400/50 hover:shadow-2xl hover:shadow-emerald-500/10 transition-all duration-300 p-4 flex flex-col justify-between backdrop-blur-xl shadow-sm dark:shadow-none"
                 >
                   <div>
                     {/* Top Badges */}
                     <div className="flex items-center justify-between gap-2 mb-3">
-                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-gradient-to-r from-indigo-500/20 to-purple-500/20 text-indigo-300 border border-indigo-500/30 truncate">
+                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-gradient-to-r from-indigo-50 to-purple-50 dark:from-indigo-500/20 dark:to-purple-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 truncate">
                         {rec.domain || 'Software Dev'}
                       </span>
                       <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/30 shrink-0">
@@ -1107,85 +1332,85 @@ export function AIRecommendations({
                       </span>
                     </div>
 
-                    {/* Thumbnail & Video Link (Plays 100% on Website in Modal) */}
+                    {/* Thumbnail & Title (Plays 100% on Website in Modal) */}
                     <div
-                      onClick={() => {
-                        handleRecordView(rec);
-                        if (onPlayInModal) onPlayInModal(rec);
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Play ${rec.title}`}
+                      onClick={triggerPlay}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          triggerPlay();
+                        }
                       }}
-                      className="block relative w-full h-44 rounded-2xl bg-black/60 overflow-hidden mb-3 group/thumb shadow-md cursor-pointer"
+                      className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded-2xl"
                       title="Play video ad-free on website"
                     >
-                      <img
-                        src={getVideoThumbnail(rec)}
-                        alt={rec.title}
-                        loading="lazy"
-                        decoding="async"
-                        onError={(e) => handleThumbnailError(e, rec.videoId)}
-                        className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-300"
-                      />
-                      <div className="absolute inset-0 bg-black/25 group-hover/thumb:bg-black/0 transition-colors" />
-                      <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover/thumb:opacity-100 transition-opacity">
-                        <div className="w-12 h-12 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-xl transform scale-90 group-hover/thumb:scale-100 transition-transform font-bold">
-                          <Play size={20} fill="black" className="ml-0.5" />
+                      <div className="block relative w-full h-44 rounded-2xl bg-black/60 overflow-hidden mb-3 group/thumb shadow-md">
+                        <img
+                          src={getVideoThumbnail(rec)}
+                          alt={rec.title}
+                          loading="lazy"
+                          decoding="async"
+                          onError={(e) => handleThumbnailError(e, rec.videoId)}
+                          className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-300"
+                        />
+                        <div className="absolute inset-0 bg-black/25 group-hover/thumb:bg-black/0 transition-colors" />
+                        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover/thumb:opacity-100 transition-opacity">
+                          <div className="w-12 h-12 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-xl transform scale-90 group-hover/thumb:scale-100 transition-transform font-bold">
+                            <Play size={20} fill="black" className="ml-0.5" />
+                          </div>
                         </div>
+
+                        {/* Duration Tag */}
+                        {rec.duration && (
+                          <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-black/85 text-[10px] font-mono font-bold text-white shadow">
+                            {formatDuration(rec.duration)}
+                          </span>
+                        )}
                       </div>
 
-                      {/* Duration Tag */}
-                      {rec.duration && (
-                        <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-black/85 text-[10px] font-mono font-bold text-white shadow">
-                          {formatDuration(rec.duration)}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Title & Channel */}
-                    <div
-                      onClick={() => {
-                        handleRecordView(rec);
-                        if (onPlayInModal) onPlayInModal(rec);
-                      }}
-                      className="block group/title cursor-pointer"
-                      title="Play video on website"
-                    >
-                      <h4 className="text-sm font-bold line-clamp-2 text-white group-hover/title:text-emerald-300 transition-colors mb-1.5 leading-snug">
-                        {rec.title}
-                      </h4>
-                      <p className="text-xs text-indigo-200/80 mb-2.5 truncate font-medium">{rec.channel}</p>
+                      <div className="block group/title">
+                        <h4 className="text-sm font-bold line-clamp-2 text-slate-900 dark:text-white group-hover/title:text-emerald-600 dark:group-hover/title:text-emerald-300 transition-colors mb-1.5 leading-snug">
+                          {rec.title}
+                        </h4>
+                        <p className="text-xs text-indigo-600 dark:text-indigo-200/80 mb-2.5 truncate font-medium">{rec.channel}</p>
+                      </div>
                     </div>
 
                     {/* Subcategory & Stats */}
-                    <div className="flex items-center gap-2 flex-wrap mb-3 text-[10px] text-gray-400">
-                      <span className="px-2 py-0.5 rounded-md bg-white/10 text-gray-200 font-mono font-semibold">
+                    <div className="flex items-center gap-2 flex-wrap mb-3 text-[10px] text-slate-600 dark:text-gray-400">
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-gray-200 font-mono font-semibold">
                         #{rec.subcategoryId || 1} {rec.category}
                       </span>
                       {rec.viewCount && (
-                        <span className="flex items-center gap-1 font-medium text-gray-300">
-                          <Eye size={11} className="text-cyan-400" />
+                        <span className="flex items-center gap-1 font-medium text-slate-600 dark:text-gray-300">
+                          <Eye size={11} className="text-cyan-600 dark:text-cyan-400" />
                           {rec.viewCount.toLocaleString()}
                         </span>
                       )}
-                      <span className="flex items-center gap-1 font-medium text-gray-300">
-                        <Clock size={11} className="text-amber-400" />
+                      <span className="flex items-center gap-1 font-medium text-slate-600 dark:text-gray-300">
+                        <Clock size={11} className="text-amber-600 dark:text-amber-400" />
                         {new Date(rec.timestamp).toLocaleDateString()}
                       </span>
                     </div>
 
                     {/* Explainability Reason Tag */}
-                    <div className="p-2.5 rounded-xl bg-gradient-to-r from-indigo-950/60 to-purple-950/40 border border-indigo-500/20 text-[11px] text-gray-300 leading-snug mb-3">
-                      <span className="text-emerald-400 font-bold">Why:</span> {rec.reason}
+                    <div className="p-2.5 rounded-xl bg-gradient-to-r from-indigo-50 to-purple-50 dark:from-indigo-950/60 dark:to-purple-950/40 border border-indigo-200 dark:border-indigo-500/20 text-[11px] text-slate-700 dark:text-gray-300 leading-snug mb-3">
+                      <span className="text-emerald-700 dark:text-emerald-400 font-bold">Why:</span> {rec.reason}
                     </div>
                   </div>
 
                   {/* Interactive Action Bar */}
-                  <div className="pt-3 border-t border-white/10 flex items-center justify-between">
+                  <div className="pt-3 border-t border-slate-100 dark:border-white/10 flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
                       <button
                         onClick={() => handleToggleLike(rec)}
                         className={`p-2 rounded-xl border transition-all cursor-pointer ${
                           isLiked
-                            ? 'bg-rose-500/20 border-rose-500/50 text-rose-400 shadow-md shadow-rose-500/30'
-                            : 'border-white/10 bg-white/5 hover:bg-rose-500/10 text-gray-400 hover:text-rose-400 hover:border-rose-500/30'
+                            ? 'bg-rose-500/20 border-rose-500/50 text-rose-600 dark:text-rose-400 shadow-md shadow-rose-500/30'
+                            : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 hover:bg-rose-50 dark:hover:bg-rose-500/10 text-slate-500 dark:text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-300 dark:hover:border-rose-500/30'
                         }`}
                         title={isLiked ? 'Unlike' : 'Like video topic'}
                       >
@@ -1196,8 +1421,8 @@ export function AIRecommendations({
                         onClick={() => handleToggleSave(rec)}
                         className={`p-2 rounded-xl border transition-all cursor-pointer ${
                           isSaved
-                            ? 'bg-amber-500/20 border-amber-500/50 text-amber-400 shadow-md shadow-amber-500/30'
-                            : 'border-white/10 bg-white/5 hover:bg-amber-500/10 text-gray-400 hover:text-amber-400 hover:border-amber-500/30'
+                            ? 'bg-amber-500/20 border-amber-500/50 text-amber-600 dark:text-amber-400 shadow-md shadow-amber-500/30'
+                            : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 hover:bg-amber-50 dark:hover:bg-amber-500/10 text-slate-500 dark:text-gray-400 hover:text-amber-600 dark:hover:text-amber-400 hover:border-amber-300 dark:hover:border-amber-500/30'
                         }`}
                         title={isSaved ? 'Remove Bookmark' : 'Save Bookmark'}
                       >
@@ -1207,10 +1432,7 @@ export function AIRecommendations({
 
                     <div className="flex items-center gap-2">
                       <button
-                        onClick={() => {
-                          handleRecordView(rec);
-                          if (onPlayInModal) onPlayInModal(rec);
-                        }}
+                        onClick={triggerPlay}
                         className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white border border-emerald-400/40 text-xs font-bold transition-all shadow-md shadow-emerald-600/20 cursor-pointer"
                         title="Stream ad-free directly inside website"
                       >
