@@ -18,6 +18,7 @@ This directory maintains one dedicated Markdown specification for every complete
 | [TASK_12_STITCH_FIGMA_UI_REDESIGN.md](./TASK_12_STITCH_FIGMA_UI_REDESIGN.md) | Stitch + Figma Studio UI skill & precision workspace redesign | `.agents/skills/stitch-figma-ui/SKILL.md`, `App.tsx`, `Sidebar.tsx`, `ChannelHub.tsx` |
 | [TASK_13_VIDEO_CHANNEL_METADATA_SYNC.md](./TASK_13_VIDEO_CHANNEL_METADATA_SYNC.md) | 453-entry catalog YouTube oEmbed title/channel sync & creator playlist verification | `sync_catalog_metadata.py`, `store.ts`, `taxonomyVideos.ts`, `curatedChannels.ts` |
 | [TASK_14_UNIFIED_SEARCH_ENGINE.md](./TASK_14_UNIFIED_SEARCH_ENGINE.md) | Fuzzy multi-field ranking, auto-debounced live search & `/api/search` backend parity | `searchEngine.ts`, `GlobalSearch.tsx`, `realtime_server.py`, `api.mjs`, `worker.js` |
+| [TASK_15_LIVE_YOUTUBE_RELATED_AND_PLAYER_SYNC.md](./TASK_15_LIVE_YOUTUBE_RELATED_AND_PLAYER_SYNC.md) | Live YouTube `/api/youtube/related` harvester, iframe handshake & auto-add recommendations | `VideoPlayerModal.tsx`, `PasteLinkModal.tsx`, `universalYouTubeSearch.ts`, `/api/youtube/related` |
 
 ## Verification Commands
 ```bash

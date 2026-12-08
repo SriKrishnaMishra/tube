@@ -508,7 +508,14 @@ def _infer_search_domain(title: str) -> str:
     return "Software Engineering Practice"
 
 
-def _extract_yt_search_matches_from_html(html: str, limit: int, existing_vids: set[str]) -> list[dict[str, Any]]:
+def _extract_yt_search_matches_from_html(
+    html: str,
+    limit: int,
+    existing_vids: set[str],
+    id_prefix: str = "yt-live",
+    default_category: str = "Live YouTube Search",
+    prefer_secondary: bool = False,
+) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     start = html.find("ytInitialData = ")
     if start == -1:
@@ -518,18 +525,23 @@ def _extract_yt_search_matches_from_html(html: str, limit: int, existing_vids: s
     if end == -1:
         return results
 
-    data = json.loads(html[start:end])
+    try:
+        data = json.loads(html[start:end])
+    except Exception:
+        return results
+
+    seen = set(existing_vids)
 
     def push_video(vid: str, title: str, channel: str, dur_str: str, view_str: str) -> None:
-        if not vid or not _VALID_VID_RE.match(vid) or vid in existing_vids:
+        if len(results) >= limit or not vid or not _VALID_VID_RE.match(vid) or vid in seen:
             return
         clean_title = (title or "").strip()
         if not clean_title:
             return
-        existing_vids.add(vid)
+        seen.add(vid)
         clean_channel = (channel or "").strip() or "YouTube Creator"
         results.append({
-            "id": f"yt-live-{vid}",
+            "id": f"{id_prefix}-{vid}",
             "videoId": vid,
             "title": clean_title,
             "channel": clean_channel,
@@ -538,7 +550,7 @@ def _extract_yt_search_matches_from_html(html: str, limit: int, existing_vids: s
             "url": f"https://www.youtube.com/watch?v={vid}",
             "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
             "viewCount": _parse_views_text(view_str),
-            "category": "Live YouTube Search",
+            "category": default_category,
             "source": "search",
             "score": 85,
         })
@@ -552,7 +564,7 @@ def _extract_yt_search_matches_from_html(html: str, limit: int, existing_vids: s
                 vid = lv.get("contentId") or ""
                 content_type = lv.get("contentType")
                 is_video = (not content_type) or content_type == "LOCKUP_CONTENT_TYPE_VIDEO"
-                if is_video and _VALID_VID_RE.match(vid) and vid not in existing_vids:
+                if is_video and _VALID_VID_RE.match(vid) and vid not in seen:
                     meta_vm = lv.get("metadata", {}).get("lockupMetadataViewModel", {})
                     t_str = meta_vm.get("title", {}).get("content", "")
                     rows = meta_vm.get("metadata", {}).get("contentMetadataViewModel", {}).get("metadataRows", [])
@@ -567,7 +579,7 @@ def _extract_yt_search_matches_from_html(html: str, limit: int, existing_vids: s
                             txt = str(part.get("text", {}).get("content", "")).strip()
                             if not txt:
                                 continue
-                            if re.search(r"views?\b", txt, re.I):
+                            if re.search(r"views?\b", txt, re.I) or re.match(r"^\d+(?:\.\d+)?\s*[KMB]$", txt, re.I):
                                 if not view_str:
                                     view_str = txt
                             elif not ch_str and not re.search(r"\b(ago|watching|scheduled)\b", txt, re.I):
@@ -596,29 +608,30 @@ def _extract_yt_search_matches_from_html(html: str, limit: int, existing_vids: s
                             break
                     push_video(vid, t_str, ch_str, dur_str, view_str)
 
-            if "videoRenderer" in obj and len(results) < limit:
-                vr = obj["videoRenderer"]
-                vid = vr.get("videoId") or ""
-                t_obj = vr.get("title", {})
-                t_str = t_obj.get("simpleText") or "".join(x.get("text", "") for x in t_obj.get("runs", []))
-                ch_str = (
-                    "".join(x.get("text", "") for x in vr.get("ownerText", {}).get("runs", []))
-                    or "".join(x.get("text", "") for x in vr.get("longBylineText", {}).get("runs", []))
-                    or "".join(x.get("text", "") for x in vr.get("shortBylineText", {}).get("runs", []))
-                    or "YouTube Creator"
-                )
-                overlay_dur = ""
-                for ov in vr.get("thumbnailOverlays", []) or []:
-                    if isinstance(ov, dict):
-                        txt = ov.get("thumbnailOverlayTimeStatusRenderer", {}).get("text", {}).get("simpleText", "")
-                        if txt and re.search(r"\d", str(txt)):
-                            overlay_dur = str(txt)
-                            break
-                dur_obj = vr.get("lengthText", {})
-                dur_str = dur_obj.get("simpleText") or "".join(x.get("text", "") for x in dur_obj.get("runs", [])) or overlay_dur
-                view_obj = vr.get("viewCountText", {})
-                view_str = view_obj.get("simpleText") or "".join(x.get("text", "") for x in view_obj.get("runs", []))
-                push_video(vid, t_str, ch_str, dur_str, view_str)
+            for rkey in ("videoRenderer", "compactVideoRenderer"):
+                if rkey in obj and len(results) < limit:
+                    vr = obj[rkey]
+                    vid = vr.get("videoId") or ""
+                    t_obj = vr.get("title", {})
+                    t_str = t_obj.get("simpleText") or "".join(x.get("text", "") for x in t_obj.get("runs", []))
+                    ch_str = (
+                        "".join(x.get("text", "") for x in vr.get("ownerText", {}).get("runs", []))
+                        or "".join(x.get("text", "") for x in vr.get("longBylineText", {}).get("runs", []))
+                        or "".join(x.get("text", "") for x in vr.get("shortBylineText", {}).get("runs", []))
+                        or "YouTube Creator"
+                    )
+                    overlay_dur = ""
+                    for ov in vr.get("thumbnailOverlays", []) or []:
+                        if isinstance(ov, dict):
+                            txt = ov.get("thumbnailOverlayTimeStatusRenderer", {}).get("text", {}).get("simpleText", "")
+                            if txt and re.search(r"\d", str(txt)):
+                                overlay_dur = str(txt)
+                                break
+                    dur_obj = vr.get("lengthText", {})
+                    dur_str = dur_obj.get("simpleText") or "".join(x.get("text", "") for x in dur_obj.get("runs", [])) or overlay_dur
+                    view_obj = vr.get("viewCountText", {})
+                    view_str = view_obj.get("simpleText") or "".join(x.get("text", "") for x in view_obj.get("runs", []))
+                    push_video(vid, t_str, ch_str, dur_str, view_str)
 
             for val in obj.values():
                 walk_yt(val)
@@ -626,7 +639,17 @@ def _extract_yt_search_matches_from_html(html: str, limit: int, existing_vids: s
             for it in obj:
                 walk_yt(it)
 
-    walk_yt(data)
+    root: Any = data
+    if prefer_secondary:
+        sec = (
+            data.get("contents", {})
+            .get("twoColumnWatchNextResults", {})
+            .get("secondaryResults")
+        )
+        if sec:
+            root = sec
+
+    walk_yt(root)
     return results
 
 
@@ -1300,6 +1323,47 @@ async def api_delete_custom_video(video_id: str):
     _save_custom_videos(items)
     await _push_sync_event("video_removed", {"videoId": video_id})
     return {"success": True, "total": len(items)}
+
+
+@app.get("/api/youtube/related")
+def api_youtube_related_videos(v: str = "", limit: int = 16):
+    """Fetch live YouTube Up-Next / Recommended videos for any video ID so they stream & sync in-portal."""
+    import urllib.request
+
+    vid = v.strip()
+    if not _VALID_VID_RE.match(vid):
+        return {"success": False, "videoId": vid, "total": 0, "videos": []}
+
+    safe_limit = max(1, min(24, int(limit or 16)))
+    videos: list[dict[str, Any]] = []
+    try:
+        req = urllib.request.Request(
+            f"https://www.youtube.com/watch?v={vid}",
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
+                "Accept-Language": "en-US,en;q=0.9",
+                "Cookie": "SOCS=CAI",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=8) as r:
+            html_txt = r.read().decode("utf-8", errors="ignore")
+        videos = _extract_yt_search_matches_from_html(
+            html_txt,
+            limit=safe_limit,
+            existing_vids={vid},
+            id_prefix="yt-related",
+            default_category="Live YouTube Recommended",
+            prefer_secondary=True,
+        )
+    except Exception:
+        videos = []
+
+    return {
+        "success": len(videos) > 0,
+        "videoId": vid,
+        "total": len(videos),
+        "videos": videos,
+    }
 
 
 @app.get("/api/youtube/resolve")

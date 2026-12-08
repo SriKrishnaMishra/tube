@@ -24,6 +24,7 @@ import {
   extractYouTubePlaylistId,
   fetchYouTubeOEmbed,
   fetchYouTubePlaylistVideos,
+  fetchYouTubeRelatedVideos,
   isYouTubePremiumOrMusicUrl,
 } from '../universalYouTubeSearch';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
@@ -84,6 +85,9 @@ export function PasteLinkModal({
   } | null>(null);
 
   const [selectedDomain, setSelectedDomain] = useState<string>('AI & Machine Learning');
+  const [includeRelated, setIncludeRelated] = useState<boolean>(true);
+  const [relatedPreview, setRelatedPreview] = useState<ContentRecord[]>([]);
+  const [loadingRelatedPreview, setLoadingRelatedPreview] = useState<boolean>(false);
   const [isSaved, setIsSaved] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [recentLinks, setRecentLinks] = useState<ContentRecord[]>([]);
@@ -190,6 +194,29 @@ export function PasteLinkModal({
     },
     [playlistInput, selectedDomain]
   );
+
+  // Auto-fetch live YouTube recommended videos whenever a single video ID is detected
+  useEffect(() => {
+    if (!detectedId) {
+      setRelatedPreview([]);
+      setLoadingRelatedPreview(false);
+      return;
+    }
+    const controller = new AbortController();
+    setLoadingRelatedPreview(true);
+    fetchYouTubeRelatedVideos(detectedId, selectedDomain, controller.signal, 10)
+      .then((items) => {
+        if (!controller.signal.aborted) {
+          setRelatedPreview(items);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadingRelatedPreview(false);
+        }
+      });
+    return () => controller.abort();
+  }, [detectedId, selectedDomain]);
 
   // Auto-trigger fetch if switched via pure playlist URL
   useEffect(() => {
@@ -301,6 +328,28 @@ export function PasteLinkModal({
     };
   }, [detectedId, customTitle, customAuthor, selectedDomain, startTime, isPremium]);
 
+  const persistSingleAndRelated = useCallback(
+    (record: ContentRecord): ContentRecord => {
+      const saved = saveCustomVideo(record);
+      if (onVideoAdded) onVideoAdded(saved);
+
+      if (includeRelated && relatedPreview.length > 0) {
+        relatedPreview.forEach((rel, idx) => {
+          const savedRel = saveCustomVideo(
+            {
+              ...rel,
+              domain: selectedDomain,
+            },
+            { syncToServer: idx < 4 }
+          );
+          if (onVideoAdded) onVideoAdded(savedRel);
+        });
+      }
+      return saved;
+    },
+    [includeRelated, relatedPreview, selectedDomain, onVideoAdded]
+  );
+
   const handleStreamNow = () => {
     const record = buildRecord();
     if (!record) {
@@ -308,13 +357,13 @@ export function PasteLinkModal({
       return;
     }
 
-    const saved = saveCustomVideo(record);
-    if (onVideoAdded) onVideoAdded(saved);
+    const saved = persistSingleAndRelated(record);
 
     onPlayInModal(saved);
     onClose();
     setUrlInput('');
     setDetectedId(null);
+    setRelatedPreview([]);
   };
 
   const handleSaveToLibrary = () => {
@@ -324,13 +373,13 @@ export function PasteLinkModal({
       return;
     }
 
-    const saved = saveCustomVideo(record);
-    if (onVideoAdded) onVideoAdded(saved);
+    persistSingleAndRelated(record);
 
     setIsSaved(true);
     setTimeout(() => {
       setUrlInput('');
       setDetectedId(null);
+      setRelatedPreview([]);
       setIsSaved(false);
       refreshRecentLinks();
     }, 900);
@@ -539,6 +588,26 @@ export function PasteLinkModal({
                       </div>
                     </div>
                   </div>
+
+                  {/* Auto-Import Live YouTube Recommendations Toggle */}
+                  <label className="flex items-center justify-between gap-2 pt-2 border-t border-white/10 text-[11px] cursor-pointer select-none">
+                    <span className="flex items-center gap-1.5 text-gray-300">
+                      <Sparkles size={12} className="text-sky-400 shrink-0" />
+                      <span>
+                        {loadingRelatedPreview
+                          ? 'Finding live YouTube recommended videos...'
+                          : relatedPreview.length > 0
+                          ? `Also add ${relatedPreview.length} live recommended videos to website & phone`
+                          : 'Auto-add live recommended videos when available'}
+                      </span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={includeRelated}
+                      onChange={(e) => setIncludeRelated(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded accent-[#0D99FF] cursor-pointer"
+                    />
+                  </label>
                 </div>
               ) : (
                 <div className="p-3.5 rounded-2xl border border-dashed border-white/10 bg-white/[0.02] text-center space-y-1">

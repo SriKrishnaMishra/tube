@@ -2,6 +2,7 @@ import { ContentRecord } from './types';
 import { TAXONOMY_VIDEOS } from './taxonomyVideos';
 import { KNOWN_VIDEO_CATALOG } from './store';
 import { RealtimeSearchEngine } from './searchEngine';
+import { resolveSyncApiUrl } from './utils/liveSync';
 
 // Fast public search endpoints with rapid failover
 const FAST_SEARCH_MIRRORS = [
@@ -355,6 +356,75 @@ function createLinkedSignal(timeoutMs: number, externalSignal?: AbortSignal): {
   };
 }
 
+function normalizeExternalVideos(
+  items: any[],
+  opts: { idPrefix: string; defaultCategory: string; defaultDomain?: string; fallbackTag?: string }
+): ContentRecord[] {
+  const seen = new Set<string>();
+  const normalized: ContentRecord[] = [];
+  const now = Date.now();
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const vid = typeof it?.videoId === 'string' ? it.videoId.trim() : '';
+    if (!VALID_VIDEO_ID_RE.test(vid) || seen.has(vid)) continue;
+    seen.add(vid);
+    const title = String(it.title || '').trim();
+    if (!title) continue;
+    normalized.push({
+      id: it.id || `${opts.idPrefix}-${vid}`,
+      videoId: vid,
+      url: it.url || `https://www.youtube.com/watch?v=${vid}`,
+      thumbnailUrl: it.thumbnailUrl || `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+      title,
+      channel: String(it.channel || '').trim() || 'YouTube Creator',
+      domain: it.domain || opts.defaultDomain || inferDomainFromTitle(title),
+      category: it.category || opts.defaultCategory,
+      subcategoryId: it.subcategoryId || 1,
+      timestamp: now - i * 60000,
+      source: 'search',
+      duration: Number(it.duration) || 600,
+      viewCount: Number(it.viewCount) || 100000,
+      likes: Number(it.likes) || 8500,
+      tags: Array.isArray(it.tags) && it.tags.length > 0 ? it.tags : [opts.fallbackTag || 'youtube'],
+    });
+  }
+  return normalized;
+}
+
+/**
+ * Fetches live YouTube Up-Next / Recommended videos for any playing videoId via `/api/youtube/related`.
+ */
+export async function fetchYouTubeRelatedVideos(
+  videoId: string,
+  domain?: string,
+  signal?: AbortSignal,
+  limit = 16
+): Promise<ContentRecord[]> {
+  const cleanId = videoId.trim();
+  if (!VALID_VIDEO_ID_RE.test(cleanId)) return [];
+
+  const linked = createLinkedSignal(5500, signal);
+  try {
+    const endpoint = resolveSyncApiUrl(
+      `/api/youtube/related?v=${encodeURIComponent(cleanId)}&limit=${encodeURIComponent(String(limit))}`
+    );
+    const res = await fetch(endpoint, { signal: linked.signal });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const rawList: any[] = Array.isArray(data?.videos) ? data.videos : [];
+    return normalizeExternalVideos(rawList, {
+      idPrefix: 'yt-related',
+      defaultCategory: 'Live YouTube Recommended',
+      defaultDomain: domain,
+      fallbackTag: 'recommended',
+    });
+  } catch {
+    return [];
+  } finally {
+    linked.cleanup();
+  }
+}
+
 /**
  * Searches any video on YouTube in real time with sub-second response.
  * Returns clean ContentRecord array with thumbnails and direct ad-free player compatibility.
@@ -404,30 +474,11 @@ export async function searchUniversalYouTube(query: string, signal?: AbortSignal
       if (backendRes.ok) {
         const data = await backendRes.json();
         if (data && Array.isArray(data.matches) && data.matches.length > 0) {
-          const seen = new Set<string>();
-          const normalized: ContentRecord[] = [];
-          for (const it of data.matches) {
-            const vid = typeof it?.videoId === 'string' ? it.videoId.trim() : '';
-            if (!VALID_VIDEO_ID_RE.test(vid) || seen.has(vid)) continue;
-            seen.add(vid);
-            normalized.push({
-              id: it.id || `backend-${vid}`,
-              videoId: vid,
-              url: it.url || `https://www.youtube.com/watch?v=${vid}`,
-              thumbnailUrl: it.thumbnailUrl || `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
-              title: it.title || trimmed,
-              channel: it.channel || 'YouTube Creator',
-              domain: it.domain || inferDomainFromTitle(it.title || ''),
-              category: it.category || 'Live YouTube Search',
-              subcategoryId: it.subcategoryId || 1,
-              timestamp: Date.now(),
-              source: 'search',
-              duration: Number(it.duration) || 600,
-              viewCount: Number(it.viewCount) || 100000,
-              likes: Number(it.likes) || 8500,
-              tags: Array.isArray(it.tags) && it.tags.length > 0 ? it.tags : [trimmed],
-            });
-          }
+          const normalized = normalizeExternalVideos(data.matches, {
+            idPrefix: 'backend',
+            defaultCategory: 'Live YouTube Search',
+            fallbackTag: trimmed,
+          });
           if (normalized.length > 0) {
             return normalized;
           }

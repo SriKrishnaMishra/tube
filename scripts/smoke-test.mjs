@@ -238,3 +238,104 @@ test('Netlify and Cloudflare /api/search normalize empty queries and parse both 
     globalThis.fetch = origFetch;
   }
 });
+
+test('Netlify and Cloudflare /api/youtube/related extract Up-Next lockupViewModel recommendations cleanly', async () => {
+  const mockWatchData = {
+    contents: {
+      twoColumnWatchNextResults: {
+        secondaryResults: {
+          secondaryResults: {
+            results: [
+              {
+                itemSectionRenderer: {
+                  contents: [
+                    {
+                      // Self video should be excluded
+                      lockupViewModel: {
+                        contentId: 'self1234567',
+                        contentType: 'LOCKUP_CONTENT_TYPE_VIDEO',
+                        metadata: { lockupMetadataViewModel: { title: { content: 'Self Video' } } },
+                      },
+                    },
+                    {
+                      lockupViewModel: {
+                        contentId: 'lN5tLx2_7HQ',
+                        contentType: 'LOCKUP_CONTENT_TYPE_VIDEO',
+                        metadata: {
+                          lockupMetadataViewModel: {
+                            title: { content: 'Context Window Management in Claude Code | CampusX' },
+                            metadata: {
+                              contentMetadataViewModel: {
+                                metadataRows: [
+                                  { metadataParts: [{ text: { content: 'CampusX' } }] },
+                                  { metadataParts: [{ text: { content: '61K' } }, { text: { content: '8mo ago' } }] },
+                                ],
+                              },
+                            },
+                          },
+                        },
+                        contentImage: {
+                          thumbnailViewModel: {
+                            overlays: [
+                              {
+                                thumbnailBottomOverlayViewModel: {
+                                  badges: [{ thumbnailBadgeViewModel: { text: '35:07' } }],
+                                },
+                              },
+                            ],
+                          },
+                        },
+                      },
+                    },
+                    {
+                      // Playlist lockup must be filtered out
+                      lockupViewModel: {
+                        contentId: 'PLKnIA16_RmvaYH3poI0oJvbDF4zEvpq8W',
+                        contentType: 'LOCKUP_CONTENT_TYPE_PLAYLIST',
+                        metadata: { lockupMetadataViewModel: { title: { content: 'Playlist' } } },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+  };
+  const mockHtml = `<html><script>var ytInitialData = ${JSON.stringify(mockWatchData)};</script></html>`;
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const str = String(url);
+    if (str.includes('youtube.com/watch?v=self1234567')) {
+      return new Response(mockHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    return new Response('{}', { status: 404 });
+  };
+
+  try {
+    const targets = [
+      (req) => handler(req),
+      (req) => worker.fetch(req, {}, {}),
+    ];
+
+    for (const invoke of targets) {
+      const badRes = await invoke(new Request('https://tubec.netlify.app/api/youtube/related?v=short'));
+      assert.equal(badRes.status, 400);
+
+      const relRes = await invoke(new Request('https://tubec.netlify.app/api/youtube/related?v=self1234567'));
+      assert.equal(relRes.status, 200);
+      const data = await relRes.json();
+      assert.equal(data.success, true);
+      assert.equal(data.total, 1);
+      assert.equal(data.videos[0].videoId, 'lN5tLx2_7HQ');
+      assert.equal(data.videos[0].channel, 'CampusX');
+      assert.equal(data.videos[0].duration, 2107);
+      assert.equal(data.videos[0].viewCount, 61000);
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

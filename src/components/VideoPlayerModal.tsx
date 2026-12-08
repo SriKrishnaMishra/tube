@@ -34,6 +34,7 @@ import {
   extractYouTubeVideoId,
   extractYouTubeStartTime,
   fetchYouTubeOEmbed,
+  fetchYouTubeRelatedVideos,
   fetchYouTubeTranscript,
   isYouTubePremiumOrMusicUrl,
   TranscriptSegment,
@@ -125,11 +126,14 @@ export function VideoPlayerModal({
   const [newBookmarkCode, setNewBookmarkCode] = useState('');
   const [showAddBookmark, setShowAddBookmark] = useState(false);
 
-  // AI Summary State
+  // AI Summary & Live Related State
   const [aiSummary, setAiSummary] = useState<AiSummaryData | null>(null);
   const [loadingAi, setLoadingAi] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [savedFlashcardDone, setSavedFlashcardDone] = useState(false);
+  const [liveRelatedVideos, setLiveRelatedVideos] = useState<ContentRecord[]>([]);
+  const [loadingLiveRelated, setLoadingLiveRelated] = useState(false);
+  const [savedAllRelatedDone, setSavedAllRelatedDone] = useState(false);
 
   // Initialize playback & resume time on record change
   useEffect(() => {
@@ -169,6 +173,55 @@ export function VideoPlayerModal({
       void fetchVideoComments(vidId).then(setDiscussions);
     }
   }, [record]);
+
+  // Send required YouTube IFrame API handshake so embed emits real-time state, currentTime, pause & end events
+  const sendYoutubeHandshake = useCallback(() => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    try {
+      win.postMessage(
+        JSON.stringify({ event: 'listening', id: iframeKey, channel: 'widget' }),
+        '*'
+      );
+      win.postMessage(
+        JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onStateChange'] }),
+        '*'
+      );
+    } catch {}
+  }, [iframeKey]);
+
+  useEffect(() => {
+    if (!activeRecord) return;
+    const t1 = setTimeout(sendYoutubeHandshake, 450);
+    const t2 = setTimeout(sendYoutubeHandshake, 1300);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [activeRecord?.videoId, iframeKey, sendYoutubeHandshake]);
+
+  // Fetch live YouTube Up-Next / Recommended videos whenever the active video changes
+  useEffect(() => {
+    if (!activeRecord?.videoId) {
+      setLiveRelatedVideos([]);
+      return;
+    }
+    const controller = new AbortController();
+    setLoadingLiveRelated(true);
+    setSavedAllRelatedDone(false);
+    fetchYouTubeRelatedVideos(activeRecord.videoId, activeRecord.domain, controller.signal, 16)
+      .then((items) => {
+        if (!controller.signal.aborted) {
+          setLiveRelatedVideos(items);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadingLiveRelated(false);
+        }
+      });
+    return () => controller.abort();
+  }, [activeRecord?.videoId, activeRecord?.domain]);
 
   // YouTube IFrame postMessage listener for real-time playback position, pause & error auto-failover
   useEffect(() => {
@@ -490,31 +543,58 @@ export function VideoPlayerModal({
     saveVideoNotes(updated);
   };
 
-  // Compute related videos from the same creator and category
+  // Compute related videos by merging Live YouTube Up-Next recommendations + same creator & category catalog videos
   const relatedVideos = useMemo(() => {
-    if (!activeRecord || !allRecords || allRecords.length === 0) return [];
+    if (!activeRecord) return [];
     const curId = activeRecord.videoId;
     const curChannel = (activeRecord.channel || '').toLowerCase();
     const curCategory = (activeRecord.category || '').toLowerCase();
 
-    const sameChannel = allRecords.filter(
+    const pool = allRecords || [];
+    const sameChannel = pool.filter(
       (r) => r.videoId !== curId && (r.channel || '').toLowerCase() === curChannel
     );
-    const sameCategory = allRecords.filter(
+    const sameCategory = pool.filter(
       (r) =>
         r.videoId !== curId &&
         (r.channel || '').toLowerCase() !== curChannel &&
         (r.category || '').toLowerCase() === curCategory
     );
-    const others = allRecords.filter(
+    const others = pool.filter(
       (r) =>
         r.videoId !== curId &&
         (r.channel || '').toLowerCase() !== curChannel &&
         (r.category || '').toLowerCase() !== curCategory
     );
 
-    return [...sameChannel, ...sameCategory, ...others].slice(0, 16);
-  }, [activeRecord, allRecords]);
+    const seenIds = new Set<string>([curId]);
+    const combined: ContentRecord[] = [];
+    for (const candidate of [...liveRelatedVideos, ...sameChannel, ...sameCategory, ...others]) {
+      if (!candidate?.videoId || seenIds.has(candidate.videoId)) continue;
+      seenIds.add(candidate.videoId);
+      combined.push(candidate);
+      if (combined.length >= 20) break;
+    }
+    return combined;
+  }, [activeRecord, allRecords, liveRelatedVideos]);
+
+  // Save all currently loaded recommended videos onto the website library & sync to connected devices
+  const handleSaveAllRelatedToSite = useCallback(() => {
+    const sourceList = liveRelatedVideos.length > 0 ? liveRelatedVideos : relatedVideos;
+    if (!sourceList || sourceList.length === 0) return;
+    const batch = sourceList.slice(0, 12);
+    batch.forEach((item, idx) => {
+      saveCustomVideo(
+        {
+          ...item,
+          domain: item.domain || activeRecord?.domain || 'AI & Machine Learning',
+        },
+        { syncToServer: idx < 5 }
+      );
+    });
+    setSavedAllRelatedDone(true);
+    setTimeout(() => setSavedAllRelatedDone(false), 3000);
+  }, [liveRelatedVideos, relatedVideos, activeRecord?.domain]);
 
   // Keyboard navigation shortcuts
   useEffect(() => {
@@ -537,6 +617,11 @@ export function VideoPlayerModal({
   const handlePlayRelated = useCallback(
     (newRec: ContentRecord) => {
       saveCurrentProgress();
+      // Persist & sync live YouTube recommended selections directly onto the website feed
+      const inLocalCatalog = (allRecords || []).some((r) => r.videoId === newRec.videoId);
+      if (!inLocalCatalog || String(newRec.id || '').startsWith('yt-related-')) {
+        saveCustomVideo(newRec);
+      }
       setIsEnded(false);
       setIsPausedOverlayVisible(false);
       setAutoPlayCountdown(null);
@@ -545,7 +630,7 @@ export function VideoPlayerModal({
         onSelectVideo(newRec);
       }
     },
-    [saveCurrentProgress, onSelectVideo]
+    [saveCurrentProgress, onSelectVideo, allRecords]
   );
 
   const handleNextVideo = () => {
@@ -657,6 +742,7 @@ export function VideoPlayerModal({
             ref={iframeRef}
             src={currentEmbedUrl}
             title={activeRecord.title}
+            onLoad={sendYoutubeHandshake}
             referrerPolicy="strict-origin-when-cross-origin"
             sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-storage-access-by-user-activation"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
@@ -882,6 +968,7 @@ export function VideoPlayerModal({
                 ref={iframeRef}
                 src={currentEmbedUrl}
                 title={activeRecord.title}
+                onLoad={sendYoutubeHandshake}
                 referrerPolicy="strict-origin-when-cross-origin"
                 sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-storage-access-by-user-activation"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
@@ -1018,7 +1105,7 @@ export function VideoPlayerModal({
                   </div>
 
                   {/* Bottom Action Footer */}
-                  <div className="flex items-center justify-between pt-2 border-t border-white/10 shrink-0 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 shrink-0 text-xs">
                     <button
                       onClick={handleRestartFromBeginning}
                       className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-gray-200 hover:text-white font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -1027,16 +1114,27 @@ export function VideoPlayerModal({
                       <span>Replay Current Video</span>
                     </button>
 
-                    <button
-                      onClick={() => {
-                        setIsEnded(false);
-                        setActiveTab('related');
-                      }}
-                      className="px-3 py-1.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/40 font-semibold transition-colors cursor-pointer flex items-center gap-1"
-                    >
-                      <ListVideo size={12} />
-                      <span>View All {relatedVideos.length} Related</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {relatedVideos.length > 0 && (
+                        <button
+                          onClick={handleSaveAllRelatedToSite}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-600/30 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 font-semibold transition-colors cursor-pointer flex items-center gap-1"
+                        >
+                          {savedAllRelatedDone ? <Check size={12} /> : <Plus size={12} />}
+                          <span>{savedAllRelatedDone ? 'Added to Website!' : 'Add All Related to Site'}</span>
+                        </button>
+                      )}
+                      <button
+                        onClick={() => {
+                          setIsEnded(false);
+                          setActiveTab('related');
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/40 font-semibold transition-colors cursor-pointer flex items-center gap-1"
+                      >
+                        <ListVideo size={12} />
+                        <span>View All {relatedVideos.length} Related</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -1320,16 +1418,40 @@ export function VideoPlayerModal({
             {/* TAB 1: Related Masterclasses Carousel */}
             {activeTab === 'related' && (
               <div className="p-4 sm:p-5 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
                     <h4 className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
-                      <span>Curriculum Stream: Next Up from {activeRecord.channel}</span>
+                      <span>
+                        {liveRelatedVideos.length > 0
+                          ? `Live YouTube Recommended & Next Up (${liveRelatedVideos.length})`
+                          : `Curriculum Stream: Next Up from ${activeRecord.channel}`}
+                      </span>
                     </h4>
+                    {loadingLiveRelated && (
+                      <span className="text-[10px] text-sky-400 font-medium">Loading live recommendations...</span>
+                    )}
                   </div>
-                  <span className="text-[11px] text-gray-400 hidden sm:inline">
-                    Click any card to stream instantly
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {relatedVideos.length > 0 && (
+                      <button
+                        onClick={handleSaveAllRelatedToSite}
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                          savedAllRelatedDone
+                            ? 'bg-emerald-600 text-white border-emerald-500'
+                            : 'bg-[#0D99FF]/15 hover:bg-[#0D99FF] text-sky-300 hover:text-white border-[#0D99FF]/40'
+                        }`}
+                        title="Save all recommended videos directly into your DevTube catalog & sync to mobile"
+                      >
+                        {savedAllRelatedDone ? <Check size={12} /> : <Plus size={12} />}
+                        <span>
+                          {savedAllRelatedDone
+                            ? 'Saved & Synced to Website!'
+                            : `+ Add All Recommended (${Math.min(12, liveRelatedVideos.length || relatedVideos.length)}) to Website`}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex items-stretch gap-3 overflow-x-auto pb-2 scrollbar-thin">
