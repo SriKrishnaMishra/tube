@@ -1,6 +1,7 @@
 # DevTube (RecTracker) — Ad-Free Developer Video Platform & AI Learning Hub
 
 > A distraction-free, ad-free developer video streaming portal, Universal YouTube / YouTube Premium client, and AI-powered curriculum engine spanning **8 Tech Domains and 57 Granular Categories** across Web, Netlify Serverless, PWA, Cloudflare Edge, and Android APK.
+<img width="959" height="401" alt="image" src="https://github.com/user-attachments/assets/eb9a1ff7-a0b7-481d-97be-104bdfb2362e" />
 
 **Live on Netlify:** [https://tubec.netlify.app](https://tubec.netlify.app) · Try direct in-portal playback: [https://tubec.netlify.app/?v=fOvTtapxa9c](https://tubec.netlify.app/?v=fOvTtapxa9c)
 
