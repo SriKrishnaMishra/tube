@@ -16,7 +16,7 @@ export const DEFAULT_ROADMAPS: CurriculumRoadmap[] = [
       {
         id: 'step-1',
         videoId: 'aircAruvnKk',
-        title: 'Neural networks visualized - Deep Learning from Scratch',
+        title: "But what is a neural network? | Deep learning chapter 1",
         channel: '3Blue1Brown',
         thumbnailUrl: 'https://i.ytimg.com/vi/aircAruvnKk/hqdefault.jpg',
         category: 'Deep Learning (CNN, RNN, Transformers)',
@@ -28,7 +28,7 @@ export const DEFAULT_ROADMAPS: CurriculumRoadmap[] = [
       {
         id: 'step-2',
         videoId: 'kCc8FmEb1nY',
-        title: 'Building GPT from scratch: Let’s reproduce GPT-2',
+        title: "Let's build GPT: from scratch, in code, spelled out.",
         channel: 'Andrej Karpathy',
         thumbnailUrl: 'https://i.ytimg.com/vi/kCc8FmEb1nY/hqdefault.jpg',
         category: 'Generative AI, LLMs & Foundation Models',
@@ -40,7 +40,7 @@ export const DEFAULT_ROADMAPS: CurriculumRoadmap[] = [
       {
         id: 'step-3',
         videoId: 'fNk_zzaMoSs',
-        title: 'Linear algebra for ML - Complete Masterclass',
+        title: "Vectors | Chapter 1, Essence of linear algebra",
         channel: '3Blue1Brown',
         thumbnailUrl: 'https://i.ytimg.com/vi/fNk_zzaMoSs/hqdefault.jpg',
         category: 'Machine Learning fundamentals',
@@ -51,10 +51,10 @@ export const DEFAULT_ROADMAPS: CurriculumRoadmap[] = [
       },
       {
         id: 'step-4',
-        videoId: 'JxgmHe2NyeY',
-        title: 'LangChain & Vector Databases for Production LLM Apps',
+        videoId: 'erUfLIi9OFM',
+        title: "End To End LLM Langchain Project using Pinecone Vector Database #genai",
         channel: 'Krish Naik',
-        thumbnailUrl: 'https://i.ytimg.com/vi/JxgmHe2NyeY/hqdefault.jpg',
+        thumbnailUrl: 'https://i.ytimg.com/vi/erUfLIi9OFM/hqdefault.jpg',
         category: 'Generative AI, LLMs & Foundation Models',
         duration: 1820,
         completed: false,
@@ -75,7 +75,7 @@ export const DEFAULT_ROADMAPS: CurriculumRoadmap[] = [
       {
         id: 'step-sd-1',
         videoId: 'i7twT3x5yv8',
-        title: 'System Design Interview: An Insider’s Guide Architecture',
+        title: "System Design Interview: A Step-By-Step Guide",
         channel: 'ByteByteGo',
         thumbnailUrl: 'https://i.ytimg.com/vi/i7twT3x5yv8/hqdefault.jpg',
         category: 'System Design Interview (HLD & LLD)',
@@ -87,7 +87,7 @@ export const DEFAULT_ROADMAPS: CurriculumRoadmap[] = [
       {
         id: 'step-sd-2',
         videoId: 'Jemuod4wKWo',
-        title: 'Database Indexing & B-Trees Explained Simply',
+        title: "what is a database index?",
         channel: 'Hussein Nasser',
         thumbnailUrl: 'https://i.ytimg.com/vi/Jemuod4wKWo/hqdefault.jpg',
         category: 'SQL Databases (PostgreSQL, MySQL)',
@@ -99,8 +99,8 @@ export const DEFAULT_ROADMAPS: CurriculumRoadmap[] = [
       {
         id: 'step-sd-3',
         videoId: 'SvjdJoNPcHs',
-        title: 'Microservices Design Patterns: Saga, CQRS & Event Sourcing',
-        channel: 'ByteByteGo',
+        title: "Mastering CQRS in Just 5 Minutes",
+        channel: "ByteMonk",
         thumbnailUrl: 'https://i.ytimg.com/vi/SvjdJoNPcHs/hqdefault.jpg',
         category: 'System Design Interview (HLD & LLD)',
         duration: 980,

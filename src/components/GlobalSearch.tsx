@@ -1,15 +1,24 @@
-import { useState, useRef, useEffect, useMemo } from 'react';
-import { Search, Play, ExternalLink, X, ShieldCheck, Globe, Sparkles, ListVideo } from 'lucide-react';
-import { ContentRecord } from '../types';
+import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { Search, Play, ExternalLink, X, ShieldCheck, Globe, Sparkles, ListVideo, Loader2 } from 'lucide-react';
+import { ContentRecord, TrackedChannel } from '../types';
 import { RealtimeSearchEngine, SearchResult } from '../searchEngine';
 import { extractYouTubeVideoId, fetchYouTubeOEmbed, searchUniversalYouTube } from '../universalYouTubeSearch';
 import { formatDuration } from '../utils/watchHistory';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
+import { loadCuratedChannels } from '../utils/lazyCatalog';
 
 interface GlobalSearchProps {
   records: ContentRecord[];
   onPlayInModal?: (record: ContentRecord) => void;
   onOpenCreator?: (creatorName: string) => void;
+}
+
+interface CreatorEntry {
+  name: string;
+  handle: string;
+  domain: string;
+  avatarUrl?: string;
+  tags?: string[];
 }
 
 const KNOWN_CREATOR_AVATARS: Record<string, string> = {
@@ -29,6 +38,30 @@ const KNOWN_CREATOR_AVATARS: Record<string, string> = {
   'neetcode': 'https://yt3.googleusercontent.com/25g11wkEmSb_ZTC6M5-uMklwAHmFa9rfZN7TzS9WLsfPgXFHoLaegwKwBqqah7pPhQhSafMx=s900-c-k-c0x00ffffff-no-rj',
 };
 
+const SEED_CREATORS: CreatorEntry[] = [
+  { name: 'Andrej Karpathy', handle: '@AndrejKarpathy', domain: 'AI & Machine Learning', tags: ['karpathy', 'llm', 'gpt', 'neural networks'] },
+  { name: 'Krish Naik', handle: '@krishnaik06', domain: 'AI & Machine Learning', tags: ['mlops', 'langchain', 'data science'] },
+  { name: 'Piyush Garg', handle: '@piyushgargdev', domain: 'Cloud & DevOps', tags: ['docker', 'nodejs', 'system design'] },
+  { name: 'Fireship', handle: '@fireship', domain: 'Web Development', tags: ['100 seconds', '100s', 'web'] },
+  { name: 'ByteByteGo', handle: '@bytebytego', domain: 'Software Engineering Practice', tags: ['system design', 'architecture'] },
+  { name: 'freeCodeCamp.org', handle: '@freecodecamp', domain: 'Programming Languages', tags: ['courses', 'full stack'] },
+  { name: 'Traversy Media', handle: '@TraversyMedia', domain: 'Web Development', tags: ['html', 'css', 'javascript'] },
+  { name: 'Hitesh Choudhary', handle: '@chaiaurcode', domain: 'Programming Languages', tags: ['chai', 'react', 'backend'] },
+  { name: 'Chai aur Code', handle: '@chaiaurcode', domain: 'Programming Languages', tags: ['hitesh', 'javascript', 'python'] },
+  { name: 'CodeWithHarry', handle: '@CodeWithHarry', domain: 'Web Development', tags: ['python', 'web dev', 'dsa'] },
+  { name: 'NeetCode', handle: '@NeetCode', domain: 'Software Engineering Practice', tags: ['leetcode', 'blind 75', 'dsa'] },
+  { name: '3Blue1Brown', handle: '@3blue1brown', domain: 'AI & Machine Learning', tags: ['math', 'linear algebra', 'neural networks'] },
+  { name: 'The Coding Train', handle: '@thecodingtrain', domain: 'Programming Languages', tags: ['javascript', 'p5js', 'creative coding'] },
+  { name: 'Linus Tech Tips', handle: '@LinusTechTips', domain: 'Emerging Tech', tags: ['hardware', 'linux', 'systems'] },
+  { name: 'Computerphile', handle: '@Computerphile', domain: 'Security & Data', tags: ['security', 'cryptography', 'cs'] },
+  { name: 'CrashCourse', handle: '@crashcourse', domain: 'Software Engineering Practice', tags: ['computer science', 'crash course'] },
+  { name: 'StatQuest', handle: '@statquest', domain: 'AI & Machine Learning', tags: ['statistics', 'machine learning', 'josh starmer'] },
+  { name: 'Take U Forward', handle: '@takeUforward', domain: 'Software Engineering Practice', tags: ['striver', 'tuf', 'dsa', 'a2z'] },
+  { name: 'Apna College', handle: '@ApnaCollegeOfficial', domain: 'Programming Languages', tags: ['dsa', 'java', 'c++', 'shradha'] },
+  { name: 'Telusko', handle: '@Telusko', domain: 'Programming Languages', tags: ['java', 'spring boot', 'navin reddy'] },
+  { name: 'Web Dev Simplified', handle: '@WebDevSimplified', domain: 'Web Development', tags: ['react', 'css', 'javascript', 'kyle'] },
+];
+
 export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSearchProps) {
   const [query, setQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
@@ -36,8 +69,13 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
   const [fetchedMeta, setFetchedMeta] = useState<{ title: string; author: string } | null>(null);
   const [liveResults, setLiveResults] = useState<ContentRecord[]>([]);
   const [isSearchingLive, setIsSearchingLive] = useState(false);
+  const [curatedChannels, setCuratedChannels] = useState<TrackedChannel[]>([]);
+
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const liveRequestSeqRef = useRef(0);
+  const liveAbortControllerRef = useRef<AbortController | null>(null);
 
   // Initialize and memoize high-speed in-memory search engine
   const searchEngine = useMemo(() => {
@@ -49,10 +87,70 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
     return extractYouTubeVideoId(query);
   }, [query]);
 
-  // Clear live results when query changes
+  // Lazy-load full curated channels list when search opens
   useEffect(() => {
+    if (!isOpen || curatedChannels.length > 0) return;
+    let active = true;
+    loadCuratedChannels()
+      .then((catalog) => {
+        if (active && Array.isArray(catalog.channels)) {
+          setCuratedChannels(catalog.channels);
+        }
+      })
+      .catch(() => {
+        // Keep seed creators if dynamic chunk fails
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, curatedChannels.length]);
+
+  const executeLiveSearch = useCallback(async (searchText: string) => {
+    const trimmed = searchText.trim();
+    if (!trimmed) return;
+
+    liveAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    liveAbortControllerRef.current = controller;
+    const seq = ++liveRequestSeqRef.current;
+
+    setIsSearchingLive(true);
+    try {
+      const found = await searchUniversalYouTube(trimmed, controller.signal);
+      if (controller.signal.aborted || seq !== liveRequestSeqRef.current) return;
+      setLiveResults(found);
+    } catch {
+      if (controller.signal.aborted || seq !== liveRequestSeqRef.current) return;
+      setLiveResults([]);
+    } finally {
+      if (seq === liveRequestSeqRef.current) {
+        setIsSearchingLive(false);
+      }
+    }
+  }, []);
+
+  // Auto-debounced (350ms) live YouTube search when typing a non-URL query
+  useEffect(() => {
+    const trimmed = query.trim();
+    liveAbortControllerRef.current?.abort();
+
+    if (!trimmed || trimmed.length < 2 || directVideoId || !isOpen) {
+      liveRequestSeqRef.current++;
+      setLiveResults([]);
+      setIsSearchingLive(false);
+      return;
+    }
+
     setLiveResults([]);
-  }, [query]);
+    const timer = setTimeout(() => {
+      void executeLiveSearch(trimmed);
+    }, 350);
+
+    return () => {
+      clearTimeout(timer);
+      liveAbortControllerRef.current?.abort();
+    };
+  }, [query, directVideoId, isOpen, executeLiveSearch]);
 
   // Fetch oEmbed title if direct video ID is pasted
   useEffect(() => {
@@ -120,48 +218,129 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
     return [directItem, ...filteredRaw.slice(0, 6)];
   }, [searchEngine, query, directVideoId, records, fetchedMeta]);
 
-  // Check if query matches a known YouTube creator
+  // Deduplicate live YouTube results against local catalog results by videoId
+  const dedupedLiveResults = useMemo(() => {
+    if (liveResults.length === 0) return [];
+    const localVideoIds = new Set(results.map((r) => r.record.videoId));
+    const seen = new Set<string>();
+    const unique: ContentRecord[] = [];
+    for (const item of liveResults) {
+      if (!item.videoId || localVideoIds.has(item.videoId) || seen.has(item.videoId)) continue;
+      seen.add(item.videoId);
+      unique.push(item);
+      if (unique.length >= 6) break;
+    }
+    return unique;
+  }, [liveResults, results]);
+
+  // Unified list of playable records across BOTH local results and live YouTube results
+  const navItems = useMemo(() => {
+    return [...results.map((r) => r.record), ...dedupedLiveResults];
+  }, [results, dedupedLiveResults]);
+
+  const activeIndex = navItems.length > 0 ? Math.min(selectedIndex, navItems.length - 1) : 0;
+
+  useEffect(() => {
+    const el = itemRefs.current[activeIndex];
+    if (el && isOpen) {
+      el.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeIndex, isOpen]);
+
+  // Merged creator directory (instant seed creators + lazy-loaded DEFAULT_CURATED_CHANNELS)
+  const creatorDirectory = useMemo(() => {
+    const byKey = new Map<string, CreatorEntry>();
+
+    for (const ch of curatedChannels) {
+      const handle = ch.handle
+        ? ch.handle.startsWith('@')
+          ? ch.handle
+          : `@${ch.handle}`
+        : `@${ch.name.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+      const key = ch.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+      byKey.set(key, {
+        name: ch.name,
+        handle,
+        domain: ch.domain || 'Software Development',
+        avatarUrl: ch.avatarUrl,
+        tags: ch.tags,
+      });
+    }
+
+    for (const seed of SEED_CREATORS) {
+      const key = seed.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const existing = byKey.get(key);
+      if (!existing) {
+        byKey.set(key, seed);
+      } else {
+        byKey.set(key, {
+          ...seed,
+          ...existing,
+          avatarUrl: existing.avatarUrl || KNOWN_CREATOR_AVATARS[seed.name.toLowerCase()],
+          tags: Array.from(new Set([...(existing.tags || []), ...(seed.tags || [])])),
+        });
+      }
+    }
+
+    return Array.from(byKey.values());
+  }, [curatedChannels]);
+
+  // Check if query matches a known YouTube creator cleanly
   const matchedCreator = useMemo(() => {
-    if (!query.trim() || query.length < 2) return null;
+    if (!query.trim() || query.trim().length < 2 || directVideoId) return null;
     const q = query.toLowerCase().trim();
+    const qCompact = q.replace(/[^a-z0-9]/g, '');
+    if (qCompact.length < 2) return null;
 
-    const creators = [
-      { name: 'Andrej Karpathy', handle: '@AndrejKarpathy', domain: 'AI & Machine Learning' },
-      { name: 'Krish Naik', handle: '@krishnaik06', domain: 'AI & Machine Learning' },
-      { name: 'Piyush Garg', handle: '@piyushgargdev', domain: 'Security & DevOps' },
-      { name: 'Fireship', handle: '@fireship', domain: 'Cloud & DevOps' },
-      { name: 'ByteByteGo', handle: '@bytebytego', domain: 'Web Development' },
-      { name: 'freeCodeCamp.org', handle: '@freecodecamp', domain: 'Full Stack & AI' },
-      { name: 'Traversy Media', handle: '@TraversyMedia', domain: 'Web Development' },
-      { name: 'Hitesh Choudhary', handle: '@chaiaurcode', domain: 'Programming Languages' },
-      { name: 'Chai aur Code', handle: '@chaiaurcode', domain: 'Programming Languages' },
-      { name: 'CodeWithHarry', handle: '@CodeWithHarry', domain: 'Full Stack Development' },
-      { name: 'NeetCode', handle: '@NeetCode', domain: 'Algorithms & LeetCode' },
-      { name: '3Blue1Brown', handle: '@3blue1brown', domain: 'Mathematics & Neural Networks' },
-      { name: 'The Coding Train', handle: '@thecodingtrain', domain: 'Creative Coding & JavaScript' },
-      { name: 'Linus Tech Tips', handle: '@LinusTechTips', domain: 'Hardware & Systems' },
-      { name: 'Computerphile', handle: '@Computerphile', domain: 'Cybersecurity & Math' },
-    ];
+    let best: { creator: CreatorEntry; score: number } | null = null;
 
-    const match = creators.find(
-      (c) => c.name.toLowerCase().includes(q) || c.handle.toLowerCase().includes(q) || q.includes(c.name.toLowerCase())
-    );
-    if (match) return match;
+    for (const c of creatorDirectory) {
+      const nameLower = c.name.toLowerCase();
+      const nameCompact = nameLower.replace(/[^a-z0-9]/g, '');
+      const handleClean = c.handle.toLowerCase().replace(/^@/, '');
+      const nameWords = nameLower.split(/\s+/).filter(Boolean);
+      const tagsLower = (c.tags || []).map((t) => t.toLowerCase());
 
-    const inRecords = records.find((r) => r.channel.toLowerCase().includes(q));
+      let score = 0;
+      if (nameLower === q || nameCompact === qCompact || handleClean === qCompact) {
+        score = 100;
+      } else if (nameLower.startsWith(q) || nameCompact.startsWith(qCompact) || handleClean.startsWith(qCompact)) {
+        score = 80;
+      } else if (nameWords.some((w) => w.startsWith(q))) {
+        score = 65;
+      } else if (tagsLower.some((t) => t === q || (q.length >= 3 && t.startsWith(q)))) {
+        score = 55;
+      } else if (q.length >= 4 && (nameLower.includes(q) || nameCompact.includes(qCompact) || handleClean.includes(qCompact))) {
+        score = 45;
+      } else if (qCompact.length >= 5 && qCompact.includes(nameCompact) && nameCompact.length >= 4) {
+        score = 40;
+      }
+
+      if (score > 0 && (!best || score > best.score)) {
+        best = { creator: c, score };
+      }
+    }
+
+    if (best) return best.creator;
+
+    const inRecords = records.find((r) => {
+      const ch = r.channel.toLowerCase();
+      const words = ch.split(/\s+/).filter(Boolean);
+      return ch === q || ch.startsWith(q) || words.some((w) => w.startsWith(q)) || (q.length >= 4 && ch.includes(q));
+    });
     if (inRecords) {
       return {
         name: inRecords.channel,
-        handle: `@${inRecords.channel.toLowerCase().replace(/\s+/g, '')}`,
+        handle: `@${inRecords.channel.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
         domain: inRecords.domain || 'Software Development',
       };
     }
     return null;
-  }, [query, records]);
+  }, [query, directVideoId, creatorDirectory, records]);
 
   // Keyboard shortcut: Ctrl + K or / to focus search
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey && e.key === 'k') || (e.key === '/' && document.activeElement?.tagName !== 'INPUT')) {
         e.preventDefault();
         inputRef.current?.focus();
@@ -172,8 +351,8 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, []);
 
   // Close on outside click
@@ -187,33 +366,18 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleLiveYouTubeSearch = async (searchText: string) => {
-    if (!searchText.trim()) return;
-    setIsSearchingLive(true);
-    try {
-      const found = await searchUniversalYouTube(searchText.trim());
-      setLiveResults(found);
-      if (found.length > 0 && onPlayInModal) {
-        // Keep dropdown open if multiple results, or let user click
-      }
-    } finally {
-      setIsSearchingLive(false);
-    }
+  const handleLiveYouTubeSearch = (searchText: string) => {
+    void executeLiveSearch(searchText);
   };
 
-  // Handle immediate play in modal on Enter
+  // Unified keyboard navigation across local results + live YouTube results
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (results.length > 0) {
-        const target = results[selectedIndex] || results[0];
+      if (navItems.length > 0) {
+        const target = navItems[activeIndex] || navItems[0];
         if (onPlayInModal) {
-          onPlayInModal(target.record);
-        }
-        setIsOpen(false);
-      } else if (liveResults.length > 0) {
-        if (onPlayInModal) {
-          onPlayInModal(liveResults[0]);
+          onPlayInModal(target);
         }
         setIsOpen(false);
       } else if (query.trim()) {
@@ -221,14 +385,86 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
       }
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelectedIndex((prev) => (prev + 1) % Math.max(1, results.length));
+      if (navItems.length > 0) {
+        setSelectedIndex((prev) => (prev + 1) % navItems.length);
+      }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setSelectedIndex((prev) => (prev - 1 + results.length) % Math.max(1, results.length));
+      if (navItems.length > 0) {
+        setSelectedIndex((prev) => (prev - 1 + navItems.length) % navItems.length);
+      }
     }
   };
 
   const quickPills = ['Docker in 100s', 'Python', 'React 19', 'Kubernetes', 'Generative AI', 'Rust', 'Web Crawler'];
+
+  const renderLiveResultRow = (item: ContentRecord, navIdx: number) => {
+    const isSelected = navIdx === activeIndex;
+    return (
+      <div
+        key={`live-${item.videoId}`}
+        ref={(el) => {
+          itemRefs.current[navIdx] = el;
+        }}
+        onClick={() => {
+          if (onPlayInModal) onPlayInModal(item);
+          setIsOpen(false);
+        }}
+        onMouseEnter={() => setSelectedIndex(navIdx)}
+        className={`flex items-center justify-between gap-2.5 p-2 rounded-md cursor-pointer transition-colors border ${
+          isSelected
+            ? 'bg-zinc-100 dark:bg-[#202026] border-zinc-200 dark:border-white/[0.08]'
+            : 'border-transparent hover:bg-zinc-50 dark:hover:bg-[#202026]/70'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0 pr-2">
+          <div className="relative w-16 h-10 rounded-md overflow-hidden bg-black shrink-0 border border-zinc-200 dark:border-white/[0.08]">
+            <img
+              src={getVideoThumbnail(item)}
+              alt={item.title}
+              className="w-full h-full object-cover"
+              onError={(e) => handleThumbnailError(e, item.videoId)}
+            />
+            {item.duration && (
+              <span className="absolute bottom-0.5 right-0.5 px-1 py-0.2 rounded bg-black/80 text-[8px] font-mono text-white">
+                {formatDuration(item.duration)}
+              </span>
+            )}
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 mb-0.5">
+              <span className="text-[10px] font-medium px-1.5 py-0.2 rounded bg-[#10B981]/10 text-[#10B981] border border-[#10B981]/25 shrink-0">
+                Live
+              </span>
+              <span className="text-[10px] font-medium px-1.5 py-0.2 rounded bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-white/[0.08] truncate">
+                {item.domain || item.category}
+              </span>
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                {item.channel}
+              </span>
+            </div>
+            <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate leading-snug">
+              {item.title}
+            </h4>
+          </div>
+        </div>
+        {onPlayInModal && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onPlayInModal(item);
+              setIsOpen(false);
+            }}
+            className="px-2.5 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-[11px] font-medium shrink-0 inline-flex items-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
+            title="Watch with zero ads in portal modal"
+          >
+            <Play size={10} fill="currentColor" />
+            <span>Play</span>
+          </button>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className={`relative w-full max-w-md lg:max-w-lg ${isOpen ? 'z-[9999]' : 'z-20'}`} ref={containerRef}>
@@ -260,11 +496,15 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
           {query ? (
             <button
               onClick={() => {
+                liveAbortControllerRef.current?.abort();
                 setQuery('');
                 setFetchedMeta(null);
+                setLiveResults([]);
+                setIsSearchingLive(false);
+                setSelectedIndex(0);
                 inputRef.current?.focus();
               }}
-              className="p-1 rounded text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+              className="p-1 rounded text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-white/[0.08] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
               title="Clear search"
             >
               <X size={12} />
@@ -278,14 +518,11 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
           {query && (
             <button
               onClick={() => {
-                if (results.length > 0) {
-                  if (onPlayInModal) onPlayInModal(results[0].record);
-                  setIsOpen(false);
-                } else if (liveResults.length > 0) {
-                  if (onPlayInModal) onPlayInModal(liveResults[0]);
+                if (navItems.length > 0) {
+                  if (onPlayInModal) onPlayInModal(navItems[activeIndex] || navItems[0]);
                   setIsOpen(false);
                 } else {
-                  void handleLiveYouTubeSearch(query);
+                  handleLiveYouTubeSearch(query);
                 }
               }}
               className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
@@ -311,9 +548,10 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                 key={pill}
                 onClick={() => {
                   setQuery(pill);
+                  setSelectedIndex(0);
                   inputRef.current?.focus();
                 }}
-                className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-white dark:bg-[#202026] hover:border-[#0D99FF]/50 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-white/[0.08] transition-colors whitespace-nowrap cursor-pointer"
+                className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-white dark:bg-[#202026] hover:border-[#0D99FF]/50 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-white/[0.08] transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
               >
                 {pill}
               </button>
@@ -335,6 +573,7 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                 <div className="w-9 h-9 rounded-full overflow-hidden border border-zinc-200 dark:border-white/[0.1] bg-black shrink-0">
                   <img
                     src={
+                      matchedCreator.avatarUrl ||
                       KNOWN_CREATOR_AVATARS[matchedCreator.name.toLowerCase()] ||
                       `https://unavatar.io/youtube/@${matchedCreator.handle.replace('@', '')}`
                     }
@@ -351,7 +590,7 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                     <span className="text-[11px] text-[#0D99FF] font-mono">{matchedCreator.handle}</span>
                   </div>
                   <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
-                    Browse masterclasses & playlists
+                    {matchedCreator.domain} — Browse masterclasses &amp; playlists
                   </p>
                 </div>
               </div>
@@ -364,7 +603,7 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                     setIsOpen(false);
                   }
                 }}
-                className="px-2.5 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-xs font-medium shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer"
+                className="px-2.5 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-xs font-medium shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
               >
                 <ListVideo size={13} strokeWidth={1.75} />
                 <span>Open Studio</span>
@@ -372,138 +611,148 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
             </div>
           )}
 
-          {/* Results List */}
+          {/* Results List (Local Catalog + Debounced Live YouTube Results) */}
           <div className="max-h-84 overflow-y-auto p-1.5 space-y-0.5 bg-white dark:bg-[#18181C]">
-            {results.length === 0 ? (
+            {results.length === 0 && dedupedLiveResults.length === 0 ? (
               <div className="p-4 text-center text-zinc-500 dark:text-zinc-400">
-                {liveResults.length > 0 ? (
-                  <div className="space-y-1 text-left">
-                    <p className="text-[11px] font-medium text-[#10B981] px-2 pb-1">
-                      Live YouTube Results (Click to Stream)
-                    </p>
-                    {liveResults.slice(0, 6).map((item) => (
-                      <div
-                        key={item.id}
-                        onClick={() => {
-                          if (onPlayInModal) onPlayInModal(item);
-                          setIsOpen(false);
-                        }}
-                        className="flex items-center gap-3 p-2 rounded-md hover:bg-zinc-100 dark:hover:bg-[#202026] cursor-pointer transition-colors border border-transparent hover:border-zinc-200 dark:hover:border-white/[0.08]"
-                      >
-                        <img
-                          src={getVideoThumbnail(item)}
-                          alt={item.title}
-                          className="w-16 h-10 rounded-md object-cover bg-black shrink-0 border border-zinc-200 dark:border-white/[0.08]"
-                          onError={(e) => handleThumbnailError(e, item.videoId)}
-                        />
-                        <div className="flex-1 min-w-0">
-                          <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">{item.title}</p>
-                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">{item.channel} — Ad-free stream</p>
-                        </div>
-                        <span className="px-2 py-1 rounded-md bg-[#0D99FF] text-white text-[11px] font-medium shrink-0 inline-flex items-center gap-1">
-                          <Play size={10} fill="currentColor" />
-                          <span>Play</span>
-                        </span>
-                      </div>
-                    ))}
+                {isSearchingLive ? (
+                  <div className="py-3 flex items-center justify-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
+                    <Loader2 size={14} className="animate-spin text-[#0D99FF]" />
+                    <span>Searching live YouTube for &ldquo;{query.trim()}&rdquo;...</span>
                   </div>
                 ) : (
                   <div className="py-3">
                     <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 mb-1">No exact local video match</p>
                     <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-3">Search live YouTube directly inside DevTube.</p>
-                    <button
-                      onClick={() => handleLiveYouTubeSearch(query)}
-                      disabled={isSearchingLive}
-                      className="px-3 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] disabled:opacity-50 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <Globe size={13} strokeWidth={1.75} />
-                      <span>{isSearchingLive ? 'Searching Live YouTube...' : `Search Live YouTube for "${query}"`}</span>
-                    </button>
+                    {query.trim() && (
+                      <button
+                        onClick={() => handleLiveYouTubeSearch(query)}
+                        disabled={isSearchingLive}
+                        className="px-3 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] disabled:opacity-50 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
+                      >
+                        <Globe size={13} strokeWidth={1.75} />
+                        <span>{`Search Live YouTube for "${query.trim()}"`}</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
             ) : (
-              results.map((res, index) => {
-                const isSelected = index === selectedIndex;
-                const isDirect = res.highlightField === 'direct' || res.record.videoId === directVideoId;
+              <>
+                {results.length > 0 && (dedupedLiveResults.length > 0 || isSearchingLive) && (
+                  <div className="px-2 pt-1 pb-0.5 flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                    <span>Catalog Matches</span>
+                    <span>{results.length}</span>
+                  </div>
+                )}
 
-                return (
-                  <div
-                    key={res.record.id}
-                    onClick={() => {
-                      if (onPlayInModal) {
-                        onPlayInModal(res.record);
-                      }
-                      setIsOpen(false);
-                    }}
-                    onMouseEnter={() => setSelectedIndex(index)}
-                    className={`flex items-center justify-between p-2 rounded-md transition-colors cursor-pointer ${
-                      isDirect
-                        ? 'bg-emerald-500/10 border border-emerald-500/30'
-                        : isSelected
-                        ? 'bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08]'
-                        : 'hover:bg-zinc-50 dark:hover:bg-[#202026]/70 border border-transparent'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                      {/* Video Thumbnail */}
-                      <div className="relative w-16 h-10 rounded-md overflow-hidden bg-black shrink-0 border border-zinc-200 dark:border-white/[0.08]">
-                        <img
-                          src={getVideoThumbnail(res.record)}
-                          alt={res.record.title}
-                          className="w-full h-full object-cover"
-                          onError={(e) => handleThumbnailError(e, res.record.videoId)}
-                        />
-                        {res.record.duration && (
-                          <span className="absolute bottom-0.5 right-0.5 px-1 py-0.2 rounded bg-black/80 text-[8px] font-mono text-white">
-                            {formatDuration(res.record.duration)}
-                          </span>
-                        )}
-                      </div>
+                {results.map((res, index) => {
+                  const isSelected = index === activeIndex;
+                  const isDirect = res.highlightField === 'direct' || res.record.videoId === directVideoId;
 
-                      {/* Video Meta */}
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 mb-0.5">
-                          {isDirect ? (
-                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 flex items-center gap-1">
-                              <Sparkles size={9} />
-                              Direct URL Match
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-medium px-1.5 py-0.2 rounded bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-white/[0.08] truncate">
-                              {res.record.domain || res.record.category}
+                  return (
+                    <div
+                      key={res.record.id}
+                      ref={(el) => {
+                        itemRefs.current[index] = el;
+                      }}
+                      onClick={() => {
+                        if (onPlayInModal) {
+                          onPlayInModal(res.record);
+                        }
+                        setIsOpen(false);
+                      }}
+                      onMouseEnter={() => setSelectedIndex(index)}
+                      className={`flex items-center justify-between p-2 rounded-md transition-colors cursor-pointer ${
+                        isDirect
+                          ? isSelected
+                            ? 'bg-emerald-500/15 border border-emerald-500/45'
+                            : 'bg-emerald-500/10 border border-emerald-500/30'
+                          : isSelected
+                          ? 'bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08]'
+                          : 'hover:bg-zinc-50 dark:hover:bg-[#202026]/70 border border-transparent'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 pr-2">
+                        {/* Video Thumbnail */}
+                        <div className="relative w-16 h-10 rounded-md overflow-hidden bg-black shrink-0 border border-zinc-200 dark:border-white/[0.08]">
+                          <img
+                            src={getVideoThumbnail(res.record)}
+                            alt={res.record.title}
+                            className="w-full h-full object-cover"
+                            onError={(e) => handleThumbnailError(e, res.record.videoId)}
+                          />
+                          {res.record.duration && (
+                            <span className="absolute bottom-0.5 right-0.5 px-1 py-0.2 rounded bg-black/80 text-[8px] font-mono text-white">
+                              {formatDuration(res.record.duration)}
                             </span>
                           )}
-                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-                            {res.record.channel}
-                          </span>
                         </div>
-                        <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate leading-snug">
-                          {res.record.title}
-                        </h4>
+
+                        {/* Video Meta */}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 mb-0.5">
+                            {isDirect ? (
+                              <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 flex items-center gap-1">
+                                <Sparkles size={9} />
+                                Direct URL Match
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-medium px-1.5 py-0.2 rounded bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-white/[0.08] truncate">
+                                {res.record.domain || res.record.category}
+                              </span>
+                            )}
+                            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                              {res.record.channel}
+                            </span>
+                          </div>
+                          <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate leading-snug">
+                            {res.record.title}
+                          </h4>
+                        </div>
+                      </div>
+
+                      {/* Action Button: 100% Ad-Free Modal Player */}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {onPlayInModal && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onPlayInModal(res.record);
+                              setIsOpen(false);
+                            }}
+                            className="px-2.5 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
+                            title="Watch with zero ads in portal modal"
+                          >
+                            <Play size={10} fill="currentColor" />
+                            <span>Watch Ad-Free</span>
+                          </button>
+                        )}
                       </div>
                     </div>
+                  );
+                })}
 
-                    {/* Action Button: 100% Ad-Free Modal Player */}
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {onPlayInModal && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onPlayInModal(res.record);
-                            setIsOpen(false);
-                          }}
-                          className="px-2.5 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
-                          title="Watch with zero ads in portal modal"
-                        >
-                          <Play size={10} fill="currentColor" />
-                          <span>Watch Ad-Free</span>
-                        </button>
-                      )}
-                    </div>
+                {isSearchingLive && dedupedLiveResults.length === 0 && (
+                  <div className="px-2 py-2 flex items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400 border-t border-zinc-200 dark:border-white/[0.08] mt-1">
+                    <Loader2 size={12} className="animate-spin text-[#0D99FF]" />
+                    <span>Fetching live YouTube results...</span>
                   </div>
-                );
-              })
+                )}
+
+                {dedupedLiveResults.length > 0 && (
+                  <div className={results.length > 0 ? 'pt-1.5 mt-1.5 border-t border-zinc-200 dark:border-white/[0.08] space-y-0.5' : 'space-y-0.5'}>
+                    <div className="px-2 pb-0.5 flex items-center justify-between text-[11px] font-medium text-[#10B981]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Globe size={12} strokeWidth={1.75} />
+                        <span>Live YouTube Results</span>
+                      </span>
+                      {isSearchingLive && <Loader2 size={11} className="animate-spin text-[#0D99FF]" />}
+                    </div>
+                    {dedupedLiveResults.map((item, liveIdx) => renderLiveResultRow(item, results.length + liveIdx))}
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -523,7 +772,7 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                     setIsOpen(false);
                   }
                 }}
-                className="px-2.5 py-1 rounded-md bg-white dark:bg-[#202026] hover:border-[#0D99FF]/50 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-white/[0.08] text-[11px] font-medium transition-colors shrink-0 flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-1 rounded-md bg-white dark:bg-[#202026] hover:border-[#0D99FF]/50 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-white/[0.08] text-[11px] font-medium transition-colors shrink-0 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
               >
                 <span>View Creator Page</span>
                 <ExternalLink size={11} strokeWidth={1.75} />

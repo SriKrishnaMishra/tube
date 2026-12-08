@@ -350,21 +350,78 @@ export default async function handler(request) {
       return jsonResponse({ query: '', total: 0, matches: [] });
     }
 
+    const VALID_VID_RE = /^[a-zA-Z0-9_-]{11}$/;
     const parseDur = (s) => {
       if (!s) return 600;
-      const p = String(s).split(':').map(Number).filter((n) => !Number.isNaN(n));
+      const cleaned = String(s).trim();
+      if (!/\d/.test(cleaned)) return 600;
+      const p = cleaned.split(':').map((part) => Number(part.trim())).filter((n) => !Number.isNaN(n));
       if (p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2];
       if (p.length === 2) return p[0] * 60 + p[1];
       return p[0] || 600;
     };
 
     const parseViews = (s) => {
-      const m = String(s || '').replace(/,/g, '').match(/(\d+)/);
-      return m ? parseInt(m[1], 10) : 100000;
+      const str = String(s || '').replace(/,/g, '').trim();
+      const m = str.match(/(\d+(?:\.\d+)?)\s*([KMB])?/i);
+      if (!m) return 100000;
+      const num = parseFloat(m[1]);
+      const unit = (m[2] || '').toUpperCase();
+      if (unit === 'B') return Math.round(num * 1_000_000_000);
+      if (unit === 'M') return Math.round(num * 1_000_000);
+      if (unit === 'K') return Math.round(num * 1_000);
+      return Math.round(num) || 100000;
+    };
+
+    const inferSearchDomain = (title) => {
+      const lower = String(title || '').toLowerCase();
+      if (/(^|\b)(ai|gpt|llm|rag|langchain|pytorch|tensorflow|neural|deep learning|machine learning|transformer|nlp|computer vision|mlops|karpathy)(\b|$)/.test(lower)) {
+        return 'AI & Machine Learning';
+      }
+      if (/(^|\b)(react native|flutter|ios|swiftui|android|jetpack compose|mobile app)(\b|$)/.test(lower)) {
+        return 'Mobile Development';
+      }
+      if (/(^|\b)(docker|kubernetes|k8s|devops|sre|aws|azure|gcp|terraform|ci\/cd|github actions|linux|nginx|cloudflare)(\b|$)/.test(lower)) {
+        return 'Cloud & DevOps';
+      }
+      if (/(^|\b)(security|cybersecurity|oauth|jwt|sso|cryptography|sql|postgres|mysql|nosql|mongodb|redis|vector db|pinecone|data engineering|kafka|spark)(\b|$)/.test(lower)) {
+        return 'Security & Data';
+      }
+      if (/(^|\b)(react|next\.?js|vue|angular|svelte|html|css|tailwind|frontend|backend|node\.?js|fastapi|django|graphql|rest api|wasm|webassembly|web dev)(\b|$)/.test(lower)) {
+        return 'Web Development';
+      }
+      if (/(^|\b)(python|javascript|typescript|rust|golang|java|c\+\+|cpp|c#|kotlin|swift)(\b|$)/.test(lower)) {
+        return 'Programming Languages';
+      }
+      if (/(^|\b)(web3|blockchain|solidity|quantum|iot|ar\/vr|edge computing)(\b|$)/.test(lower)) {
+        return 'Emerging Tech';
+      }
+      return 'Software Engineering Practice';
     };
 
     const matches = [];
     const seen = new Set();
+    const pushVideo = (vid, title, channel, durStr, viewStr) => {
+      if (!vid || !VALID_VID_RE.test(vid) || seen.has(vid)) return;
+      const cleanTitle = String(title || '').trim();
+      if (!cleanTitle) return;
+      seen.add(vid);
+      const cleanChannel = String(channel || '').trim() || 'YouTube Creator';
+      matches.push({
+        id: `yt-search-${vid}`,
+        videoId: vid,
+        title: cleanTitle,
+        channel: cleanChannel,
+        domain: inferSearchDomain(cleanTitle),
+        duration: parseDur(durStr),
+        viewCount: parseViews(viewStr),
+        url: `https://www.youtube.com/watch?v=${vid}`,
+        thumbnailUrl: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+        source: 'search',
+        category: 'Live YouTube Search',
+      });
+    };
+
     try {
       const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&sp=EgIQAQ%253D%253D`;
       const sRes = await fetch(searchUrl, {
@@ -388,33 +445,60 @@ export default async function handler(request) {
                 for (const it of obj) walk(it);
                 return;
               }
-              if (obj.videoRenderer) {
+              if (obj.lockupViewModel && matches.length < limit) {
+                const lv = obj.lockupViewModel;
+                const vid = lv.contentId;
+                const isVideo = !lv.contentType || lv.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO';
+                if (isVideo && vid && VALID_VID_RE.test(vid) && !seen.has(vid)) {
+                  const title = lv.metadata?.lockupMetadataViewModel?.title?.content || '';
+                  const rows = lv.metadata?.lockupMetadataViewModel?.metadata?.contentMetadataViewModel?.metadataRows || [];
+                  let channel = '';
+                  let viewStr = '';
+                  for (const row of rows) {
+                    for (const part of row?.metadataParts || []) {
+                      const txt = String(part?.text?.content || '').trim();
+                      if (!txt) continue;
+                      if (/views?\b/i.test(txt)) {
+                        if (!viewStr) viewStr = txt;
+                      } else if (!channel && !/\b(ago|watching|scheduled)\b/i.test(txt)) {
+                        channel = txt;
+                      }
+                    }
+                  }
+                  const overlays = lv.contentImage?.thumbnailViewModel?.overlays || [];
+                  let durStr = '';
+                  for (const ov of overlays) {
+                    const candidate =
+                      ov?.thumbnailOverlayBadgeViewModel?.thumbnailBadges?.[0]?.thumbnailBadgeViewModel?.text ||
+                      ov?.thumbnailBottomOverlayViewModel?.badges?.[0]?.thumbnailBadgeViewModel?.text ||
+                      ov?.thumbnailBadgeViewModel?.text ||
+                      '';
+                    if (candidate && /\d/.test(candidate)) {
+                      durStr = candidate;
+                      break;
+                    }
+                  }
+                  pushVideo(vid, title, channel, durStr, viewStr);
+                }
+              }
+              if (obj.videoRenderer && matches.length < limit) {
                 const vr = obj.videoRenderer;
                 const vid = vr.videoId;
-                if (vid && vid.length === 11 && !seen.has(vid)) {
-                  seen.add(vid);
-                  const title = vr.title?.simpleText || (vr.title?.runs || []).map((r) => r.text || '').join('');
-                  const channel =
-                    (vr.ownerText?.runs || []).map((r) => r.text || '').join('') ||
-                    (vr.longBylineText?.runs || []).map((r) => r.text || '').join('') ||
-                    'YouTube Creator';
-                  const durStr = vr.lengthText?.simpleText || '';
-                  const viewStr = vr.viewCountText?.simpleText || (vr.viewCountText?.runs || []).map((r) => r.text || '').join('');
-                  if (title) {
-                    matches.push({
-                      id: `yt-search-${vid}`,
-                      videoId: vid,
-                      title: title.trim(),
-                      channel: channel.trim(),
-                      duration: parseDur(durStr),
-                      viewCount: parseViews(viewStr),
-                      url: `https://www.youtube.com/watch?v=${vid}`,
-                      thumbnailUrl: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
-                      source: 'search',
-                      category: 'Live YouTube Search',
-                    });
-                  }
-                }
+                const title = vr.title?.simpleText || (vr.title?.runs || []).map((r) => r.text || '').join('');
+                const channel =
+                  (vr.ownerText?.runs || []).map((r) => r.text || '').join('') ||
+                  (vr.longBylineText?.runs || []).map((r) => r.text || '').join('') ||
+                  (vr.shortBylineText?.runs || []).map((r) => r.text || '').join('') ||
+                  'YouTube Creator';
+                const overlayDur = (vr.thumbnailOverlays || [])
+                  .map((o) => o?.thumbnailOverlayTimeStatusRenderer?.text?.simpleText || '')
+                  .find((t) => /\d/.test(t)) || '';
+                const durStr =
+                  vr.lengthText?.simpleText ||
+                  (vr.lengthText?.runs || []).map((r) => r.text || '').join('') ||
+                  overlayDur;
+                const viewStr = vr.viewCountText?.simpleText || (vr.viewCountText?.runs || []).map((r) => r.text || '').join('');
+                pushVideo(vid, title, channel, durStr, viewStr);
               }
               for (const val of Object.values(obj)) walk(val);
             };

@@ -816,7 +816,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 7200,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['andrej-karpathy', 'generative ai & llms']
+          tags: ["andrej-karpathy", "generative ai & llms"]
         },
         {
           id: 'rec-andrej-karpathy-2',
@@ -831,7 +831,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 8100,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['andrej-karpathy', 'deep learning (cnn, rnn, transformers)']
+          tags: ["andrej-karpathy", "deep learning (cnn, rnn, transformers)"]
         },
         {
           id: 'rec-andrej-karpathy-3',
@@ -846,7 +846,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 6900,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['andrej-karpathy', 'generative ai & llms']
+          tags: ["andrej-karpathy", "generative ai & llms"]
         },
       ]
     }
@@ -860,15 +860,15 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from Dave Ebbelaar covering Generative AI & LLMs.',
       playlistId: 'PL-dave-ebbelaar',
       playlistUrl: 'https://www.youtube.com/@dave-ebbelaar',
-      thumbnailUrl: 'https://i.ytimg.com/vi/eL9BRo-eFYY/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/Vh-PYa86ZBA/hqdefault.jpg',
       videoCount: 2,
       videos: [
         {
           id: 'rec-dave-ebbelaar-1',
-          videoId: 'eL9BRo-eFYY',
-          url: 'https://www.youtube.com/watch?v=eL9BRo-eFYY',
-          thumbnailUrl: 'https://i.ytimg.com/vi/eL9BRo-eFYY/hqdefault.jpg',
-          title: "Build an AI Agent Evaluation System with DeepEval & LangChain (Full Project, step-by-step)",
+          videoId: 'Vh-PYa86ZBA',
+          url: 'https://www.youtube.com/watch?v=Vh-PYa86ZBA',
+          thumbnailUrl: 'https://i.ytimg.com/vi/Vh-PYa86ZBA/hqdefault.jpg',
+          title: "How to Freelance in Tech Without Quitting Your 9-5",
           channel: 'Dave Ebbelaar',
           domain: 'AI & Machine Learning',
           category: 'Generative AI & LLMs',
@@ -876,7 +876,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['dave-ebbelaar', 'generative ai & llms']
+          tags: ["dave-ebbelaar", "generative ai & llms"]
         },
         {
           id: 'rec-dave-ebbelaar-2',
@@ -891,7 +891,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['dave-ebbelaar', 'generative ai & llms']
+          tags: ["dave-ebbelaar", "generative ai & llms"]
         },
       ]
     }
@@ -914,14 +914,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           url: 'https://www.youtube.com/watch?v=VZrGuQiqFpQ',
           thumbnailUrl: 'https://i.ytimg.com/vi/VZrGuQiqFpQ/hqdefault.jpg',
           title: "AI Series: Prompt engineering and RAG - Explained",
-          channel: 'Prompt Engineering',
+          channel: "AWS with Chetan",
           domain: 'AI & Machine Learning',
           category: 'Generative AI & LLMs',
           subcategoryId: 5,
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['prompt-engineering', 'generative ai & llms']
+          tags: ["aws with chetan", "generative ai & llms"]
         },
         {
           id: 'rec-prompt-engineering-2',
@@ -929,14 +929,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           url: 'https://www.youtube.com/watch?v=63B-3rqRFbQ',
           thumbnailUrl: 'https://i.ytimg.com/vi/63B-3rqRFbQ/hqdefault.jpg',
           title: "RAG Tutorial 2026 #1: Complete Introduction to Retrieval Augmented Generation",
-          channel: 'Prompt Engineering',
+          channel: "Harish Neel | AI",
           domain: 'AI & Machine Learning',
           category: 'Generative AI & LLMs',
           subcategoryId: 5,
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['prompt-engineering', 'generative ai & llms']
+          tags: ["harish neel | ai", "generative ai & llms"]
         },
       ]
     }
@@ -950,15 +950,15 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from Nicholas Renotte covering Computer Vision.',
       playlistId: 'PL-nicholas-renotte',
       playlistUrl: 'https://www.youtube.com/@nicholas-renotte',
-      thumbnailUrl: 'https://i.ytimg.com/vi/Wqmtf9SA_kk/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/of4hjw_Vm5Y/hqdefault.jpg',
       videoCount: 3,
       videos: [
         {
           id: 'rec-nicholas-renotte-1',
-          videoId: 'Wqmtf9SA_kk',
-          url: 'https://www.youtube.com/watch?v=Wqmtf9SA_kk',
-          thumbnailUrl: 'https://i.ytimg.com/vi/Wqmtf9SA_kk/hqdefault.jpg',
-          title: "House Price Prediction in Python - Full Machine Learning Project",
+          videoId: 'of4hjw_Vm5Y',
+          url: 'https://www.youtube.com/watch?v=of4hjw_Vm5Y',
+          thumbnailUrl: 'https://i.ytimg.com/vi/of4hjw_Vm5Y/hqdefault.jpg',
+          title: "How I Learn ANYTHING TECHNICAL...and don't FORGET it.",
           channel: 'Nicholas Renotte',
           domain: 'AI & Machine Learning',
           category: 'Deep Learning (CNN, RNN, Transformers)',
@@ -966,7 +966,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 10800,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['nicholas-renotte', 'deep learning (cnn, rnn, transformers)']
+          tags: ["nicholas-renotte", "deep learning (cnn, rnn, transformers)"]
         },
         {
           id: 'rec-nicholas-renotte-2',
@@ -981,7 +981,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['nicholas-renotte', 'computer vision']
+          tags: ["nicholas-renotte", "computer vision"]
         },
         {
           id: 'rec-nicholas-renotte-3',
@@ -996,7 +996,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['nicholas-renotte', 'computer vision']
+          tags: ["nicholas-renotte", "computer vision"]
         },
       ]
     }
@@ -1010,15 +1010,15 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from Sam Witteveen covering Generative AI & LLMs.',
       playlistId: 'PL-sam-witteveen',
       playlistUrl: 'https://www.youtube.com/@sam-witteveen',
-      thumbnailUrl: 'https://i.ytimg.com/vi/aywZrzNaKjs/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/8YHbaulLXAM/hqdefault.jpg',
       videoCount: 3,
       videos: [
         {
           id: 'rec-sam-witteveen-1',
-          videoId: 'aywZrzNaKjs',
-          url: 'https://www.youtube.com/watch?v=aywZrzNaKjs',
-          thumbnailUrl: 'https://i.ytimg.com/vi/aywZrzNaKjs/hqdefault.jpg',
-          title: "LangChain Explained in 13 Minutes | QuickStart Tutorial for Beginners",
+          videoId: '8YHbaulLXAM',
+          url: 'https://www.youtube.com/watch?v=8YHbaulLXAM',
+          thumbnailUrl: 'https://i.ytimg.com/vi/8YHbaulLXAM/hqdefault.jpg',
+          title: "I Tested IBM’s Free Docling V2 Models on 110 Pages",
           channel: 'Sam Witteveen',
           domain: 'AI & Machine Learning',
           category: 'Generative AI & LLMs',
@@ -1026,7 +1026,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 1800,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['sam-witteveen', 'generative ai & llms']
+          tags: ["sam-witteveen", "generative ai & llms"]
         },
         {
           id: 'rec-sam-witteveen-2',
@@ -1041,7 +1041,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['sam-witteveen', 'generative ai & llms']
+          tags: ["sam-witteveen", "generative ai & llms"]
         },
         {
           id: 'rec-sam-witteveen-3',
@@ -1056,7 +1056,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['sam-witteveen', 'generative ai & llms']
+          tags: ["sam-witteveen", "generative ai & llms"]
         },
       ]
     }
@@ -1086,7 +1086,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['cole-medin', 'generative ai & llms']
+          tags: ["cole-medin", "generative ai & llms"]
         },
         {
           id: 'rec-cole-medin-2',
@@ -1101,7 +1101,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['cole-medin', 'generative ai & llms']
+          tags: ["cole-medin", "generative ai & llms"]
         },
       ]
     }
@@ -1131,7 +1131,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 1152,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['3blue1brown', 'deep learning', 'neural networks', 'ai']
+          tags: ["3blue1brown", "deep learning", "neural networks", "ai"]
         },
         {
           id: 'rec-3blue1brown-2',
@@ -1146,14 +1146,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 1261,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['3blue1brown', 'gradient descent', 'neural networks', 'optimization']
+          tags: ["3blue1brown", "gradient descent", "neural networks", "optimization"]
         },
         {
           id: 'rec-3blue1brown-3',
           videoId: 'Ilg3gGewQ5U',
           url: 'https://www.youtube.com/watch?v=Ilg3gGewQ5U',
           thumbnailUrl: 'https://i.ytimg.com/vi/Ilg3gGewQ5U/mqdefault.jpg',
-          title: "What is backpropagation really doing? | Deep Learning Chapter 3",
+          title: "Backpropagation, intuitively | Deep Learning Chapter 3",
           channel: '3Blue1Brown',
           domain: 'AI & Machine Learning',
           category: 'Deep Learning (CNN, RNN, Transformers)',
@@ -1161,7 +1161,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 835,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['3blue1brown', 'backpropagation', 'deep learning']
+          tags: ["3blue1brown", "backpropagation", "deep learning"]
         },
         {
           id: 'rec-3blue1brown-4',
@@ -1176,7 +1176,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 617,
           timestamp: Date.now() - 14400000,
           source: 'home',
-          tags: ['3blue1brown', 'calculus', 'backpropagation', 'derivatives']
+          tags: ["3blue1brown", "calculus", "backpropagation", "derivatives"]
         },
         {
           id: 'rec-3blue1brown-5',
@@ -1191,14 +1191,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 1634,
           timestamp: Date.now() - 18000000,
           source: 'home',
-          tags: ['3blue1brown', 'transformers', 'llm', 'generative ai']
+          tags: ["3blue1brown", "transformers", "llm", "generative ai"]
         },
         {
           id: 'rec-3blue1brown-6',
           videoId: 'eMlx5fFNoYc',
           url: 'https://www.youtube.com/watch?v=eMlx5fFNoYc',
           thumbnailUrl: 'https://i.ytimg.com/vi/eMlx5fFNoYc/mqdefault.jpg',
-          title: "Attention in transformers, visually explained | Deep Learning Chapter 6",
+          title: "Attention in transformers, step-by-step | Deep Learning Chapter 6",
           channel: '3Blue1Brown',
           domain: 'AI & Machine Learning',
           category: 'Generative AI & LLMs',
@@ -1206,14 +1206,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 1600,
           timestamp: Date.now() - 21600000,
           source: 'home',
-          tags: ['3blue1brown', 'attention', 'transformers', 'self-attention']
+          tags: ["3blue1brown", "attention", "transformers", "self-attention"]
         },
         {
           id: 'rec-3blue1brown-7',
           videoId: 'LPZh9BOjkQs',
           url: 'https://www.youtube.com/watch?v=LPZh9BOjkQs',
           thumbnailUrl: 'https://i.ytimg.com/vi/LPZh9BOjkQs/mqdefault.jpg',
-          title: "Large Language Models explained briefly | Deep Learning",
+          title: "Large Language Models explained briefly",
           channel: '3Blue1Brown',
           domain: 'AI & Machine Learning',
           category: 'Generative AI & LLMs',
@@ -1221,7 +1221,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 478,
           timestamp: Date.now() - 25200000,
           source: 'home',
-          tags: ['3blue1brown', 'llm', 'large language models', 'gpt']
+          tags: ["3blue1brown", "llm", "large language models", "gpt"]
         },
         {
           id: 'rec-3blue1brown-8',
@@ -1236,7 +1236,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 590,
           timestamp: Date.now() - 28800000,
           source: 'home',
-          tags: ['3blue1brown', 'machine learning fundamentals', 'vectors', 'linear algebra']
+          tags: ["3blue1brown", "machine learning fundamentals", "vectors", "linear algebra"]
         },
       ]
     }
@@ -1266,7 +1266,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 1240,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['statquest', 'machine learning fundamentals']
+          tags: ["statquest with josh starmer", "statquest", "machine learning fundamentals"]
         },
         {
           id: 'rec-statquest-2',
@@ -1281,7 +1281,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 660,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['statquest', 'machine learning fundamentals']
+          tags: ["statquest with josh starmer", "statquest", "machine learning fundamentals"]
         },
         {
           id: 'rec-statquest-3',
@@ -1296,7 +1296,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 1020,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['statquest', 'deep learning (cnn, rnn, transformers)']
+          tags: ["statquest with josh starmer", "statquest", "deep learning (cnn, rnn, transformers)"]
         },
       ]
     }
@@ -1310,38 +1310,38 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from DeepLearning.AI covering Generative AI & LLMs.',
       playlistId: 'PL-deeplearning-ai',
       playlistUrl: 'https://www.youtube.com/@deeplearning-ai',
-      thumbnailUrl: 'https://i.ytimg.com/vi/reUZRyXxUs4/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/H2tmNDX9FnQ/hqdefault.jpg',
       videoCount: 2,
       videos: [
         {
           id: 'rec-deeplearning-ai-1',
-          videoId: 'reUZRyXxUs4',
-          url: 'https://www.youtube.com/watch?v=reUZRyXxUs4',
-          thumbnailUrl: 'https://i.ytimg.com/vi/reUZRyXxUs4/hqdefault.jpg',
-          title: "How AI Could Empower Any Business | Andrew Ng | TED",
-          channel: 'DeepLearning.AI',
+          videoId: 'H2tmNDX9FnQ',
+          url: 'https://www.youtube.com/watch?v=H2tmNDX9FnQ',
+          thumbnailUrl: 'https://i.ytimg.com/vi/H2tmNDX9FnQ/hqdefault.jpg',
+          title: "Full Course: AI Coding Workflows From Cloud to Local",
+          channel: "DeepLearningAI",
           domain: 'AI & Machine Learning',
           category: 'Generative AI & LLMs',
           subcategoryId: 5,
           duration: 3600,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['deeplearning-ai', 'generative ai & llms']
+          tags: ["deeplearningai", "deeplearning-ai", "generative ai & llms"]
         },
         {
           id: 'rec-deeplearning-ai-2',
-          videoId: 'zjkBMFhNj_g',
-          url: 'https://www.youtube.com/watch?v=zjkBMFhNj_g',
-          thumbnailUrl: 'https://i.ytimg.com/vi/zjkBMFhNj_g/hqdefault.jpg',
-          title: "[1hr Talk] Intro to Large Language Models",
-          channel: 'DeepLearning.AI',
+          videoId: '0NbLVdCZHF0',
+          url: 'https://www.youtube.com/watch?v=0NbLVdCZHF0',
+          thumbnailUrl: 'https://i.ytimg.com/vi/0NbLVdCZHF0/hqdefault.jpg',
+          title: "Tabular Foundation Models for Data Science Agents",
+          channel: "DeepLearningAI",
           domain: 'AI & Machine Learning',
           category: 'Deep Learning (CNN, RNN, Transformers)',
           subcategoryId: 2,
           duration: 4200,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['deeplearning-ai', 'deep learning (cnn, rnn, transformers)']
+          tags: ["deeplearningai", "deeplearning-ai", "deep learning (cnn, rnn, transformers)"]
         },
       ]
     }
@@ -1371,14 +1371,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2700,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['yannic-kilcher', 'deep learning (cnn, rnn, transformers)']
+          tags: ["yannic-kilcher", "deep learning (cnn, rnn, transformers)"]
         },
         {
           id: 'rec-yannic-kilcher-2',
-          videoId: 'v046mriimWI',
-          url: 'https://www.youtube.com/watch?v=v046mriimWI',
-          thumbnailUrl: 'https://i.ytimg.com/vi/v046mriimWI/hqdefault.jpg',
-          title: "Yannic Kilcher on PhD\'s for ML #shorts",
+          videoId: 'dPsXxLyqpfs',
+          url: 'https://www.youtube.com/watch?v=dPsXxLyqpfs',
+          thumbnailUrl: 'https://i.ytimg.com/vi/dPsXxLyqpfs/hqdefault.jpg',
+          title: "World Models",
           channel: 'Yannic Kilcher',
           domain: 'AI & Machine Learning',
           category: 'Deep Learning (CNN, RNN, Transformers)',
@@ -1386,14 +1386,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['yannic-kilcher', 'deep learning (cnn, rnn, transformers)']
+          tags: ["yannic-kilcher", "deep learning (cnn, rnn, transformers)"]
         },
         {
           id: 'rec-yannic-kilcher-3',
-          videoId: 'HyeCQ4oF01k',
-          url: 'https://www.youtube.com/watch?v=HyeCQ4oF01k',
-          thumbnailUrl: 'https://i.ytimg.com/vi/HyeCQ4oF01k/hqdefault.jpg',
-          title: "I DON\'T CARE About Author Names in Machine Learning Research Papers (Yannic Kilcher) #Shorts",
+          videoId: '_Z9ZP1eiKsI',
+          url: 'https://www.youtube.com/watch?v=_Z9ZP1eiKsI',
+          thumbnailUrl: 'https://i.ytimg.com/vi/_Z9ZP1eiKsI/hqdefault.jpg',
+          title: "Curiosity-driven Exploration by Self-supervised Prediction",
           channel: 'Yannic Kilcher',
           domain: 'AI & Machine Learning',
           category: 'Deep Learning (CNN, RNN, Transformers)',
@@ -1401,7 +1401,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['yannic-kilcher', 'deep learning (cnn, rnn, transformers)']
+          tags: ["yannic-kilcher", "deep learning (cnn, rnn, transformers)"]
         },
       ]
     }
@@ -1415,15 +1415,15 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from AI Explained covering Generative AI & LLMs.',
       playlistId: 'PL-ai-explained',
       playlistUrl: 'https://www.youtube.com/@ai-explained',
-      thumbnailUrl: 'https://i.ytimg.com/vi/MkrHgBVO0NY/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/S402tNrNeg4/hqdefault.jpg',
       videoCount: 2,
       videos: [
         {
           id: 'rec-ai-explained-1',
-          videoId: 'MkrHgBVO0NY',
-          url: 'https://www.youtube.com/watch?v=MkrHgBVO0NY',
-          thumbnailUrl: 'https://i.ytimg.com/vi/MkrHgBVO0NY/hqdefault.jpg',
-          title: "Claude vs ChatGPT: असली Winner कौन? 🏆 सबसे बड़ा Test!",
+          videoId: 'S402tNrNeg4',
+          url: 'https://www.youtube.com/watch?v=S402tNrNeg4',
+          thumbnailUrl: 'https://i.ytimg.com/vi/S402tNrNeg4/hqdefault.jpg',
+          title: "The NSA Steps In, as US Govt Grasps Seriousness of AI",
           channel: 'AI Explained',
           domain: 'AI & Machine Learning',
           category: 'Generative AI & LLMs',
@@ -1431,14 +1431,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['ai-explained', 'generative ai & llms']
+          tags: ["ai-explained", "generative ai & llms"]
         },
         {
           id: 'rec-ai-explained-2',
-          videoId: '3dnDV8Xkbec',
-          url: 'https://www.youtube.com/watch?v=3dnDV8Xkbec',
-          thumbnailUrl: 'https://i.ytimg.com/vi/3dnDV8Xkbec/hqdefault.jpg',
-          title: "Claude AI 😳 Itna Famous Kyun Hai? Hidden Features!",
+          videoId: 'KGA7B_c_S4s',
+          url: 'https://www.youtube.com/watch?v=KGA7B_c_S4s',
+          thumbnailUrl: 'https://i.ytimg.com/vi/KGA7B_c_S4s/hqdefault.jpg',
+          title: "Anthropic IPOs, GPT 6.2 Astra Arrives, But There’s a Bigger Story",
           channel: 'AI Explained',
           domain: 'AI & Machine Learning',
           category: 'Generative AI & LLMs',
@@ -1446,7 +1446,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['ai-explained', 'generative ai & llms']
+          tags: ["ai-explained", "generative ai & llms"]
         },
       ]
     }
@@ -1460,15 +1460,15 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from AI Coffee Break with Letitia covering Natural Language Processing.',
       playlistId: 'PL-ai-coffee-break',
       playlistUrl: 'https://www.youtube.com/@ai-coffee-break',
-      thumbnailUrl: 'https://i.ytimg.com/vi/TQQlZhbC5ps/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/ec9IQMiJBhs/hqdefault.jpg',
       videoCount: 2,
       videos: [
         {
           id: 'rec-ai-coffee-break-1',
-          videoId: 'TQQlZhbC5ps',
-          url: 'https://www.youtube.com/watch?v=TQQlZhbC5ps',
-          thumbnailUrl: 'https://i.ytimg.com/vi/TQQlZhbC5ps/hqdefault.jpg',
-          title: "Transformer Neural Networks - EXPLAINED! (Attention is all you need)",
+          videoId: 'ec9IQMiJBhs',
+          url: 'https://www.youtube.com/watch?v=ec9IQMiJBhs',
+          thumbnailUrl: 'https://i.ytimg.com/vi/ec9IQMiJBhs/hqdefault.jpg',
+          title: "Transformers explained | The architecture behind LLMs",
           channel: 'AI Coffee Break with Letitia',
           domain: 'AI & Machine Learning',
           category: 'Natural Language Processing',
@@ -1476,14 +1476,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 960,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['ai-coffee-break', 'natural language processing']
+          tags: ["ai coffee break with letitia", "ai-coffee-break", "natural language processing"]
         },
         {
           id: 'rec-ai-coffee-break-2',
-          videoId: 'bCz4OMemCcA',
-          url: 'https://www.youtube.com/watch?v=bCz4OMemCcA',
-          thumbnailUrl: 'https://i.ytimg.com/vi/bCz4OMemCcA/hqdefault.jpg',
-          title: "Attention is all you need (Transformer) - Model explanation (including math), Inference and Training",
+          videoId: 'BprirYymXrg',
+          url: 'https://www.youtube.com/watch?v=BprirYymXrg',
+          thumbnailUrl: 'https://i.ytimg.com/vi/BprirYymXrg/hqdefault.jpg',
+          title: "LLM Lecture: A Deep Dive into Transformers, Prompts, and Human Feedback",
           channel: 'AI Coffee Break with Letitia',
           domain: 'AI & Machine Learning',
           category: 'Natural Language Processing',
@@ -1491,7 +1491,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 1080,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['ai-coffee-break', 'natural language processing']
+          tags: ["ai coffee break with letitia", "ai-coffee-break", "natural language processing"]
         },
       ]
     }
@@ -1521,7 +1521,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 10800,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['sentdex', 'python']
+          tags: ["sentdex", "python"]
         },
         {
           id: 'rec-sentdex-2',
@@ -1536,7 +1536,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['sentdex', 'python']
+          tags: ["sentdex", "python"]
         },
         {
           id: 'rec-sentdex-3',
@@ -1551,7 +1551,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['sentdex', 'python']
+          tags: ["sentdex", "python"]
         },
       ]
     }
@@ -1574,14 +1574,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           url: 'https://www.youtube.com/watch?v=gmvvaobm7eQ',
           thumbnailUrl: 'https://i.ytimg.com/vi/gmvvaobm7eQ/hqdefault.jpg',
           title: "Machine Learning Tutorial Python -1: What is Machine Learning?",
-          channel: 'Codebasics',
+          channel: "codebasics",
           domain: 'AI & Machine Learning',
           category: 'Machine Learning fundamentals',
           subcategoryId: 1,
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['codebasics', 'machine learning fundamentals']
+          tags: ["codebasics", "machine learning fundamentals"]
         },
         {
           id: 'rec-codebasics-2',
@@ -1589,14 +1589,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           url: 'https://www.youtube.com/watch?v=vsWrXfO3wWw',
           thumbnailUrl: 'https://i.ytimg.com/vi/vsWrXfO3wWw/hqdefault.jpg',
           title: "Machine Learning Tutorial Python - 4: Gradient Descent and Cost Function",
-          channel: 'Codebasics',
+          channel: "codebasics",
           domain: 'AI & Machine Learning',
           category: 'Machine Learning fundamentals',
           subcategoryId: 1,
           duration: 7200,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['codebasics', 'machine learning fundamentals']
+          tags: ["codebasics", "machine learning fundamentals"]
         },
       ]
     }
@@ -1610,15 +1610,15 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from Aleksa Gordić - The AI Epiphany covering Deep Learning (CNN, RNN, Transformers).',
       playlistId: 'PL-ai-epiphany',
       playlistUrl: 'https://www.youtube.com/@TheAIEpiphany',
-      thumbnailUrl: 'https://i.ytimg.com/vi/U0s0f995w14/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/n9sLZPLOxG8/hqdefault.jpg',
       videoCount: 2,
       videos: [
         {
           id: 'rec-aleksa-gordic-1',
-          videoId: 'U0s0f995w14',
-          url: 'https://www.youtube.com/watch?v=U0s0f995w14',
-          thumbnailUrl: 'https://i.ytimg.com/vi/U0s0f995w14/hqdefault.jpg',
-          title: "Pytorch Transformers from Scratch (Attention is all you need)",
+          videoId: 'n9sLZPLOxG8',
+          url: 'https://www.youtube.com/watch?v=n9sLZPLOxG8',
+          thumbnailUrl: 'https://i.ytimg.com/vi/n9sLZPLOxG8/hqdefault.jpg',
+          title: "How do transformers work? (Attention is all you need)",
           channel: 'Aleksa Gordić - The AI Epiphany',
           domain: 'AI & Machine Learning',
           category: 'Deep Learning (CNN, RNN, Transformers)',
@@ -1626,7 +1626,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 3600,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['aleksa-gordic', 'deep learning (cnn, rnn, transformers)']
+          tags: ["aleksa gordić - the ai epiphany", "aleksa-gordic", "deep learning (cnn, rnn, transformers)"]
         },
         {
           id: 'rec-aleksa-gordic-2',
@@ -1641,7 +1641,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['aleksa-gordic', 'deep learning (cnn, rnn, transformers)']
+          tags: ["aleksa gordić - the ai epiphany", "aleksa-gordic", "deep learning (cnn, rnn, transformers)"]
         },
       ]
     }
@@ -1655,15 +1655,15 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from Krish Naik covering Machine Learning fundamentals.',
       playlistId: 'PL-krish-naik',
       playlistUrl: 'https://www.youtube.com/@krish-naik',
-      thumbnailUrl: 'https://i.ytimg.com/vi/1vsmaEfbnoE/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/7lCL2P8krEc/hqdefault.jpg',
       videoCount: 3,
       videos: [
         {
           id: 'rec-krish-naik-1',
-          videoId: '1vsmaEfbnoE',
-          url: 'https://www.youtube.com/watch?v=1vsmaEfbnoE',
-          thumbnailUrl: 'https://i.ytimg.com/vi/1vsmaEfbnoE/hqdefault.jpg',
-          title: "Detailed Roadmap for Machine Learning | Free Study Resources | Simply Explained",
+          videoId: '7lCL2P8krEc',
+          url: 'https://www.youtube.com/watch?v=7lCL2P8krEc',
+          thumbnailUrl: 'https://i.ytimg.com/vi/7lCL2P8krEc/hqdefault.jpg',
+          title: "AI Inference Engineering Explained: What Happens Behind an LLM API Call?",
           channel: 'Krish Naik',
           domain: 'AI & Machine Learning',
           category: 'Machine Learning fundamentals',
@@ -1671,7 +1671,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 21600,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['krish-naik', 'machine learning fundamentals']
+          tags: ["krish-naik", "machine learning fundamentals"]
         },
         {
           id: 'rec-krish-naik-2',
@@ -1686,7 +1686,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 36000,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['krish-naik', 'generative ai & llms']
+          tags: ["krish-naik", "generative ai & llms"]
         },
         {
           id: 'rec-krish-naik-3',
@@ -1701,7 +1701,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 18000,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['krish-naik', 'deep learning (cnn, rnn, transformers)']
+          tags: ["krish-naik", "deep learning (cnn, rnn, transformers)"]
         },
       ]
     }
@@ -1731,7 +1731,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 140,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['fireship', 'javascript / typescript']
+          tags: ["fireship", "javascript / typescript"]
         },
         {
           id: 'rec-fireship-2',
@@ -1746,7 +1746,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['fireship', 'javascript / typescript']
+          tags: ["fireship", "javascript / typescript"]
         },
         {
           id: 'rec-fireship-3',
@@ -1761,7 +1761,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['fireship', 'javascript / typescript']
+          tags: ["fireship", "javascript / typescript"]
         },
       ]
     }
@@ -1791,7 +1791,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['two-minute-papers', 'generative ai & llms']
+          tags: ["two-minute-papers", "generative ai & llms"]
         },
         {
           id: 'rec-two-minute-papers-2',
@@ -1806,7 +1806,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['two-minute-papers', 'generative ai & llms']
+          tags: ["two-minute-papers", "generative ai & llms"]
         },
       ]
     }
@@ -1836,7 +1836,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['theo-t3', 'full-stack frameworks']
+          tags: ["theo - t3․gg", "theo-t3", "full-stack frameworks"]
         },
         {
           id: 'rec-theo-t3-2',
@@ -1851,7 +1851,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['theo-t3', 'full-stack frameworks']
+          tags: ["theo - t3․gg", "theo-t3", "full-stack frameworks"]
         },
       ]
     }
@@ -1865,23 +1865,23 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from ThePrimeagen covering Rust.',
       playlistId: 'PL-theprimeagen',
       playlistUrl: 'https://www.youtube.com/@theprimeagen',
-      thumbnailUrl: 'https://i.ytimg.com/vi/OhRTE7_88e0/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/xy6Mtu-e-hs/hqdefault.jpg',
       videoCount: 2,
       videos: [
         {
           id: 'rec-theprimeagen-1',
-          videoId: 'OhRTE7_88e0',
-          url: 'https://www.youtube.com/watch?v=OhRTE7_88e0',
-          thumbnailUrl: 'https://i.ytimg.com/vi/OhRTE7_88e0/hqdefault.jpg',
-          title: "C++ compiles faster than Rust. ThePrimeagen: it also comes with segfaults",
-          channel: 'ThePrimeagen',
+          videoId: 'xy6Mtu-e-hs',
+          url: 'https://www.youtube.com/watch?v=xy6Mtu-e-hs',
+          thumbnailUrl: 'https://i.ytimg.com/vi/xy6Mtu-e-hs/hqdefault.jpg',
+          title: "AI is now smarter than me",
+          channel: "ThePrimeagenHighlights",
           domain: 'Programming Languages',
           category: 'Rust',
           subcategoryId: 11,
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['theprimeagen', 'rust']
+          tags: ["theprimeagenhighlights", "rust"]
         },
         {
           id: 'rec-theprimeagen-2',
@@ -1889,14 +1889,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           url: 'https://www.youtube.com/watch?v=zOoUjwre_H4',
           thumbnailUrl: 'https://i.ytimg.com/vi/zOoUjwre_H4/hqdefault.jpg',
           title: "Why I Love Rust",
-          channel: 'ThePrimeagen',
+          channel: "The PrimeTime",
           domain: 'Programming Languages',
           category: 'Rust',
           subcategoryId: 11,
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['theprimeagen', 'rust']
+          tags: ["the primetime", "rust"]
         },
       ]
     }
@@ -1926,7 +1926,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['the-primetime', 'clean code & refactoring']
+          tags: ["the-primetime", "clean code & refactoring"]
         },
         {
           id: 'rec-the-primetime-2',
@@ -1941,7 +1941,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['the-primetime', 'clean code & refactoring']
+          tags: ["the-primetime", "clean code & refactoring"]
         },
       ]
     }
@@ -1971,7 +1971,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 600,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['neetcode', 'interview preparation & coding challenges']
+          tags: ["neetcode", "interview preparation & coding challenges"]
         },
         {
           id: 'rec-neetcode-2',
@@ -1986,7 +1986,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['neetcode', 'interview preparation & coding challenges']
+          tags: ["neetcode", "interview preparation & coding challenges"]
         },
       ]
     }
@@ -2016,7 +2016,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 13900,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['freecodecamp', 'machine learning fundamentals']
+          tags: ["freecodecamp.org", "freecodecamp", "machine learning fundamentals"]
         },
         {
           id: 'rec-freecodecamp-2',
@@ -2031,7 +2031,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 15600,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['freecodecamp', 'python']
+          tags: ["freecodecamp.org", "freecodecamp", "python"]
         },
         {
           id: 'rec-freecodecamp-3',
@@ -2046,7 +2046,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 36000,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['freecodecamp', 'frontend frameworks (react, vue, svelte)']
+          tags: ["freecodecamp.org", "freecodecamp", "frontend frameworks (react, vue, svelte)"]
         },
       ]
     }
@@ -2069,29 +2069,29 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           url: 'https://www.youtube.com/watch?v=j942wKiXFu8',
           thumbnailUrl: 'https://i.ytimg.com/vi/j942wKiXFu8/hqdefault.jpg',
           title: "Full React Tutorial #1 - Introduction",
-          channel: 'The Net Ninja',
+          channel: "Net Ninja",
           domain: 'Web Development',
           category: 'Frontend frameworks (React, Vue, Svelte)',
           subcategoryId: 17,
           duration: 900,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['the-net-ninja', 'frontend frameworks (react, vue, svelte)']
+          tags: ["net ninja", "frontend frameworks (react, vue, svelte)"]
         },
         {
           id: 'rec-the-net-ninja-2',
-          videoId: 'b9eMGE7QtTk',
-          url: 'https://www.youtube.com/watch?v=b9eMGE7QtTk',
-          thumbnailUrl: 'https://i.ytimg.com/vi/b9eMGE7QtTk/hqdefault.jpg',
-          title: "React JS Full Course | Build an App and Master React in 1 Hour",
-          channel: 'The Net Ninja',
+          videoId: 'hu-q2zYwEYs',
+          url: 'https://www.youtube.com/watch?v=hu-q2zYwEYs',
+          thumbnailUrl: 'https://i.ytimg.com/vi/hu-q2zYwEYs/hqdefault.jpg',
+          title: "HTML & CSS Crash Course Tutorial #1 - Introduction",
+          channel: "Net Ninja",
           domain: 'Web Development',
           category: 'Frontend frameworks (React, Vue, Svelte)',
           subcategoryId: 17,
           duration: 3600,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['the-net-ninja', 'frontend frameworks (react, vue, svelte)']
+          tags: ["net ninja", "frontend frameworks (react, vue, svelte)"]
         },
       ]
     }
@@ -2121,7 +2121,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 5400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['traversy-media', 'backend architecture (node.js, go, python)']
+          tags: ["traversy-media", "backend architecture (node.js, go, python)"]
         },
         {
           id: 'rec-traversy-media-2',
@@ -2136,7 +2136,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 6300,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['traversy-media', 'frontend frameworks (react, vue, svelte)']
+          tags: ["traversy-media", "frontend frameworks (react, vue, svelte)"]
         },
       ]
     }
@@ -2166,7 +2166,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 21600,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['programming-with-mosh', 'python']
+          tags: ["programming-with-mosh", "python"]
         },
         {
           id: 'rec-programming-with-mosh-2',
@@ -2181,7 +2181,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 7200,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['programming-with-mosh', 'frontend frameworks (react, vue, svelte)']
+          tags: ["programming-with-mosh", "frontend frameworks (react, vue, svelte)"]
         },
       ]
     }
@@ -2211,14 +2211,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['academind', 'frontend frameworks (react, vue, svelte)']
+          tags: ["academind", "frontend frameworks (react, vue, svelte)"]
         },
         {
           id: 'rec-academind-2',
-          videoId: 'bZqXwFqkLzw',
-          url: 'https://www.youtube.com/watch?v=bZqXwFqkLzw',
-          thumbnailUrl: 'https://i.ytimg.com/vi/bZqXwFqkLzw/hqdefault.jpg',
-          title: "Next.js Full Course for Beginners 2026 | React, SSR, Routing & Data Fetching",
+          videoId: 'Jesl78tutnY',
+          url: 'https://www.youtube.com/watch?v=Jesl78tutnY',
+          thumbnailUrl: 'https://i.ytimg.com/vi/Jesl78tutnY/hqdefault.jpg',
+          title: "Everything changed!",
           channel: 'Academind',
           domain: 'Web Development',
           category: 'Frontend frameworks (React, Vue, Svelte)',
@@ -2226,7 +2226,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['academind', 'frontend frameworks (react, vue, svelte)']
+          tags: ["academind", "frontend frameworks (react, vue, svelte)"]
         },
       ]
     }
@@ -2256,7 +2256,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 43200,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['bro-code', 'python']
+          tags: ["bro-code", "python"]
         },
         {
           id: 'rec-bro-code-2',
@@ -2271,7 +2271,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 28800,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['bro-code', 'javascript / typescript']
+          tags: ["bro-code", "javascript / typescript"]
         },
         {
           id: 'rec-bro-code-3',
@@ -2286,7 +2286,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 21600,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['bro-code', 'c / c++']
+          tags: ["bro-code", "c / c++"]
         },
       ]
     }
@@ -2300,15 +2300,15 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from ProgrammingKnowledge covering Java.',
       playlistId: 'PL-programming-knowledge',
       playlistUrl: 'https://www.youtube.com/@programming-knowledge',
-      thumbnailUrl: 'https://i.ytimg.com/vi/8jLOx1hD3_o/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/u3Xyw6DXm_o/hqdefault.jpg',
       videoCount: 3,
       videos: [
         {
           id: 'rec-programming-knowledge-1',
-          videoId: '8jLOx1hD3_o',
-          url: 'https://www.youtube.com/watch?v=8jLOx1hD3_o',
-          thumbnailUrl: 'https://i.ytimg.com/vi/8jLOx1hD3_o/hqdefault.jpg',
-          title: "C++ Programming Course - Beginner to Advanced",
+          videoId: 'u3Xyw6DXm_o',
+          url: 'https://www.youtube.com/watch?v=u3Xyw6DXm_o',
+          thumbnailUrl: 'https://i.ytimg.com/vi/u3Xyw6DXm_o/hqdefault.jpg',
+          title: "PostgreSQL Tutorial for Beginners 🚀 Full Course (Step-by-Step) (2026)",
           channel: 'ProgrammingKnowledge',
           domain: 'Programming Languages',
           category: 'C / C++',
@@ -2316,7 +2316,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 18000,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['programming-knowledge', 'c / c++']
+          tags: ["programmingknowledge", "programming-knowledge", "c / c++"]
         },
         {
           id: 'rec-programming-knowledge-2',
@@ -2331,7 +2331,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['programming-knowledge', 'java']
+          tags: ["programmingknowledge", "programming-knowledge", "java"]
         },
         {
           id: 'rec-programming-knowledge-3',
@@ -2346,7 +2346,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['programming-knowledge', 'java']
+          tags: ["programmingknowledge", "programming-knowledge", "java"]
         },
       ]
     }
@@ -2369,14 +2369,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           url: 'https://www.youtube.com/watch?v=k1RI5locZE4',
           thumbnailUrl: 'https://i.ytimg.com/vi/k1RI5locZE4/hqdefault.jpg',
           title: "AWS Tutorial For Beginners | AWS Full Course - Learn AWS In 10 Hours | AWS Training | Edureka",
-          channel: 'Edureka!',
+          channel: "edureka!",
           domain: 'Cloud & DevOps',
           category: 'AWS, GCP & Azure architectures',
           subcategoryId: 28,
           duration: 36000,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['edureka', 'aws, gcp & azure architectures']
+          tags: ["edureka!", "edureka", "aws, gcp & azure architectures"]
         },
         {
           id: 'rec-edureka-2',
@@ -2384,14 +2384,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           url: 'https://www.youtube.com/watch?v=ixJ9ZfmyGZQ',
           thumbnailUrl: 'https://i.ytimg.com/vi/ixJ9ZfmyGZQ/hqdefault.jpg',
           title: "AWS DevOps Full Course [2024] | AWS DevOps Tutorial For Beginners | AWS DevOps Training | Edureka",
-          channel: 'Edureka!',
+          channel: "edureka!",
           domain: 'Cloud & DevOps',
           category: 'AWS, GCP & Azure architectures',
           subcategoryId: 28,
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['edureka', 'aws, gcp & azure architectures']
+          tags: ["edureka!", "edureka", "aws, gcp & azure architectures"]
         },
         {
           id: 'rec-edureka-3',
@@ -2399,14 +2399,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           url: 'https://www.youtube.com/watch?v=fFaAPD8b6Mk',
           thumbnailUrl: 'https://i.ytimg.com/vi/fFaAPD8b6Mk/hqdefault.jpg',
           title: "AWS DevOps Full Course | AWS DevOps Tutorial For Beginners | AWS DevOps Training | Edureka",
-          channel: 'Edureka!',
+          channel: "edureka!",
           domain: 'Cloud & DevOps',
           category: 'AWS, GCP & Azure architectures',
           subcategoryId: 28,
           duration: 2400,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['edureka', 'aws, gcp & azure architectures']
+          tags: ["edureka!", "edureka", "aws, gcp & azure architectures"]
         },
       ]
     }
@@ -2420,15 +2420,15 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from Simplilearn covering Machine Learning fundamentals.',
       playlistId: 'PL-simplilearn',
       playlistUrl: 'https://www.youtube.com/@simplilearn',
-      thumbnailUrl: 'https://i.ytimg.com/vi/8aGhZQkoFbQ/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/I8_kzsEMQtE/hqdefault.jpg',
       videoCount: 2,
       videos: [
         {
           id: 'rec-simplilearn-1',
-          videoId: '8aGhZQkoFbQ',
-          url: 'https://www.youtube.com/watch?v=8aGhZQkoFbQ',
-          thumbnailUrl: 'https://i.ytimg.com/vi/8aGhZQkoFbQ/hqdefault.jpg',
-          title: "What the heck is the event loop anyway? | Philip Roberts | JSConf EU",
+          videoId: 'I8_kzsEMQtE',
+          url: 'https://www.youtube.com/watch?v=I8_kzsEMQtE',
+          thumbnailUrl: 'https://i.ytimg.com/vi/I8_kzsEMQtE/hqdefault.jpg',
+          title: "UI/UX Design Full Course 2027 | Master User Interface & User Experience Design | Simplilearn",
           channel: 'Simplilearn',
           domain: 'AI & Machine Learning',
           category: 'Machine Learning fundamentals',
@@ -2436,14 +2436,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 39600,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['simplilearn', 'machine learning fundamentals']
+          tags: ["simplilearn", "machine learning fundamentals"]
         },
         {
           id: 'rec-simplilearn-2',
-          videoId: 'WXsD0ZgxjRw',
-          url: 'https://www.youtube.com/watch?v=WXsD0ZgxjRw',
-          thumbnailUrl: 'https://i.ytimg.com/vi/WXsD0ZgxjRw/hqdefault.jpg',
-          title: "APIs for Beginners - How to use an API (Full Course / Tutorial)",
+          videoId: 'rwViUjKqV3E',
+          url: 'https://www.youtube.com/watch?v=rwViUjKqV3E',
+          thumbnailUrl: 'https://i.ytimg.com/vi/rwViUjKqV3E/hqdefault.jpg',
+          title: "Azure Solutions Architect Full Course 2027 | Designing Azure Infrastructure Solutions | Simplilearn",
           channel: 'Simplilearn',
           domain: 'Web Development',
           category: 'Full-Stack Frameworks',
@@ -2451,7 +2451,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 36000,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['simplilearn', 'full-stack frameworks']
+          tags: ["simplilearn", "full-stack frameworks"]
         },
       ]
     }
@@ -2465,15 +2465,15 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from CodeWithHarry covering Python.',
       playlistId: 'PL-code-with-harry',
       playlistUrl: 'https://www.youtube.com/@code-with-harry',
-      thumbnailUrl: 'https://i.ytimg.com/vi/_uQrJ0TkZlc/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/CLn76c8ESq4/hqdefault.jpg',
       videoCount: 2,
       videos: [
         {
           id: 'rec-code-with-harry-1',
-          videoId: '_uQrJ0TkZlc',
-          url: 'https://www.youtube.com/watch?v=_uQrJ0TkZlc',
-          thumbnailUrl: 'https://i.ytimg.com/vi/_uQrJ0TkZlc/hqdefault.jpg',
-          title: "Python Full Course for Beginners",
+          videoId: 'CLn76c8ESq4',
+          url: 'https://www.youtube.com/watch?v=CLn76c8ESq4',
+          thumbnailUrl: 'https://i.ytimg.com/vi/CLn76c8ESq4/hqdefault.jpg',
+          title: "All AI Concepts in One Video (Animated) | Zero to Transformers & LLMs",
           channel: 'CodeWithHarry',
           domain: 'Programming Languages',
           category: 'Python',
@@ -2481,7 +2481,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 43200,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['code-with-harry', 'python']
+          tags: ["codewithharry", "code-with-harry", "python"]
         },
         {
           id: 'rec-code-with-harry-2',
@@ -2496,7 +2496,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 36000,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['code-with-harry', 'full-stack frameworks']
+          tags: ["codewithharry", "code-with-harry", "full-stack frameworks"]
         },
       ]
     }
@@ -2526,14 +2526,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 780,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['web-dev-simplified', 'frontend frameworks (react, vue, svelte)']
+          tags: ["web-dev-simplified", "frontend frameworks (react, vue, svelte)"]
         },
         {
           id: 'rec-web-dev-simplified-2',
-          videoId: '4UZrsTqkcW4',
-          url: 'https://www.youtube.com/watch?v=4UZrsTqkcW4',
-          thumbnailUrl: 'https://i.ytimg.com/vi/4UZrsTqkcW4/hqdefault.jpg',
-          title: "Full React Course 2020 - Learn Fundamentals, Hooks, Context API, React Router, Custom Hooks",
+          videoId: 'mUdAoSwJ8Uw',
+          url: 'https://www.youtube.com/watch?v=mUdAoSwJ8Uw',
+          thumbnailUrl: 'https://i.ytimg.com/vi/mUdAoSwJ8Uw/hqdefault.jpg',
+          title: "CSS Is Killing JavaScript - 16 New CSS Features",
           channel: 'Web Dev Simplified',
           domain: 'Web Development',
           category: 'Frontend frameworks (React, Vue, Svelte)',
@@ -2541,7 +2541,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 900,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['web-dev-simplified', 'frontend frameworks (react, vue, svelte)']
+          tags: ["web-dev-simplified", "frontend frameworks (react, vue, svelte)"]
         },
         {
           id: 'rec-web-dev-simplified-3',
@@ -2556,7 +2556,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 720,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['web-dev-simplified', 'rest, graphql & grpc apis']
+          tags: ["web-dev-simplified", "rest, graphql & grpc apis"]
         },
       ]
     }
@@ -2586,7 +2586,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 1200,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['kevin-powell', 'css, animations & design systems']
+          tags: ["kevin-powell", "css, animations & design systems"]
         },
         {
           id: 'rec-kevin-powell-2',
@@ -2601,7 +2601,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 1080,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['kevin-powell', 'css, animations & design systems']
+          tags: ["kevin-powell", "css, animations & design systems"]
         },
       ]
     }
@@ -2631,7 +2631,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 21600,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['javascript-mastery', 'full-stack frameworks']
+          tags: ["javascript-mastery", "full-stack frameworks"]
         },
         {
           id: 'rec-javascript-mastery-2',
@@ -2646,7 +2646,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['javascript-mastery', 'full-stack frameworks']
+          tags: ["javascript-mastery", "full-stack frameworks"]
         },
         {
           id: 'rec-javascript-mastery-3',
@@ -2661,7 +2661,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['javascript-mastery', 'full-stack frameworks']
+          tags: ["javascript-mastery", "full-stack frameworks"]
         },
       ]
     }
@@ -2691,7 +2691,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['designcourse', 'css, animations & design systems']
+          tags: ["designcourse", "css, animations & design systems"]
         },
         {
           id: 'rec-designcourse-2',
@@ -2706,7 +2706,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['designcourse', 'css, animations & design systems']
+          tags: ["designcourse", "css, animations & design systems"]
         },
       ]
     }
@@ -2736,7 +2736,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 14400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['codevolution', 'frontend frameworks (react, vue, svelte)']
+          tags: ["codevolution", "frontend frameworks (react, vue, svelte)"]
         },
         {
           id: 'rec-codevolution-2',
@@ -2751,7 +2751,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 10800,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['codevolution', 'full-stack frameworks']
+          tags: ["codevolution", "full-stack frameworks"]
         },
       ]
     }
@@ -2781,7 +2781,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['lama-dev', 'full-stack frameworks']
+          tags: ["lama-dev", "full-stack frameworks"]
         },
         {
           id: 'rec-lama-dev-2',
@@ -2796,7 +2796,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['lama-dev', 'full-stack frameworks']
+          tags: ["lama-dev", "full-stack frameworks"]
         },
       ]
     }
@@ -2810,15 +2810,15 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from Coder Coder covering CSS, animations & design systems.',
       playlistId: 'PL-coder-coder',
       playlistUrl: 'https://www.youtube.com/@coder-coder',
-      thumbnailUrl: 'https://i.ytimg.com/vi/1Rs2ND1ryYc/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/lWEKiak0WVU/hqdefault.jpg',
       videoCount: 3,
       videos: [
         {
           id: 'rec-coder-coder-1',
-          videoId: '1Rs2ND1ryYc',
-          url: 'https://www.youtube.com/watch?v=1Rs2ND1ryYc',
-          thumbnailUrl: 'https://i.ytimg.com/vi/1Rs2ND1ryYc/hqdefault.jpg',
-          title: "CSS Tutorial - Zero to Hero (Complete Course)",
+          videoId: 'lWEKiak0WVU',
+          url: 'https://www.youtube.com/watch?v=lWEKiak0WVU',
+          thumbnailUrl: 'https://i.ytimg.com/vi/lWEKiak0WVU/hqdefault.jpg',
+          title: "VS Code for Absolute Beginners | 2026",
           channel: 'Coder Coder',
           domain: 'Software Engineering Practice',
           category: 'Clean code & refactoring',
@@ -2826,14 +2826,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 1200,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['coder-coder', 'clean code & refactoring']
+          tags: ["coder-coder", "clean code & refactoring"]
         },
         {
           id: 'rec-coder-coder-2',
-          videoId: 'xYZlI7JKbmU',
-          url: 'https://www.youtube.com/watch?v=xYZlI7JKbmU',
-          thumbnailUrl: 'https://i.ytimg.com/vi/xYZlI7JKbmU/hqdefault.jpg',
-          title: "OTP Verification UI 🔐🔥 | HTML CSS JavaScript #uidesign #webdevelopment #coding",
+          videoId: '8w_kHIAkucA',
+          url: 'https://www.youtube.com/watch?v=8w_kHIAkucA',
+          thumbnailUrl: 'https://i.ytimg.com/vi/8w_kHIAkucA/hqdefault.jpg',
+          title: "Build a responsive website from scratch with HTML & CSS | Part 1: Navigation bar",
           channel: 'Coder Coder',
           domain: 'Web Development',
           category: 'CSS, animations & design systems',
@@ -2841,14 +2841,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['coder-coder', 'css, animations & design systems']
+          tags: ["coder-coder", "css, animations & design systems"]
         },
         {
           id: 'rec-coder-coder-3',
-          videoId: 'Ck9PPU8Dj1Q',
-          url: 'https://www.youtube.com/watch?v=Ck9PPU8Dj1Q',
-          thumbnailUrl: 'https://i.ytimg.com/vi/Ck9PPU8Dj1Q/hqdefault.jpg',
-          title: "Coding for Beginners | HTML & CSS Tutorial for Beginners in Hindi",
+          videoId: 'XKehq1w4vfg',
+          url: 'https://www.youtube.com/watch?v=XKehq1w4vfg',
+          thumbnailUrl: 'https://i.ytimg.com/vi/XKehq1w4vfg/hqdefault.jpg',
+          title: "Animated Hamburger Menu in CSS/JS | Build a responsive website from scratch (Part 2)",
           channel: 'Coder Coder',
           domain: 'Web Development',
           category: 'CSS, animations & design systems',
@@ -2856,7 +2856,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['coder-coder', 'css, animations & design systems']
+          tags: ["coder-coder", "css, animations & design systems"]
         },
       ]
     }
@@ -2870,53 +2870,53 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from DevelopedByEd covering Frontend frameworks (React, Vue, Svelte).',
       playlistId: 'PL-developedbyed',
       playlistUrl: 'https://www.youtube.com/@developedbyed',
-      thumbnailUrl: 'https://i.ytimg.com/vi/w7ejDZ8SWv8/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/lbSr5Zt_PI0/hqdefault.jpg',
       videoCount: 3,
       videos: [
         {
           id: 'rec-developedbyed-1',
-          videoId: 'w7ejDZ8SWv8',
-          url: 'https://www.youtube.com/watch?v=w7ejDZ8SWv8',
-          thumbnailUrl: 'https://i.ytimg.com/vi/w7ejDZ8SWv8/hqdefault.jpg',
-          title: "React JS Crash Course",
-          channel: 'DevelopedByEd',
+          videoId: 'lbSr5Zt_PI0',
+          url: 'https://www.youtube.com/watch?v=lbSr5Zt_PI0',
+          thumbnailUrl: 'https://i.ytimg.com/vi/lbSr5Zt_PI0/hqdefault.jpg',
+          title: "Ban AI",
+          channel: "developedbyed",
           domain: 'Web Development',
           category: 'Frontend frameworks (React, Vue, Svelte)',
           subcategoryId: 17,
           duration: 7200,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['developedbyed', 'frontend frameworks (react, vue, svelte)']
+          tags: ["developedbyed", "frontend frameworks (react, vue, svelte)"]
         },
         {
           id: 'rec-developedbyed-2',
-          videoId: 'OA5JAmTcTz4',
-          url: 'https://www.youtube.com/watch?v=OA5JAmTcTz4',
-          thumbnailUrl: 'https://i.ytimg.com/vi/OA5JAmTcTz4/hqdefault.jpg',
-          title: "React JS Tutorial For Beginners 2025",
-          channel: 'DevelopedByEd',
+          videoId: 'VP7Qq6N_CGs',
+          url: 'https://www.youtube.com/watch?v=VP7Qq6N_CGs',
+          thumbnailUrl: 'https://i.ytimg.com/vi/VP7Qq6N_CGs/hqdefault.jpg',
+          title: "OpenAI is cooked...",
+          channel: "developedbyed",
           domain: 'Web Development',
           category: 'Frontend frameworks (React, Vue, Svelte)',
           subcategoryId: 17,
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['developedbyed', 'frontend frameworks (react, vue, svelte)']
+          tags: ["developedbyed", "frontend frameworks (react, vue, svelte)"]
         },
         {
           id: 'rec-developedbyed-3',
-          videoId: '-mJFZp84TIY',
-          url: 'https://www.youtube.com/watch?v=-mJFZp84TIY',
-          thumbnailUrl: 'https://i.ytimg.com/vi/-mJFZp84TIY/hqdefault.jpg',
-          title: "Introduction to React Js + Installation | Complete React Course in Hindi #1",
-          channel: 'DevelopedByEd',
+          videoId: 'f7LwMTOHblo',
+          url: 'https://www.youtube.com/watch?v=f7LwMTOHblo',
+          thumbnailUrl: 'https://i.ytimg.com/vi/f7LwMTOHblo/hqdefault.jpg',
+          title: "Duolingo, Brilliant, Skillshare...I'm coming for all of you",
+          channel: "developedbyed",
           domain: 'Web Development',
           category: 'Frontend frameworks (React, Vue, Svelte)',
           subcategoryId: 17,
           duration: 2400,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['developedbyed', 'frontend frameworks (react, vue, svelte)']
+          tags: ["developedbyed", "frontend frameworks (react, vue, svelte)"]
         },
       ]
     }
@@ -2939,14 +2939,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           url: 'https://www.youtube.com/watch?v=VNs96uQoetw',
           thumbnailUrl: 'https://i.ytimg.com/vi/VNs96uQoetw/hqdefault.jpg',
           title: "Learn JavaScript by building Mario! (Super simple!)",
-          channel: 'Ania Kubów',
+          channel: "Code with Ania Kubów",
           domain: 'Programming Languages',
           category: 'JavaScript / TypeScript',
           subcategoryId: 10,
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['ania-kubow', 'javascript / typescript']
+          tags: ["code with ania kubów", "ania-kubow", "javascript / typescript"]
         },
         {
           id: 'rec-ania-kubow-2',
@@ -2954,14 +2954,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           url: 'https://www.youtube.com/watch?v=2QLxgShh3dQ',
           thumbnailUrl: 'https://i.ytimg.com/vi/2QLxgShh3dQ/hqdefault.jpg',
           title: "Practise JavaScript by Building Zelda! (Super simple)",
-          channel: 'Ania Kubów',
+          channel: "Code with Ania Kubów",
           domain: 'Programming Languages',
           category: 'JavaScript / TypeScript',
           subcategoryId: 10,
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['ania-kubow', 'javascript / typescript']
+          tags: ["code with ania kubów", "ania-kubow", "javascript / typescript"]
         },
       ]
     }
@@ -2991,7 +2991,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 36000,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['florin-pop', 'javascript / typescript']
+          tags: ["florin-pop", "javascript / typescript"]
         },
         {
           id: 'rec-florin-pop-2',
@@ -3006,7 +3006,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['florin-pop', 'javascript / typescript']
+          tags: ["florin-pop", "javascript / typescript"]
         },
       ]
     }
@@ -3020,15 +3020,15 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from Chai aur Code covering Frontend frameworks (React, Vue, Svelte).',
       playlistId: 'PL-chai-aur-code',
       playlistUrl: 'https://www.youtube.com/@chai-aur-code',
-      thumbnailUrl: 'https://i.ytimg.com/vi/bMknfKXIFA8/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/qKG6I1X3Mcs/hqdefault.jpg',
       videoCount: 2,
       videos: [
         {
           id: 'rec-chai-aur-code-1',
-          videoId: 'bMknfKXIFA8',
-          url: 'https://www.youtube.com/watch?v=bMknfKXIFA8',
-          thumbnailUrl: 'https://i.ytimg.com/vi/bMknfKXIFA8/hqdefault.jpg',
-          title: "React Course - Beginner\'s Tutorial for React JavaScript Library [2022]",
+          videoId: 'qKG6I1X3Mcs',
+          url: 'https://www.youtube.com/watch?v=qKG6I1X3Mcs',
+          thumbnailUrl: 'https://i.ytimg.com/vi/qKG6I1X3Mcs/hqdefault.jpg',
+          title: "9. Machine Coding Round: Tic Tac Toe in Java (Full LLD)",
           channel: 'Chai aur Code',
           domain: 'Web Development',
           category: 'Frontend frameworks (React, Vue, Svelte)',
@@ -3036,14 +3036,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 28800,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['chai-aur-code', 'frontend frameworks (react, vue, svelte)']
+          tags: ["chai-aur-code", "frontend frameworks (react, vue, svelte)"]
         },
         {
           id: 'rec-chai-aur-code-2',
-          videoId: 'rfscVS0vtbw',
-          url: 'https://www.youtube.com/watch?v=rfscVS0vtbw',
-          thumbnailUrl: 'https://i.ytimg.com/vi/rfscVS0vtbw/hqdefault.jpg',
-          title: "Learn Python - Full Course for Beginners [Tutorial]",
+          videoId: 'Y7309nM4kk4',
+          url: 'https://www.youtube.com/watch?v=Y7309nM4kk4',
+          thumbnailUrl: 'https://i.ytimg.com/vi/Y7309nM4kk4/hqdefault.jpg',
+          title: "8. Behavioral Design Patterns in Java: All 10 Explained | LLD Chapter 8",
           channel: 'Chai aur Code',
           domain: 'Programming Languages',
           category: 'JavaScript / TypeScript',
@@ -3051,7 +3051,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 21600,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['chai-aur-code', 'javascript / typescript']
+          tags: ["chai-aur-code", "javascript / typescript"]
         },
       ]
     }
@@ -3065,68 +3065,68 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from ByteByteGo (Alex Xu) covering System design & scalable architecture.',
       playlistId: 'PL-bytebytego',
       playlistUrl: 'https://www.youtube.com/@bytebytego',
-      thumbnailUrl: 'https://i.ytimg.com/vi/i53Gi_K3o7I/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/lX4CrbXMsNQ/hqdefault.jpg',
       videoCount: 4,
       videos: [
         {
           id: 'rec-bytebytego-1',
-          videoId: 'i53Gi_K3o7I',
-          url: 'https://www.youtube.com/watch?v=i53Gi_K3o7I',
-          thumbnailUrl: 'https://i.ytimg.com/vi/i53Gi_K3o7I/hqdefault.jpg',
-          title: "20 System Design Concepts Explained in 10 Minutes",
-          channel: 'ByteByteGo (Alex Xu)',
+          videoId: 'lX4CrbXMsNQ',
+          url: 'https://www.youtube.com/watch?v=lX4CrbXMsNQ',
+          thumbnailUrl: 'https://i.ytimg.com/vi/lX4CrbXMsNQ/hqdefault.jpg',
+          title: "10+ Key Memory & Storage Systems: Crash Course System Design #5",
+          channel: "ByteByteGo",
           domain: 'Cloud & DevOps',
           category: 'System design & scalable architecture',
           subcategoryId: 30,
           duration: 1080,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['bytebytego', 'system design & scalable architecture']
+          tags: ["bytebytego", "system design & scalable architecture"]
         },
         {
           id: 'rec-bytebytego-2',
-          videoId: 'bUHFg8CZFws',
-          url: 'https://www.youtube.com/watch?v=bUHFg8CZFws',
-          thumbnailUrl: 'https://i.ytimg.com/vi/bUHFg8CZFws/hqdefault.jpg',
-          title: "System Design Interview – Step By Step Guide",
-          channel: 'ByteByteGo (Alex Xu)',
+          videoId: '27r4Bzuj5NQ',
+          url: 'https://www.youtube.com/watch?v=27r4Bzuj5NQ',
+          thumbnailUrl: 'https://i.ytimg.com/vi/27r4Bzuj5NQ/hqdefault.jpg',
+          title: "Everything You Need to Know About DNS: Crash Course System Design #4",
+          channel: "ByteByteGo",
           domain: 'Cloud & DevOps',
           category: 'System design & scalable architecture',
           subcategoryId: 30,
           duration: 720,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['bytebytego', 'system design & scalable architecture']
+          tags: ["bytebytego", "system design & scalable architecture"]
         },
         {
           id: 'rec-bytebytego-3',
-          videoId: 'iXnuWPsiMDE',
-          url: 'https://www.youtube.com/watch?v=iXnuWPsiMDE',
-          thumbnailUrl: 'https://i.ytimg.com/vi/iXnuWPsiMDE/hqdefault.jpg',
-          title: "System Design | Chapter 1 - Scale From Zero To Millions Of Users",
-          channel: 'ByteByteGo (Alex Xu)',
+          videoId: 'HHUi8F_qAXM',
+          url: 'https://www.youtube.com/watch?v=HHUi8F_qAXM',
+          thumbnailUrl: 'https://i.ytimg.com/vi/HHUi8F_qAXM/hqdefault.jpg',
+          title: "How Does a URL Shortener Work?",
+          channel: "ByteByteGo",
           domain: 'Cloud & DevOps',
           category: 'System design & scalable architecture',
           subcategoryId: 30,
           duration: 2400,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['bytebytego', 'system design & scalable architecture']
+          tags: ["bytebytego", "system design & scalable architecture"]
         },
         {
           id: 'rec-bytebytego-4',
-          videoId: 'm8elaqpNdwA',
-          url: 'https://www.youtube.com/watch?v=m8elaqpNdwA',
-          thumbnailUrl: 'https://i.ytimg.com/vi/m8elaqpNdwA/hqdefault.jpg',
-          title: "System design | Chapter 2 - Back-of-the-Envelope Estimation.",
-          channel: 'ByteByteGo (Alex Xu)',
+          videoId: 'M4lR_Va97cQ',
+          url: 'https://www.youtube.com/watch?v=M4lR_Va97cQ',
+          thumbnailUrl: 'https://i.ytimg.com/vi/M4lR_Va97cQ/hqdefault.jpg',
+          title: "FAANG System Design Interview: Design A Location Based Service (Yelp, Google Places)",
+          channel: "ByteByteGo",
           domain: 'Cloud & DevOps',
           category: 'System design & scalable architecture',
           subcategoryId: 30,
           duration: 2400,
           timestamp: Date.now() - 14400000,
           source: 'home',
-          tags: ['bytebytego', 'system design & scalable architecture']
+          tags: ["bytebytego", "system design & scalable architecture"]
         },
       ]
     }
@@ -3156,7 +3156,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['hussein-nasser', 'relational databases (postgresql, mysql)']
+          tags: ["hussein-nasser", "relational databases (postgresql, mysql)"]
         },
         {
           id: 'rec-hussein-nasser-2',
@@ -3171,7 +3171,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['hussein-nasser', 'relational databases (postgresql, mysql)']
+          tags: ["hussein-nasser", "relational databases (postgresql, mysql)"]
         },
       ]
     }
@@ -3201,7 +3201,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['gaurav-sen', 'system design & scalable architecture']
+          tags: ["gaurav-sen", "system design & scalable architecture"]
         },
         {
           id: 'rec-gaurav-sen-2',
@@ -3216,7 +3216,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['gaurav-sen', 'system design & scalable architecture']
+          tags: ["gaurav-sen", "system design & scalable architecture"]
         },
       ]
     }
@@ -3239,14 +3239,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           url: 'https://www.youtube.com/watch?v=tQMrrNo16jo',
           thumbnailUrl: 'https://i.ytimg.com/vi/tQMrrNo16jo/hqdefault.jpg',
           title: "Continuous Delivery Explained PERFECTLY In 15 Minutes",
-          channel: 'Continuous Delivery (Dave Farley)',
+          channel: "Modern Software Engineering",
           domain: 'Software Engineering Practice',
           category: 'Clean code & refactoring',
           subcategoryId: 56,
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['continuous-delivery', 'clean code & refactoring']
+          tags: ["modern software engineering", "continuous-delivery", "clean code & refactoring"]
         },
         {
           id: 'rec-continuous-delivery-2',
@@ -3254,14 +3254,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           url: 'https://www.youtube.com/watch?v=nCuDrWxlh4Y',
           thumbnailUrl: 'https://i.ytimg.com/vi/nCuDrWxlh4Y/hqdefault.jpg',
           title: "The Most Powerful Software Development Process Is The Easiest",
-          channel: 'Continuous Delivery (Dave Farley)',
+          channel: "Modern Software Engineering",
           domain: 'Software Engineering Practice',
           category: 'Clean code & refactoring',
           subcategoryId: 56,
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['continuous-delivery', 'clean code & refactoring']
+          tags: ["modern software engineering", "continuous-delivery", "clean code & refactoring"]
         },
       ]
     }
@@ -3275,15 +3275,15 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from NetworkChuck covering Docker & Containerization.',
       playlistId: 'PL-networkchuck',
       playlistUrl: 'https://www.youtube.com/@networkchuck',
-      thumbnailUrl: 'https://i.ytimg.com/vi/s_o8dwzRlu4/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/lOqIh3iZy6U/hqdefault.jpg',
       videoCount: 3,
       videos: [
         {
           id: 'rec-networkchuck-1',
-          videoId: 's_o8dwzRlu4',
-          url: 'https://www.youtube.com/watch?v=s_o8dwzRlu4',
-          thumbnailUrl: 'https://i.ytimg.com/vi/s_o8dwzRlu4/hqdefault.jpg',
-          title: "Kubernetes Crash Course for Absolute Beginners [NEW]",
+          videoId: 'lOqIh3iZy6U',
+          url: 'https://www.youtube.com/watch?v=lOqIh3iZy6U',
+          thumbnailUrl: 'https://i.ytimg.com/vi/lOqIh3iZy6U/hqdefault.jpg',
+          title: "Docker made a VM?? (Docker Sandboxes)",
           channel: 'NetworkChuck',
           domain: 'Cloud & DevOps',
           category: 'Docker & Containerization',
@@ -3291,7 +3291,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 1200,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['networkchuck', 'docker & containerization']
+          tags: ["networkchuck", "docker & containerization"]
         },
         {
           id: 'rec-networkchuck-2',
@@ -3306,7 +3306,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['networkchuck', 'docker & containerization']
+          tags: ["networkchuck", "docker & containerization"]
         },
         {
           id: 'rec-networkchuck-3',
@@ -3321,7 +3321,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['networkchuck', 'docker & containerization']
+          tags: ["networkchuck", "docker & containerization"]
         },
       ]
     }
@@ -3351,7 +3351,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 10800,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['techworld-with-nana', 'docker & containerization']
+          tags: ["techworld-with-nana", "docker & containerization"]
         },
         {
           id: 'rec-techworld-with-nana-2',
@@ -3366,7 +3366,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 14400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['techworld-with-nana', 'kubernetes orchestration']
+          tags: ["techworld-with-nana", "kubernetes orchestration"]
         },
       ]
     }
@@ -3396,7 +3396,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['jeff-geerling', 'terraform & infrastructure as code (iac)']
+          tags: ["jeff-geerling", "terraform & infrastructure as code (iac)"]
         },
         {
           id: 'rec-jeff-geerling-2',
@@ -3411,7 +3411,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['jeff-geerling', 'terraform & infrastructure as code (iac)']
+          tags: ["jeff-geerling", "terraform & infrastructure as code (iac)"]
         },
       ]
     }
@@ -3425,23 +3425,23 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from Stéphane Maarek covering AWS, GCP & Azure architectures.',
       playlistId: 'PL-stephane-maarek',
       playlistUrl: 'https://www.youtube.com/@stephane-maarek',
-      thumbnailUrl: 'https://i.ytimg.com/vi/Ia-UEYYR44s/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/kvP_7jT-ImY/hqdefault.jpg',
       videoCount: 3,
       videos: [
         {
           id: 'rec-stephane-maarek-1',
-          videoId: 'Ia-UEYYR44s',
-          url: 'https://www.youtube.com/watch?v=Ia-UEYYR44s',
-          thumbnailUrl: 'https://i.ytimg.com/vi/Ia-UEYYR44s/hqdefault.jpg',
-          title: "AWS Certified Solutions Architect - Associate 2020 (PASS THE EXAM!)",
-          channel: 'Stéphane Maarek',
+          videoId: 'kvP_7jT-ImY',
+          url: 'https://www.youtube.com/watch?v=kvP_7jT-ImY',
+          thumbnailUrl: 'https://i.ytimg.com/vi/kvP_7jT-ImY/hqdefault.jpg',
+          title: "NEW AWS Certified Cloud Practitioner Course - 10 HOURS of VIDEO",
+          channel: "Stephane Maarek",
           domain: 'Cloud & DevOps',
           category: 'AWS, GCP & Azure architectures',
           subcategoryId: 28,
           duration: 3600,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['stephane-maarek', 'aws, gcp & azure architectures']
+          tags: ["stephane-maarek", "aws, gcp & azure architectures"]
         },
         {
           id: 'rec-stephane-maarek-2',
@@ -3449,14 +3449,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           url: 'https://www.youtube.com/watch?v=XFqm_ILuhs0',
           thumbnailUrl: 'https://i.ytimg.com/vi/XFqm_ILuhs0/hqdefault.jpg',
           title: "What is Apache Kafka? Brief introduction",
-          channel: 'Stéphane Maarek',
+          channel: "Stephane Maarek",
           domain: 'Cloud & DevOps',
           category: 'AWS, GCP & Azure architectures',
           subcategoryId: 28,
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['stephane-maarek', 'aws, gcp & azure architectures']
+          tags: ["stephane-maarek", "aws, gcp & azure architectures"]
         },
         {
           id: 'rec-stephane-maarek-3',
@@ -3464,14 +3464,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           url: 'https://www.youtube.com/watch?v=d3ZDUBFB91I',
           thumbnailUrl: 'https://i.ytimg.com/vi/d3ZDUBFB91I/hqdefault.jpg',
           title: "Kafka Ecosystem Explained",
-          channel: 'Stéphane Maarek',
+          channel: "Stephane Maarek",
           domain: 'Cloud & DevOps',
           category: 'AWS, GCP & Azure architectures',
           subcategoryId: 28,
           duration: 2400,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['stephane-maarek', 'aws, gcp & azure architectures']
+          tags: ["stephane-maarek", "aws, gcp & azure architectures"]
         },
       ]
     }
@@ -3485,15 +3485,15 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from Kunal Kushwaha covering CI/CD pipelines & GitHub Actions.',
       playlistId: 'PL-kunal-kushwaha',
       playlistUrl: 'https://www.youtube.com/@kunal-kushwaha',
-      thumbnailUrl: 'https://i.ytimg.com/vi/zb3Qk8SG5Ms/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/rZ41y93P2Qo/hqdefault.jpg',
       videoCount: 3,
       videos: [
         {
           id: 'rec-kunal-kushwaha-1',
-          videoId: 'zb3Qk8SG5Ms',
-          url: 'https://www.youtube.com/watch?v=zb3Qk8SG5Ms',
-          thumbnailUrl: 'https://i.ytimg.com/vi/zb3Qk8SG5Ms/hqdefault.jpg',
-          title: "Node.js Crash Course Tutorial #1 - Introduction & Setup",
+          videoId: 'rZ41y93P2Qo',
+          url: 'https://www.youtube.com/watch?v=rZ41y93P2Qo',
+          thumbnailUrl: 'https://i.ytimg.com/vi/rZ41y93P2Qo/hqdefault.jpg',
+          title: "Best Data Structures & Algorithms (DSA) Course - Clear Any FAANG Interview!",
           channel: 'Kunal Kushwaha',
           domain: 'Cloud & DevOps',
           category: 'CI/CD pipelines & GitHub Actions',
@@ -3501,7 +3501,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 10800,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['kunal-kushwaha', 'ci/cd pipelines & github actions']
+          tags: ["kunal-kushwaha", "ci/cd pipelines & github actions"]
         },
         {
           id: 'rec-kunal-kushwaha-2',
@@ -3516,7 +3516,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['kunal-kushwaha', 'ci/cd pipelines & github actions']
+          tags: ["kunal-kushwaha", "ci/cd pipelines & github actions"]
         },
         {
           id: 'rec-kunal-kushwaha-3',
@@ -3531,7 +3531,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['kunal-kushwaha', 'ci/cd pipelines & github actions']
+          tags: ["kunal-kushwaha", "ci/cd pipelines & github actions"]
         },
       ]
     }
@@ -3561,14 +3561,14 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['ibm-technology', 'kubernetes orchestration']
+          tags: ["ibm-technology", "kubernetes orchestration"]
         },
         {
           id: 'rec-ibm-technology-2',
-          videoId: 'p8eHJg7SJSo',
-          url: 'https://www.youtube.com/watch?v=p8eHJg7SJSo',
-          thumbnailUrl: 'https://i.ytimg.com/vi/p8eHJg7SJSo/hqdefault.jpg',
-          title: "Kubernetes - Simplest, Most Crisp Explanation Ever!",
+          videoId: 'jWO6xPTQ2ac',
+          url: 'https://www.youtube.com/watch?v=jWO6xPTQ2ac',
+          thumbnailUrl: 'https://i.ytimg.com/vi/jWO6xPTQ2ac/hqdefault.jpg',
+          title: "Pick a Side: AI Edition | AGI, ASI, Prompt Injection & Other AI Debates",
           channel: 'IBM Technology',
           domain: 'Cloud & DevOps',
           category: 'Kubernetes orchestration',
@@ -3576,7 +3576,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['ibm-technology', 'kubernetes orchestration']
+          tags: ["ibm-technology", "kubernetes orchestration"]
         },
       ]
     }
@@ -3590,15 +3590,15 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
       description: 'Hand-picked, high-impact curriculum from Domain-Driven Design Europe covering System design & scalable architecture.',
       playlistId: 'PL-ddd-europe',
       playlistUrl: 'https://www.youtube.com/@ddd-europe',
-      thumbnailUrl: 'https://i.ytimg.com/vi/4rhzdZIDX_k/hqdefault.jpg',
+      thumbnailUrl: 'https://i.ytimg.com/vi/euDO5exWS24/hqdefault.jpg',
       videoCount: 2,
       videos: [
         {
           id: 'rec-ddd-europe-1',
-          videoId: '4rhzdZIDX_k',
-          url: 'https://www.youtube.com/watch?v=4rhzdZIDX_k',
-          thumbnailUrl: 'https://i.ytimg.com/vi/4rhzdZIDX_k/hqdefault.jpg',
-          title: "Domain Driven Design: What You Need To Know",
+          videoId: 'euDO5exWS24',
+          url: 'https://www.youtube.com/watch?v=euDO5exWS24',
+          thumbnailUrl: 'https://i.ytimg.com/vi/euDO5exWS24/hqdefault.jpg',
+          title: "When the Domain Is Fuzzy, the UI Pays the Price by Frances Sun - DDD Europe 2026",
           channel: 'Domain-Driven Design Europe',
           domain: 'Cloud & DevOps',
           category: 'System design & scalable architecture',
@@ -3606,7 +3606,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['ddd-europe', 'system design & scalable architecture']
+          tags: ["domain-driven design europe", "ddd-europe", "system design & scalable architecture"]
         },
         {
           id: 'rec-ddd-europe-2',
@@ -3621,7 +3621,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['ddd-europe', 'system design & scalable architecture']
+          tags: ["domain-driven design europe", "ddd-europe", "system design & scalable architecture"]
         },
       ]
     }
@@ -3651,7 +3651,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['piyush-garg', 'docker & containerization']
+          tags: ["piyush-garg", "docker & containerization"]
         },
         {
           id: 'rec-piyush-garg-2',
@@ -3666,7 +3666,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 2400,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['piyush-garg', 'docker & containerization']
+          tags: ["piyush-garg", "docker & containerization"]
         },
       ]
     }
@@ -3696,7 +3696,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 710,
           timestamp: Date.now() - 3600000,
           source: 'home',
-          tags: ['crashcourse', 'nlp', 'natural language processing', 'computer science']
+          tags: ["crashcourse", "nlp", "natural language processing", "computer science"]
         },
         {
           id: 'rec-crashcourse-18',
@@ -3711,7 +3711,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 816,
           timestamp: Date.now() - 7200000,
           source: 'home',
-          tags: ['crashcourse', 'operating systems', 'unix', 'computer science']
+          tags: ["crashcourse", "operating systems", "unix", "computer science"]
         },
         {
           id: 'rec-crashcourse-35',
@@ -3726,7 +3726,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 670,
           timestamp: Date.now() - 10800000,
           source: 'home',
-          tags: ['crashcourse', 'computer vision', 'image processing', 'ai']
+          tags: ["crashcourse", "computer vision", "image processing", "ai"]
         },
         {
           id: 'rec-crashcourse-38',
@@ -3741,7 +3741,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 759,
           timestamp: Date.now() - 14400000,
           source: 'home',
-          tags: ['crashcourse', 'psychology', 'ux', 'hci', 'computer science']
+          tags: ["crashcourse", "psychology", "ux", "hci", "computer science"]
         },
         {
           id: 'rec-crashcourse-39',
@@ -3756,7 +3756,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 712,
           timestamp: Date.now() - 18000000,
           source: 'home',
-          tags: ['crashcourse', 'edtech', 'educational technology', 'computer science']
+          tags: ["crashcourse", "edtech", "educational technology", "computer science"]
         },
         {
           id: 'rec-crashcourse-ai-2',
@@ -3771,7 +3771,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 923,
           timestamp: Date.now() - 21600000,
           source: 'home',
-          tags: ['crashcourse', 'supervised learning', 'machine learning', 'ai']
+          tags: ["crashcourse", "supervised learning", "machine learning", "ai"]
         },
         {
           id: 'rec-crashcourse-1',
@@ -3786,7 +3786,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 713,
           timestamp: Date.now() - 25200000,
           source: 'home',
-          tags: ['crashcourse', 'early computing', 'babbage', 'computer science']
+          tags: ["crashcourse", "early computing", "babbage", "computer science"]
         },
         {
           id: 'rec-crashcourse-40',
@@ -3801,7 +3801,7 @@ export const DEFAULT_CURATED_PLAYLISTS: Record<string, ChannelPlaylist[]> = {
           duration: 750,
           timestamp: Date.now() - 28800000,
           source: 'home',
-          tags: ['crashcourse', 'ai future', 'singularity', 'computer science']
+          tags: ["crashcourse", "ai future", "singularity", "computer science"]
         },
       ]
     }

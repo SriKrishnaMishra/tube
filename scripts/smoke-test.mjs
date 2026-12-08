@@ -122,3 +122,119 @@ test('Cloudflare worker /api/events/recent exposes consistent live metadata', as
   assert.ok(data.serverTime > 0);
   assert.ok(Array.isArray(data.events));
 });
+
+test('Netlify and Cloudflare /api/search normalize empty queries and parse both videoRenderer and lockupViewModel with deduplication', async () => {
+  // 1. Empty query normalization
+  const emptyNetlify = await handler(new Request('https://tubec.netlify.app/api/search?q='));
+  assert.equal(emptyNetlify.status, 200);
+  assert.deepEqual(await emptyNetlify.json(), { query: '', total: 0, matches: [] });
+
+  const emptyCf = await worker.fetch(new Request('https://devtube.workers.dev/api/search?q='), {});
+  assert.equal(emptyCf.status, 200);
+  assert.deepEqual(await emptyCf.json(), { query: '', total: 0, matches: [] });
+
+  // 2. Mock YouTube ytInitialData HTML containing videoRenderer, lockupViewModel, duplicate videoId, and non-video playlist lockup
+  const fakeYtInitialData = {
+    contents: {
+      items: [
+        {
+          videoRenderer: {
+            videoId: 'abc12345678',
+            title: { runs: [{ text: 'Docker Containers in 100 Seconds' }] },
+            ownerText: { runs: [{ text: 'Fireship' }] },
+            lengthText: { simpleText: '2:15' },
+            viewCountText: { simpleText: '1.5M views' },
+          },
+        },
+        {
+          lockupViewModel: {
+            contentId: 'xyz98765432',
+            contentType: 'LOCKUP_CONTENT_TYPE_VIDEO',
+            metadata: {
+              lockupMetadataViewModel: {
+                title: { content: 'LLM Attention Mechanism Deep Dive' },
+                metadata: {
+                  contentMetadataViewModel: {
+                    metadataRows: [
+                      { metadataParts: [{ text: { content: 'Andrej Karpathy' } }] },
+                      { metadataParts: [{ text: { content: '850K views' } }, { text: { content: '1 month ago' } }] },
+                    ],
+                  },
+                },
+              },
+            },
+            contentImage: {
+              thumbnailViewModel: {
+                overlays: [
+                  {
+                    thumbnailBottomOverlayViewModel: {
+                      badges: [{ thumbnailBadgeViewModel: { text: '1:02:05' } }],
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+        {
+          // Duplicate videoId should be deduplicated
+          lockupViewModel: {
+            contentId: 'abc12345678',
+            contentType: 'LOCKUP_CONTENT_TYPE_VIDEO',
+            metadata: {
+              lockupMetadataViewModel: {
+                title: { content: 'Duplicate Docker Video' },
+              },
+            },
+          },
+        },
+        {
+          // Non-video playlist lockup should be ignored
+          lockupViewModel: {
+            contentId: 'PL123456789',
+            contentType: 'LOCKUP_CONTENT_TYPE_PLAYLIST',
+            metadata: {
+              lockupMetadataViewModel: {
+                title: { content: 'Playlist Should Be Skipped' },
+              },
+            },
+          },
+        },
+      ],
+    },
+  };
+
+  const mockHtml = `<html><script>var ytInitialData = ${JSON.stringify(fakeYtInitialData)};</script></html>`;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(mockHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+
+  try {
+    for (const runSearch of [
+      () => handler(new Request('https://tubec.netlify.app/api/search?q=docker+llm&limit=10')),
+      () => worker.fetch(new Request('https://devtube.workers.dev/api/search?q=docker+llm&limit=10'), {}),
+    ]) {
+      const res = await runSearch();
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.total, 2);
+      assert.equal(data.matches.length, 2);
+
+      const [first, second] = data.matches;
+      assert.equal(first.videoId, 'abc12345678');
+      assert.equal(first.channel, 'Fireship');
+      assert.equal(first.duration, 135);
+      assert.equal(first.viewCount, 1500000);
+      assert.equal(first.domain, 'Cloud & DevOps');
+      assert.equal(first.thumbnailUrl, 'https://i.ytimg.com/vi/abc12345678/mqdefault.jpg');
+
+      assert.equal(second.videoId, 'xyz98765432');
+      assert.equal(second.channel, 'Andrej Karpathy');
+      assert.equal(second.duration, 3725);
+      assert.equal(second.viewCount, 850000);
+      assert.equal(second.domain, 'AI & Machine Learning');
+      assert.equal(second.thumbnailUrl, 'https://i.ytimg.com/vi/xyz98765432/mqdefault.jpg');
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

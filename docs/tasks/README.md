@@ -16,6 +16,8 @@ This directory maintains one dedicated Markdown specification for every complete
 | [TASK_10_INDIA_REGIONAL_LANGUAGE_HUBS.md](./TASK_10_INDIA_REGIONAL_LANGUAGE_HUBS.md) | 31 verified regional tutorials across Hindi/Hinglish, Tamil, Telugu, Bengali & Marathi | `indianTechHubs.ts`, `RegionalHubBanner.tsx` |
 | [TASK_11_SIGNED_APK_AND_DEEP_LINK_INTENTS.md](./TASK_11_SIGNED_APK_AND_DEEP_LINK_INTENTS.md) | Signed APK release workflow, Gradle caching, Android App Links & YouTube Share intents | `.github/workflows/build-apk.yml`, `capacitor.config.ts` |
 | [TASK_12_STITCH_FIGMA_UI_REDESIGN.md](./TASK_12_STITCH_FIGMA_UI_REDESIGN.md) | Stitch + Figma Studio UI skill & precision workspace redesign | `.agents/skills/stitch-figma-ui/SKILL.md`, `App.tsx`, `Sidebar.tsx`, `ChannelHub.tsx` |
+| [TASK_13_VIDEO_CHANNEL_METADATA_SYNC.md](./TASK_13_VIDEO_CHANNEL_METADATA_SYNC.md) | 453-entry catalog YouTube oEmbed title/channel sync & creator playlist verification | `sync_catalog_metadata.py`, `store.ts`, `taxonomyVideos.ts`, `curatedChannels.ts` |
+| [TASK_14_UNIFIED_SEARCH_ENGINE.md](./TASK_14_UNIFIED_SEARCH_ENGINE.md) | Fuzzy multi-field ranking, auto-debounced live search & `/api/search` backend parity | `searchEngine.ts`, `GlobalSearch.tsx`, `realtime_server.py`, `api.mjs`, `worker.js` |
 
 ## Verification Commands
 ```bash
@@ -23,4 +25,5 @@ npm run typecheck
 npm test
 npm run build
 python scripts/audit_youtube_ids.py --fail-on-error
+python scripts/sync_catalog_metadata.py --fail-on-mismatch
 ```

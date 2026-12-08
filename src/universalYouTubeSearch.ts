@@ -1,6 +1,7 @@
 import { ContentRecord } from './types';
 import { TAXONOMY_VIDEOS } from './taxonomyVideos';
 import { KNOWN_VIDEO_CATALOG } from './store';
+import { RealtimeSearchEngine } from './searchEngine';
 
 // Fast public search endpoints with rapid failover
 const FAST_SEARCH_MIRRORS = [
@@ -327,13 +328,40 @@ export async function fetchYouTubeTranscript(videoId: string): Promise<VideoTran
   }
 }
 
+const VALID_VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+
+function createLinkedSignal(timeoutMs: number, externalSignal?: AbortSignal): {
+  signal: AbortSignal;
+  cleanup: () => void;
+} {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timeoutId);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+    },
+  };
+}
+
 /**
  * Searches any video on YouTube in real time with sub-second response.
  * Returns clean ContentRecord array with thumbnails and direct ad-free player compatibility.
  */
-export async function searchUniversalYouTube(query: string): Promise<ContentRecord[]> {
+export async function searchUniversalYouTube(query: string, signal?: AbortSignal): Promise<ContentRecord[]> {
   const trimmed = query.trim();
-  if (!trimmed) return [];
+  if (!trimmed || signal?.aborted) return [];
 
   // 1. Check if query is directly a YouTube URL or video ID
   const directId = extractYouTubeVideoId(trimmed);
@@ -341,6 +369,7 @@ export async function searchUniversalYouTube(query: string): Promise<ContentReco
     const startTime = extractYouTubeStartTime(trimmed) ?? undefined;
     const isPremiumLink = isYouTubePremiumOrMusicUrl(trimmed);
     const meta = await fetchYouTubeOEmbed(directId);
+    if (signal?.aborted) return [];
     return [
       {
         id: `custom-${directId}-${Date.now()}`,
@@ -366,181 +395,186 @@ export async function searchUniversalYouTube(query: string): Promise<ContentReco
 
   // 2. Query backend / Netlify / Cloudflare `/api/search` (performs live YouTube search + catalog matching)
   try {
-    const backendController = new AbortController();
-    const backendTimeout = setTimeout(() => backendController.abort(), 5000);
-    const backendRes = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}&limit=18`, {
-      signal: backendController.signal,
-    });
-    clearTimeout(backendTimeout);
+    const linked = createLinkedSignal(5000, signal);
+    try {
+      const backendRes = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}&limit=18`, {
+        signal: linked.signal,
+      });
 
-    if (backendRes.ok) {
-      const data = await backendRes.json();
-      if (data && data.matches && data.matches.length > 0) {
-        return data.matches.map((it: any) => ({
-          id: it.id || `backend-${it.videoId}-${Date.now()}`,
-          videoId: it.videoId || 'Gjnup-PuquQ',
-          url: it.url || `https://www.youtube.com/watch?v=${it.videoId}`,
-          thumbnailUrl: it.thumbnailUrl || `https://i.ytimg.com/vi/${it.videoId}/hqdefault.jpg`,
-          title: it.title || trimmed,
-          channel: it.channel || 'Tech Creator',
-          domain: it.domain || inferDomainFromTitle(it.title || ''),
-          category: it.category || 'Curated Stream',
-          subcategoryId: it.subcategoryId || 1,
-          timestamp: Date.now(),
-          source: 'search',
-          duration: it.duration || 600,
-          viewCount: it.viewCount || 200000,
-          likes: it.likes || 15000,
-          tags: it.tags || [trimmed],
-        }));
+      if (backendRes.ok) {
+        const data = await backendRes.json();
+        if (data && Array.isArray(data.matches) && data.matches.length > 0) {
+          const seen = new Set<string>();
+          const normalized: ContentRecord[] = [];
+          for (const it of data.matches) {
+            const vid = typeof it?.videoId === 'string' ? it.videoId.trim() : '';
+            if (!VALID_VIDEO_ID_RE.test(vid) || seen.has(vid)) continue;
+            seen.add(vid);
+            normalized.push({
+              id: it.id || `backend-${vid}`,
+              videoId: vid,
+              url: it.url || `https://www.youtube.com/watch?v=${vid}`,
+              thumbnailUrl: it.thumbnailUrl || `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+              title: it.title || trimmed,
+              channel: it.channel || 'YouTube Creator',
+              domain: it.domain || inferDomainFromTitle(it.title || ''),
+              category: it.category || 'Live YouTube Search',
+              subcategoryId: it.subcategoryId || 1,
+              timestamp: Date.now(),
+              source: 'search',
+              duration: Number(it.duration) || 600,
+              viewCount: Number(it.viewCount) || 100000,
+              likes: Number(it.likes) || 8500,
+              tags: Array.isArray(it.tags) && it.tags.length > 0 ? it.tags : [trimmed],
+            });
+          }
+          if (normalized.length > 0) {
+            return normalized;
+          }
+        }
       }
+    } finally {
+      linked.cleanup();
     }
   } catch (_) {
+    if (signal?.aborted) return [];
     // Backend search not available, proceed to fast public search
   }
 
+  if (signal?.aborted) return [];
+
   // 3. Fast racing fetch against public mirrors (capped at 1.2s timeout)
   for (const mirror of FAST_SEARCH_MIRRORS) {
+    if (signal?.aborted) return [];
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 1200);
+      const linked = createLinkedSignal(1200, signal);
+      try {
+        const endpoint = `${mirror}/api/v1/search?q=${encodeURIComponent(trimmed)}&type=video`;
+        const res = await fetch(endpoint, { signal: linked.signal });
 
-      const endpoint = `${mirror}/api/v1/search?q=${encodeURIComponent(trimmed)}&type=video`;
-      const res = await fetch(endpoint, { signal: controller.signal });
-      clearTimeout(timeoutId);
+        if (res.ok) {
+          const items = await res.json();
+          if (Array.isArray(items) && items.length > 0) {
+            const seen = new Set<string>();
+            const normalized: ContentRecord[] = [];
+            for (const it of items) {
+              const vidId = typeof (it.videoId || it.id) === 'string' ? (it.videoId || it.id).trim() : '';
+              if (!VALID_VIDEO_ID_RE.test(vidId) || seen.has(vidId)) continue;
+              seen.add(vidId);
+              const thumbs = it.videoThumbnails || [];
+              const bestThumb =
+                thumbs[thumbs.length - 1]?.url ||
+                `https://i.ytimg.com/vi/${vidId}/mqdefault.jpg`;
 
-      if (res.ok) {
-        const items = await res.json();
-        if (Array.isArray(items) && items.length > 0) {
-          return items.slice(0, 12).map((it: any) => {
-            const vidId = it.videoId || it.id || '';
-            const thumbs = it.videoThumbnails || [];
-            const bestThumb =
-              thumbs[thumbs.length - 1]?.url ||
-              `https://i.ytimg.com/vi/${vidId}/hqdefault.jpg`;
-
-            return {
-              id: `yt-live-${vidId}-${Date.now()}`,
-              videoId: vidId,
-              url: `https://www.youtube.com/watch?v=${vidId}`,
-              thumbnailUrl: bestThumb.startsWith('http')
-                ? bestThumb
-                : `https://i.ytimg.com/vi/${vidId}/hqdefault.jpg`,
-              title: it.title || 'Untitled YouTube Video',
-              channel: it.author || it.authorText || 'YouTube Creator',
-              domain: inferDomainFromTitle(it.title || ''),
-              category: 'YouTube Search',
-              subcategoryId: 1,
-              timestamp: it.published ? it.published * 1000 : Date.now(),
-              source: 'search',
-              duration: it.lengthSeconds || 300,
-              viewCount: it.viewCount || 50000,
-              likes: 1200,
-              tags: [trimmed, 'youtube', 'search'],
-            };
-          });
+              normalized.push({
+                id: `yt-live-${vidId}`,
+                videoId: vidId,
+                url: `https://www.youtube.com/watch?v=${vidId}`,
+                thumbnailUrl: bestThumb.startsWith('http')
+                  ? bestThumb
+                  : `https://i.ytimg.com/vi/${vidId}/mqdefault.jpg`,
+                title: it.title || 'Untitled YouTube Video',
+                channel: it.author || it.authorText || 'YouTube Creator',
+                domain: inferDomainFromTitle(it.title || ''),
+                category: 'YouTube Search',
+                subcategoryId: 1,
+                timestamp: it.published ? it.published * 1000 : Date.now(),
+                source: 'search',
+                duration: it.lengthSeconds || 300,
+                viewCount: it.viewCount || 50000,
+                likes: 1200,
+                tags: [trimmed, 'youtube', 'search'],
+              });
+              if (normalized.length >= 12) break;
+            }
+            if (normalized.length > 0) {
+              return normalized;
+            }
+          }
         }
+      } finally {
+        linked.cleanup();
       }
     } catch (_) {
+      if (signal?.aborted) return [];
       // Continue
     }
   }
 
-  // 4. Intelligent Local Catalog Fallback: Find closest matching catalog videos + direct search card
+  if (signal?.aborted) return [];
+
+  // 4. Intelligent Local Catalog Fallback: Find closest matching catalog videos
   return generateIntelligentFallbackCards(trimmed);
 }
 
-function inferDomainFromTitle(title: string): string {
+export function inferDomainFromTitle(title: string): string {
   const lower = title.toLowerCase();
-  if (lower.includes('ai') || lower.includes('gpt') || lower.includes('llm') || lower.includes('machine learning'))
+  if (/(^|\b)(ai|gpt|llm|rag|langchain|pytorch|tensorflow|neural|deep learning|machine learning|transformer|nlp|computer vision|mlops|karpathy)(\b|$)/.test(lower)) {
     return 'AI & Machine Learning';
-  if (lower.includes('react') || lower.includes('web') || lower.includes('css') || lower.includes('html') || lower.includes('js'))
-    return 'Web Development';
-  if (lower.includes('python') || lower.includes('rust') || lower.includes('golang') || lower.includes('c++'))
-    return 'Programming Languages';
-  if (lower.includes('docker') || lower.includes('cloud') || lower.includes('aws') || lower.includes('kubernetes'))
+  }
+  if (/(^|\b)(react native|flutter|ios|swiftui|android|jetpack compose|mobile app)(\b|$)/.test(lower)) {
+    return 'Mobile Development';
+  }
+  if (/(^|\b)(docker|kubernetes|k8s|devops|sre|aws|azure|gcp|terraform|ci\/cd|github actions|linux|nginx|cloudflare)(\b|$)/.test(lower)) {
     return 'Cloud & DevOps';
-  if (lower.includes('security') || lower.includes('crypto') || lower.includes('sql') || lower.includes('data'))
+  }
+  if (/(^|\b)(security|cybersecurity|oauth|jwt|sso|cryptography|sql|postgres|mysql|nosql|mongodb|redis|vector db|pinecone|data engineering|kafka|spark)(\b|$)/.test(lower)) {
     return 'Security & Data';
-  return 'Emerging Tech';
+  }
+  if (/(^|\b)(react|next\.?js|vue|angular|svelte|html|css|tailwind|frontend|backend|node\.?js|fastapi|django|graphql|rest api|wasm|webassembly|web dev)(\b|$)/.test(lower)) {
+    return 'Web Development';
+  }
+  if (/(^|\b)(python|javascript|typescript|rust|golang|java|c\+\+|cpp|c#|kotlin|swift)(\b|$)/.test(lower)) {
+    return 'Programming Languages';
+  }
+  if (/(^|\b)(web3|blockchain|solidity|quantum|iot|ar\/vr|edge computing)(\b|$)/.test(lower)) {
+    return 'Emerging Tech';
+  }
+  return 'Software Engineering Practice';
+}
+
+let cachedFallbackEngine: RealtimeSearchEngine | null = null;
+
+function getFallbackSearchEngine(): RealtimeSearchEngine {
+  if (!cachedFallbackEngine) {
+    const seen = new Set<string>();
+    const pool: ContentRecord[] = [];
+    const addRecord = (rec: ContentRecord) => {
+      if (!rec.videoId || seen.has(rec.videoId)) return;
+      seen.add(rec.videoId);
+      pool.push(rec);
+    };
+
+    for (const kv of KNOWN_VIDEO_CATALOG) {
+      addRecord({
+        id: `known-${kv.id}`,
+        videoId: kv.id,
+        url: `https://www.youtube.com/watch?v=${kv.id}`,
+        thumbnailUrl: `https://i.ytimg.com/vi/${kv.id}/hqdefault.jpg`,
+        title: kv.title,
+        channel: kv.channel,
+        domain: kv.domain,
+        category: kv.category,
+        subcategoryId: kv.subcategoryId,
+        timestamp: Date.now(),
+        source: 'search',
+        duration: kv.duration,
+        tags: kv.tags,
+      });
+    }
+    for (const tv of TAXONOMY_VIDEOS) {
+      addRecord(tv);
+    }
+
+    cachedFallbackEngine = new RealtimeSearchEngine(pool);
+  }
+  return cachedFallbackEngine;
 }
 
 export function generateIntelligentFallbackCards(query: string): ContentRecord[] {
-  const qLower = query.toLowerCase().trim();
-  const qTerms = qLower.split(/\s+/).filter(Boolean);
+  const trimmed = query.trim();
+  if (!trimmed) return [];
 
-  // Search through all known videos
-  const pool = [
-    ...KNOWN_VIDEO_CATALOG.map((kv) => ({
-      id: `known-${kv.id}`,
-      videoId: kv.id,
-      url: `https://www.youtube.com/watch?v=${kv.id}`,
-      thumbnailUrl: `https://i.ytimg.com/vi/${kv.id}/hqdefault.jpg`,
-      title: kv.title,
-      channel: kv.channel,
-      domain: kv.domain,
-      category: kv.category,
-      subcategoryId: kv.subcategoryId,
-      timestamp: Date.now(),
-      source: 'search' as const,
-      duration: kv.duration,
-      tags: kv.tags,
-    })),
-    ...TAXONOMY_VIDEOS,
-  ];
-
-  const scored = pool
-    .map((v) => {
-      const text = `${v.title} ${v.channel} ${v.domain} ${v.category} ${(v.tags || []).join(' ')}`.toLowerCase();
-      let score = 0;
-      if (text.includes(qLower)) score += 120;
-      if (v.title.toLowerCase().includes(qLower)) score += 80;
-      if (v.channel.toLowerCase().includes(qLower)) score += 60;
-
-      let matchedTerms = 0;
-      for (const t of qTerms) {
-        if (text.includes(t)) matchedTerms++;
-      }
-      if (matchedTerms === qTerms.length) score += 90;
-      else if (matchedTerms > 0) score += matchedTerms * 25;
-
-      return { v, score };
-    })
-    .filter((it) => it.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .map((it) => it.v);
-
-  const seen = new Set<string>();
-  const uniqueMatches: ContentRecord[] = [];
-  for (const m of scored) {
-    if (!seen.has(m.videoId)) {
-      seen.add(m.videoId);
-      uniqueMatches.push(m);
-    }
-  }
-
-  if (uniqueMatches.length > 0) {
-    return uniqueMatches.slice(0, 8);
-  }
-
-  // Return a launchable YouTube search card
-  return [
-    {
-      id: `query-search-${Date.now()}`,
-      videoId: 'Gjnup-PuquQ',
-      url: `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
-      thumbnailUrl: 'https://i.ytimg.com/vi/Gjnup-PuquQ/hqdefault.jpg',
-      title: `Watch "${query}" Live on YouTube (Ad-Free Engine)`,
-      channel: `YouTube Search Engine`,
-      domain: inferDomainFromTitle(query),
-      category: 'Live Search',
-      subcategoryId: 1,
-      timestamp: Date.now(),
-      source: 'search',
-      duration: 600,
-      viewCount: 1200000,
-      likes: 65000,
-      tags: [query, 'search', 'youtube'],
-    },
-  ];
+  const engine = getFallbackSearchEngine();
+  return engine.search(trimmed, 8).map((res) => res.record);
 }

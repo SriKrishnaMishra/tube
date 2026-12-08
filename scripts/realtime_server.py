@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -451,15 +452,194 @@ KNOWN_SERVER_CATALOG = [
 ]
 
 
+_VALID_VID_RE = re.compile(r"^[a-zA-Z0-9_-]{11}$")
+
+_SEARCH_ALIASES = {
+    "100s": ["100", "seconds", "100s", "100 seconds"],
+    "100seconds": ["100", "seconds", "100s", "100 seconds"],
+    "k8s": ["kubernetes", "k8s", "containers"],
+    "k8": ["kubernetes", "k8s"],
+    "py": ["python", "py"],
+    "js": ["javascript", "js"],
+    "ts": ["typescript", "ts"],
+    "cpp": ["c++", "cpp"],
+    "c++": ["c++", "cpp"],
+    "ml": ["machine learning", "ml", "deep learning"],
+    "ai": ["artificial intelligence", "generative ai", "llm", "ai", "karpathy"],
+    "dsa": ["dsa", "algorithms", "data structures", "leetcode", "blind 75"],
+    "db": ["database", "sql", "postgres", "mongodb"],
+}
+
+
+def _parse_views_text(view_str: str) -> int:
+    if not view_str:
+        return 120000
+    cleaned = str(view_str).replace(",", "").strip()
+    m = re.search(r"(\d+(?:\.\d+)?)\s*([KMB])?", cleaned, re.I)
+    if not m:
+        return 120000
+    num = float(m.group(1))
+    unit = (m.group(2) or "").upper()
+    if unit == "B":
+        return int(round(num * 1_000_000_000))
+    if unit == "M":
+        return int(round(num * 1_000_000))
+    if unit == "K":
+        return int(round(num * 1_000))
+    return int(round(num)) or 120000
+
+
+def _infer_search_domain(title: str) -> str:
+    lower = (title or "").lower()
+    if re.search(r"(^|\b)(ai|gpt|llm|rag|langchain|pytorch|tensorflow|neural|deep learning|machine learning|transformer|nlp|computer vision|mlops|karpathy)(\b|$)", lower):
+        return "AI & Machine Learning"
+    if re.search(r"(^|\b)(react native|flutter|ios|swiftui|android|jetpack compose|mobile app)(\b|$)", lower):
+        return "Mobile Development"
+    if re.search(r"(^|\b)(docker|kubernetes|k8s|devops|sre|aws|azure|gcp|terraform|ci/cd|github actions|linux|nginx|cloudflare)(\b|$)", lower):
+        return "Cloud & DevOps"
+    if re.search(r"(^|\b)(security|cybersecurity|oauth|jwt|sso|cryptography|sql|postgres|mysql|nosql|mongodb|redis|vector db|pinecone|data engineering|kafka|spark)(\b|$)", lower):
+        return "Security & Data"
+    if re.search(r"(^|\b)(react|next\.?js|vue|angular|svelte|html|css|tailwind|frontend|backend|node\.?js|fastapi|django|graphql|rest api|wasm|webassembly|web dev)(\b|$)", lower):
+        return "Web Development"
+    if re.search(r"(^|\b)(python|javascript|typescript|rust|golang|java|c\+\+|cpp|c#|kotlin|swift)(\b|$)", lower):
+        return "Programming Languages"
+    if re.search(r"(^|\b)(web3|blockchain|solidity|quantum|iot|ar/vr|edge computing)(\b|$)", lower):
+        return "Emerging Tech"
+    return "Software Engineering Practice"
+
+
+def _extract_yt_search_matches_from_html(html: str, limit: int, existing_vids: set[str]) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
+    start = html.find("ytInitialData = ")
+    if start == -1:
+        return results
+    start += len("ytInitialData = ")
+    end = html.find(";</script>", start)
+    if end == -1:
+        return results
+
+    data = json.loads(html[start:end])
+
+    def push_video(vid: str, title: str, channel: str, dur_str: str, view_str: str) -> None:
+        if not vid or not _VALID_VID_RE.match(vid) or vid in existing_vids:
+            return
+        clean_title = (title or "").strip()
+        if not clean_title:
+            return
+        existing_vids.add(vid)
+        clean_channel = (channel or "").strip() or "YouTube Creator"
+        results.append({
+            "id": f"yt-live-{vid}",
+            "videoId": vid,
+            "title": clean_title,
+            "channel": clean_channel,
+            "domain": _infer_search_domain(clean_title),
+            "duration": _parse_duration_text(dur_str),
+            "url": f"https://www.youtube.com/watch?v={vid}",
+            "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
+            "viewCount": _parse_views_text(view_str),
+            "category": "Live YouTube Search",
+            "source": "search",
+            "score": 85,
+        })
+
+    def walk_yt(obj: Any) -> None:
+        if len(results) >= limit:
+            return
+        if isinstance(obj, dict):
+            if "lockupViewModel" in obj and len(results) < limit:
+                lv = obj["lockupViewModel"]
+                vid = lv.get("contentId") or ""
+                content_type = lv.get("contentType")
+                is_video = (not content_type) or content_type == "LOCKUP_CONTENT_TYPE_VIDEO"
+                if is_video and _VALID_VID_RE.match(vid) and vid not in existing_vids:
+                    meta_vm = lv.get("metadata", {}).get("lockupMetadataViewModel", {})
+                    t_str = meta_vm.get("title", {}).get("content", "")
+                    rows = meta_vm.get("metadata", {}).get("contentMetadataViewModel", {}).get("metadataRows", [])
+                    ch_str = ""
+                    view_str = ""
+                    for row in rows:
+                        if not isinstance(row, dict):
+                            continue
+                        for part in row.get("metadataParts", []) or []:
+                            if not isinstance(part, dict):
+                                continue
+                            txt = str(part.get("text", {}).get("content", "")).strip()
+                            if not txt:
+                                continue
+                            if re.search(r"views?\b", txt, re.I):
+                                if not view_str:
+                                    view_str = txt
+                            elif not ch_str and not re.search(r"\b(ago|watching|scheduled)\b", txt, re.I):
+                                ch_str = txt
+                    overlays = lv.get("contentImage", {}).get("thumbnailViewModel", {}).get("overlays", []) or []
+                    dur_str = ""
+                    for ov in overlays:
+                        if not isinstance(ov, dict):
+                            continue
+                        candidate = ""
+                        badge_vm = ov.get("thumbnailOverlayBadgeViewModel", {})
+                        if isinstance(badge_vm, dict):
+                            t_badges = badge_vm.get("thumbnailBadges", []) or []
+                            if t_badges and isinstance(t_badges[0], dict):
+                                candidate = t_badges[0].get("thumbnailBadgeViewModel", {}).get("text", "")
+                        if not candidate:
+                            bottom_vm = ov.get("thumbnailBottomOverlayViewModel", {})
+                            if isinstance(bottom_vm, dict):
+                                badges = bottom_vm.get("badges", []) or []
+                                if badges and isinstance(badges[0], dict):
+                                    candidate = badges[0].get("thumbnailBadgeViewModel", {}).get("text", "")
+                        if not candidate:
+                            candidate = ov.get("thumbnailBadgeViewModel", {}).get("text", "")
+                        if candidate and re.search(r"\d", str(candidate)):
+                            dur_str = str(candidate)
+                            break
+                    push_video(vid, t_str, ch_str, dur_str, view_str)
+
+            if "videoRenderer" in obj and len(results) < limit:
+                vr = obj["videoRenderer"]
+                vid = vr.get("videoId") or ""
+                t_obj = vr.get("title", {})
+                t_str = t_obj.get("simpleText") or "".join(x.get("text", "") for x in t_obj.get("runs", []))
+                ch_str = (
+                    "".join(x.get("text", "") for x in vr.get("ownerText", {}).get("runs", []))
+                    or "".join(x.get("text", "") for x in vr.get("longBylineText", {}).get("runs", []))
+                    or "".join(x.get("text", "") for x in vr.get("shortBylineText", {}).get("runs", []))
+                    or "YouTube Creator"
+                )
+                overlay_dur = ""
+                for ov in vr.get("thumbnailOverlays", []) or []:
+                    if isinstance(ov, dict):
+                        txt = ov.get("thumbnailOverlayTimeStatusRenderer", {}).get("text", {}).get("simpleText", "")
+                        if txt and re.search(r"\d", str(txt)):
+                            overlay_dur = str(txt)
+                            break
+                dur_obj = vr.get("lengthText", {})
+                dur_str = dur_obj.get("simpleText") or "".join(x.get("text", "") for x in dur_obj.get("runs", [])) or overlay_dur
+                view_obj = vr.get("viewCountText", {})
+                view_str = view_obj.get("simpleText") or "".join(x.get("text", "") for x in view_obj.get("runs", []))
+                push_video(vid, t_str, ch_str, dur_str, view_str)
+
+            for val in obj.values():
+                walk_yt(val)
+        elif isinstance(obj, list):
+            for it in obj:
+                walk_yt(it)
+
+    walk_yt(data)
+    return results
+
+
 @app.get("/api/search")
 def api_search_videos(q: str = "", limit: int = 12):
-    """Real-time fuzzy video search with ranked token scoring."""
+    """Real-time fuzzy video search with ranked token scoring + live YouTube search parity."""
     from apify_service import get_dataset_items
     apify_items = get_dataset_items() or []
+    safe_limit = max(1, min(30, int(limit or 12)))
 
-    # Combine known catalog items with apify dataset
-    seen_ids = set()
-    all_items = []
+    # Combine known catalog items with apify dataset, deduplicated by videoId
+    seen_ids: set[str] = set()
+    all_items: list[dict[str, Any]] = []
     for item in KNOWN_SERVER_CATALOG + apify_items:
         vid = item.get("videoId") or item.get("id")
         if vid and vid not in seen_ids:
@@ -468,47 +648,65 @@ def api_search_videos(q: str = "", limit: int = 12):
 
     clean_q = q.strip().lower()
     terms = clean_q.split() if clean_q else []
-    matches = []
+    matches: list[dict[str, Any]] = []
 
     for it in all_items:
         score = 0
-        title = (it.get("title") or "").lower()
+        raw_title = it.get("title") or ""
+        title = raw_title.lower()
         cat = (it.get("category") or "").lower()
         channel = (it.get("channel") or "").lower()
         domain = (it.get("domain") or "").lower()
         tags = " ".join(it.get("tags") or []).lower()
+        chan_title_text = f"{title} {channel}"
         text = f"{title} {channel} {cat} {domain} {tags}"
 
         if clean_q:
-            if clean_q in text:
-                score += 120
-                if title.startswith(clean_q) or channel.startswith(clean_q):
-                    score += 50
             if clean_q in title:
-                score += 80
+                score += 200 if title.startswith(clean_q) else 150
             if clean_q in channel:
-                score += 60
-
-            matched_terms = sum(1 for t in terms if t in text)
-            if terms and matched_terms == len(terms):
+                score += 180 if channel.startswith(clean_q) else 120
+            if clean_q in cat or clean_q in domain or clean_q in tags:
                 score += 90
+
+            matched_terms = 0
+            matched_chan_title = 0
+            for t in terms:
+                aliases = _SEARCH_ALIASES.get(t, [t])
+                if any(a in text for a in aliases):
+                    matched_terms += 1
+                if any(a in chan_title_text for a in aliases):
+                    matched_chan_title += 1
+
+            if terms and matched_terms == len(terms):
+                score += 140
+                if matched_chan_title == len(terms):
+                    score += 80
             elif matched_terms > 0:
                 score += matched_terms * 25
         else:
             score = 10
 
         if score > 0:
-            matches.append({"score": score, **it})
+            vid = it.get("videoId") or it.get("id")
+            matches.append({
+                "score": score,
+                **it,
+                "videoId": vid,
+                "domain": it.get("domain") or _infer_search_domain(raw_title),
+                "thumbnailUrl": it.get("thumbnailUrl") or f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
+                "url": it.get("url") or f"https://www.youtube.com/watch?v={vid}",
+            })
 
     matches.sort(key=lambda x: x["score"], reverse=True)
-    top = matches[:limit]
+    top = matches[:safe_limit]
 
-    # Augment with real live YouTube search results when catalog has fewer than `limit` items
-    if clean_q and len(top) < limit:
+    # Augment with real live YouTube search results when catalog has fewer than `safe_limit` items
+    if clean_q and len(top) < safe_limit:
         import urllib.parse
         import urllib.request
 
-        existing_vids = {m.get("videoId") or m.get("id") for m in top}
+        existing_vids = {str(m.get("videoId") or m.get("id")) for m in top}
         try:
             search_url = f"https://www.youtube.com/results?search_query={urllib.parse.quote(q)}&sp=EgIQAQ%253D%253D"
             req = urllib.request.Request(
@@ -521,51 +719,8 @@ def api_search_videos(q: str = "", limit: int = 12):
             )
             with urllib.request.urlopen(req, timeout=8) as r:
                 html = r.read().decode("utf-8", errors="ignore")
-            start = html.find("ytInitialData = ")
-            if start != -1:
-                start += len("ytInitialData = ")
-                end = html.find(";</script>", start)
-                if end != -1:
-                    data = json.loads(html[start:end])
-
-                    def walk_yt(obj: Any) -> None:
-                        if len(top) >= limit:
-                            return
-                        if isinstance(obj, dict):
-                            if "videoRenderer" in obj:
-                                vr = obj["videoRenderer"]
-                                vid = vr.get("videoId")
-                                if vid and len(vid) == 11 and vid not in existing_vids:
-                                    t_obj = vr.get("title", {})
-                                    t_str = t_obj.get("simpleText") or "".join(x.get("text", "") for x in t_obj.get("runs", []))
-                                    ch_str = (
-                                        "".join(x.get("text", "") for x in vr.get("ownerText", {}).get("runs", []))
-                                        or "".join(x.get("text", "") for x in vr.get("longBylineText", {}).get("runs", []))
-                                        or "YouTube Creator"
-                                    )
-                                    dur_str = vr.get("lengthText", {}).get("simpleText", "")
-                                    if t_str.strip():
-                                        existing_vids.add(vid)
-                                        top.append({
-                                            "id": f"yt-live-{vid}",
-                                            "videoId": vid,
-                                            "title": t_str.strip(),
-                                            "channel": ch_str.strip(),
-                                            "duration": _parse_duration_text(dur_str),
-                                            "url": f"https://www.youtube.com/watch?v={vid}",
-                                            "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
-                                            "viewCount": 120000,
-                                            "category": "Live YouTube Search",
-                                            "source": "search",
-                                            "score": 85,
-                                        })
-                            for val in obj.values():
-                                walk_yt(val)
-                        elif isinstance(obj, list):
-                            for it in obj:
-                                walk_yt(it)
-
-                    walk_yt(data)
+            live_matches = _extract_yt_search_matches_from_html(html, safe_limit - len(top), existing_vids)
+            top.extend(live_matches)
         except Exception as exc:
             print(f"[LiveYouTubeSearch] {exc}")
 
