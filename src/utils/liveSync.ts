@@ -13,6 +13,8 @@ export const LIVE_SITE_STORAGE_KEY = 'devtube_live_site_url';
 export const STAY_OFFLINE_KEY = 'devtube_stay_offline';
 export const AUTO_RELOAD_KEY = 'devtube_auto_reload';
 export const MOBILE_ALERTS_KEY = 'devtube_mobile_alerts_enabled';
+export const LAST_SEEN_BUILD_KEY = 'devtube_last_seen_build_id';
+export const LAST_SEEN_ANNOUNCEMENT_KEY = 'devtube_last_seen_announcement_id';
 export const MOBILE_ALERTS_CHANGED_EVENT = 'devtube-mobile-alerts-changed';
 export const MOBILE_ALERT_DISPATCHED_EVENT = 'devtube-mobile-alert-dispatched';
 export const LIVE_SYNC_STATE_EVENT = 'devtube-live-sync-state';
@@ -31,11 +33,20 @@ export interface MobileAlertPayload {
   tag?: string;
 }
 
+export interface ReleaseAnnouncement {
+  id: string;
+  version?: string;
+  title: string;
+  message: string;
+  pushedAt?: number;
+}
+
 export interface LiveVersionInfo {
   buildId: string;
   liveSig?: string;
   buildTime: number;
   sourceModifiedAt?: number;
+  announcement?: ReleaseAnnouncement;
 }
 
 export interface CloudflareStatusInfo {
@@ -170,9 +181,11 @@ export function getNotificationPermissionState(): NotificationPermission | 'unsu
 export function getMobileAlertsEnabled(): boolean {
   if (typeof window === 'undefined') return false;
   try {
-    return localStorage.getItem(MOBILE_ALERTS_KEY) === 'true';
+    const raw = localStorage.getItem(MOBILE_ALERTS_KEY);
+    // Default ON so mobile browser, PWA & Android APK receive release updates unless explicitly paused
+    return raw === null ? true : raw === 'true';
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -523,7 +536,7 @@ export function useLiveSync() {
     }
   }, []);
 
-  // Check for build/source updates (Cloudflare deployment OR local edit/build)
+  // Check for build/source updates & release announcements across cold-launch, resume, and live polling
   const checkForUpdates = useCallback(async (forceManual = false) => {
     const endpoints = [
       resolveSyncApiUrl(`/api/version?t=${Date.now()}`),
@@ -541,6 +554,52 @@ export function useLiveSync() {
         const sig = data.liveSig || data.buildId;
         if (!sig) continue;
 
+        const prevSeenBuild = (() => {
+          try {
+            return localStorage.getItem(LAST_SEEN_BUILD_KEY);
+          } catch {
+            return null;
+          }
+        })();
+        const prevSeenAnnId = (() => {
+          try {
+            return localStorage.getItem(LAST_SEEN_ANNOUNCEMENT_KEY);
+          } catch {
+            return null;
+          }
+        })();
+
+        try {
+          localStorage.setItem(LAST_SEEN_BUILD_KEY, sig);
+        } catch {}
+
+        // Fire release announcement notification even on cold open (APK/PWA resume after deploy)
+        const ann = data.announcement;
+        if (ann?.id && ann.id !== prevSeenAnnId) {
+          try {
+            localStorage.setItem(LAST_SEEN_ANNOUNCEMENT_KEY, ann.id);
+          } catch {}
+          setUpdateBanner(`⚡ ${ann.title}`);
+          void dispatchMobileAlert({
+            id: ann.id,
+            title: ann.title,
+            message: ann.message,
+            type: 'success',
+            tag: 'devtube-release-announcement',
+            force: true,
+          });
+        } else if (prevSeenBuild && prevSeenBuild !== sig && initialSigRef.current === null) {
+          setUpdateBanner('⚡ New DevTube update synced cleanly to this device');
+          void dispatchMobileAlert({
+            id: `cold-build-${sig}`,
+            title: '⚡ DevTube Updated on Your Device',
+            message: 'Latest features, search upgrades & verified videos are now active.',
+            type: 'success',
+            tag: 'devtube-site-update',
+            force: true,
+          });
+        }
+
         if (initialSigRef.current === null) {
           initialSigRef.current = sig;
           setLastSyncAt(Date.now());
@@ -548,13 +607,14 @@ export function useLiveSync() {
         }
 
         if (sig !== initialSigRef.current) {
-          setUpdateBanner('⚡ New website update detected — reloading cleanly...');
+          setUpdateBanner(ann?.title ? `⚡ ${ann.title} — reloading cleanly...` : '⚡ New website update detected — reloading cleanly...');
           void dispatchMobileAlert({
             id: `build-${sig}`,
-            title: '⚡ New Website Update Ready',
-            message: 'Detected a newer DevTube build — syncing cleanly now.',
+            title: ann?.title || '⚡ New Website Update Ready',
+            message: ann?.message || 'Detected a newer DevTube build — syncing cleanly now.',
             type: 'success',
             tag: 'devtube-site-update',
+            force: true,
           });
           if ((getAutoReloadEnabled() || forceManual) && !isReloadingRef.current) {
             isReloadingRef.current = true;

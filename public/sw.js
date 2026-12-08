@@ -1,7 +1,8 @@
 // Service Worker for DevTube Mobile & Desktop PWA (Instant Update, Bounded Cache & Offline Ready)
-const CACHE_NAME = 'devtube-cache-v4';
+const CACHE_NAME = 'devtube-cache-v5';
 const MAX_CACHE_ENTRIES = 90;
 const NEVER_CACHE_PATHS = ['/version.json', '/live-config.json', '/api/', '/sse', '/manifest.json'];
+let swLastSeenAnnouncementId = '';
 
 async function trimCache(cacheName, maxItems) {
   try {
@@ -75,10 +76,51 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Listen for explicit cache flush from the UI / Live Sync controller
+// Listen for explicit cache flush & foreground mobile notifications from the UI / Live Sync controller
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'CLEAR_CACHE') {
+  const data = event.data;
+  if (!data) return;
+  if (data.type === 'CLEAR_CACHE') {
     caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k))));
+  } else if (data.type === 'MOBILE_NOTIFICATION' && data.payload) {
+    const p = data.payload;
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && self.registration?.showNotification) {
+      event.waitUntil(
+        self.registration.showNotification(p.title || 'DevTube Update', {
+          body: p.message || 'New update available on DevTube',
+          icon: '/icon-192.png',
+          badge: '/icon-192.png',
+          tag: p.tag || p.id || 'devtube-mobile-alert',
+          vibrate: [150, 80, 150],
+          data: { url: p.url || '/', timestamp: p.timestamp || Date.now() },
+        })
+      );
+    }
+  }
+});
+
+// Background Periodic Sync for PWA/Mobile update detection
+self.addEventListener('periodicsync', (event) => {
+  if (event.tag === 'devtube-update-check') {
+    event.waitUntil(
+      fetch('/version.json?t=' + Date.now(), { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((ver) => {
+          const ann = ver && ver.announcement;
+          if (!ann || !ann.id || ann.id === swLastSeenAnnouncementId) return;
+          swLastSeenAnnouncementId = ann.id;
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && self.registration?.showNotification) {
+            return self.registration.showNotification(ann.title || 'DevTube Update Ready', {
+              body: ann.message || 'New DevTube release is live.',
+              icon: '/icon-192.png',
+              badge: '/icon-192.png',
+              tag: 'devtube-release-' + ann.id,
+              data: { url: '/', timestamp: Date.now() },
+            });
+          }
+        })
+        .catch(() => {})
+    );
   }
 });
 

@@ -6,6 +6,11 @@
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { AppNotification } from '../types';
+import {
+  resolveSyncApiUrl,
+  MOBILE_ALERT_DISPATCHED_EVENT,
+  MobileAlertPayload,
+} from './liveSync';
 
 export function useCloudflareNotifications() {
   const [notifications, setNotifications] = useState<AppNotification[]>(() => {
@@ -126,27 +131,60 @@ export function useCloudflareNotifications() {
     }, 5000);
   }, []);
 
-  // Connect to Cloudflare Worker SSE or local fallback SSE
+  // Mirror mobile/release alerts from liveSync into the Notification Bell inbox
   useEffect(() => {
-    // Check environment variable or fallback to local proxy endpoint
+    if (typeof window === 'undefined') return;
+    const onMobileAlert = (evt: Event) => {
+      const payload = (evt as CustomEvent<MobileAlertPayload>).detail;
+      if (!payload?.id) return;
+      handleIncomingNotification({
+        id: payload.id,
+        title: payload.title,
+        message: payload.message,
+        type: payload.type || 'info',
+        url: payload.url,
+        timestamp: payload.timestamp || Date.now(),
+        read: false,
+      });
+    };
+    window.addEventListener(MOBILE_ALERT_DISPATCHED_EVENT, onMobileAlert);
+    return () => window.removeEventListener(MOBILE_ALERT_DISPATCHED_EVENT, onMobileAlert);
+  }, [handleIncomingNotification]);
+
+  // Connect to Cloudflare/Local SSE Stream or APK/Netlify polling fallback
+  useEffect(() => {
     const cloudflareUrl =
-      (import.meta as any).env?.VITE_CLOUDFLARE_NOTIFY_URL || '/api/notifications/stream';
+      (import.meta as any).env?.VITE_CLOUDFLARE_NOTIFY_URL ||
+      resolveSyncApiUrl('/api/notifications/stream');
 
     let retryTimeout: any = null;
+    let pollInterval: any = null;
     let retryCount = 0;
     let isDisposed = false;
+
+    const startServerlessPolling = () => {
+      if (pollInterval || isDisposed) return;
+      pollInterval = setInterval(async () => {
+        if (isDisposed || (typeof document !== 'undefined' && document.visibilityState !== 'visible')) return;
+        try {
+          const res = await fetch(resolveSyncApiUrl('/api/events/recent?limit=8'), { cache: 'no-store' });
+          if (res.ok) setIsConnected(true);
+        } catch {}
+      }, 22000);
+    };
 
     const connect = async () => {
       if (isDisposed) return;
 
-      // Avoid infinite 404/SSE retries on serverless hosts like Netlify where sseSupported is false
+      // On serverless Netlify (sseSupported === false), keep Notification Center connected with lightweight polling
       if (!((import.meta as any).env?.VITE_CLOUDFLARE_NOTIFY_URL)) {
         try {
-          const hRes = await fetch('/api/health', { cache: 'no-store' });
+          const hRes = await fetch(resolveSyncApiUrl('/api/health'), { cache: 'no-store' });
           if (hRes.ok) {
             const hData = await hRes.json();
             if (hData && hData.sseSupported === false) {
               setIsConnected(true);
+              startServerlessPolling();
               return;
             }
           }
@@ -178,6 +216,8 @@ export function useCloudflareNotifications() {
             retryCount += 1;
             const delay = retryCount === 1 ? 5000 : retryCount === 2 ? 15000 : 45000;
             retryTimeout = setTimeout(connect, delay);
+          } else {
+            startServerlessPolling();
           }
         };
       } catch (e) {
@@ -197,6 +237,7 @@ export function useCloudflareNotifications() {
         eventSourceRef.current.close();
       }
       if (retryTimeout) clearTimeout(retryTimeout);
+      if (pollInterval) clearInterval(pollInterval);
       if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
     };
   }, [handleIncomingNotification]);
@@ -247,7 +288,7 @@ export function useCloudflareNotifications() {
         metadata: { clientTime: Date.now() },
       };
       try {
-        const res = await fetch('/api/notifications/broadcast', {
+        const res = await fetch(resolveSyncApiUrl('/api/notifications/broadcast'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),

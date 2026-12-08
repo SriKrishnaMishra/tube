@@ -7,12 +7,22 @@ import path from "node:path";
 const BUILD_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 const BUILD_TIME = Date.now();
 
+const RELEASE_ANNOUNCEMENT = {
+  id: `rel-2.6.0-${BUILD_ID}`,
+  version: "2.6.0",
+  title: "DevTube v2.6: Live Up-Next, Topic Engine & Verified Catalog",
+  message:
+    "All 453 videos verified with real creators, live YouTube Up-Next syncing in-portal, multi-stage topic recommendations, and APK update alerts.",
+  pushedAt: BUILD_TIME,
+};
+
 function devtubeVersionPlugin() {
   const versionPayload = JSON.stringify(
     {
       buildId: BUILD_ID,
       liveSig: BUILD_ID,
       buildTime: BUILD_TIME,
+      announcement: RELEASE_ANNOUNCEMENT,
     },
     null,
     2
