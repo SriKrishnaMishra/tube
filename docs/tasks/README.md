@@ -19,6 +19,7 @@ This directory maintains one dedicated Markdown specification for every complete
 | [TASK_13_VIDEO_CHANNEL_METADATA_SYNC.md](./TASK_13_VIDEO_CHANNEL_METADATA_SYNC.md) | 453-entry catalog YouTube oEmbed title/channel sync & creator playlist verification | `sync_catalog_metadata.py`, `store.ts`, `taxonomyVideos.ts`, `curatedChannels.ts` |
 | [TASK_14_UNIFIED_SEARCH_ENGINE.md](./TASK_14_UNIFIED_SEARCH_ENGINE.md) | Fuzzy multi-field ranking, auto-debounced live search & `/api/search` backend parity | `searchEngine.ts`, `GlobalSearch.tsx`, `realtime_server.py`, `api.mjs`, `worker.js` |
 | [TASK_15_LIVE_YOUTUBE_RELATED_AND_PLAYER_SYNC.md](./TASK_15_LIVE_YOUTUBE_RELATED_AND_PLAYER_SYNC.md) | Live YouTube `/api/youtube/related` harvester, iframe handshake & auto-add recommendations | `VideoPlayerModal.tsx`, `PasteLinkModal.tsx`, `universalYouTubeSearch.ts`, `/api/youtube/related` |
+| [TASK_16_MULTI_STAGE_TOPIC_RECOMMENDATIONS.md](./TASK_16_MULTI_STAGE_TOPIC_RECOMMENDATIONS.md) | TF-IDF topic matching, persistent signals, MMR diversity & Groq curation hardening | `recommendationEngine.ts`, `recommendationSignals.ts`, `taxonomy.ts`, `AIRecommendations.tsx` |
 
 ## Verification Commands
 ```bash

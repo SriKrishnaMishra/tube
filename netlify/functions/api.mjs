@@ -902,6 +902,8 @@ export default async function handler(request) {
             channel: v.channel,
             category: v.category,
             domain: v.domain || '',
+            duration: v.duration || 600,
+            tags: Array.isArray(v.tags) ? v.tags.slice(0, 6) : [],
           }));
 
           const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -929,48 +931,71 @@ export default async function handler(request) {
 
           if (groqRes.ok) {
             const payload = await groqRes.json();
-            let raw = payload?.choices?.[0]?.message?.content?.trim() || '';
+            let raw = (payload?.choices?.[0]?.message?.content || '')
+              .replace(/<think>[\s\S]*?<\/think>/gi, '')
+              .trim();
             if (raw.startsWith('```')) {
               raw = raw.replace(/^```(?:json)?\n?/i, '').replace(/```$/, '').trim();
             }
             const parsed = JSON.parse(raw);
-            recordEvent('POST', apiPath, 200, `Groq curated ${limit} items`);
-            return jsonResponse({
-              success: true,
-              engine: 'netlify-groq-qwen3.8-27b',
-              personaSummary: parsed.personaSummary || '',
-              topRoleSkills: parsed.topRoleSkills || [],
-              recommendations: parsed.recommendations || [],
-              cached: false,
-            });
+            const validIds = new Set(candidates.map((v) => String(v.videoId || v.id)));
+            const cleanRecs = (Array.isArray(parsed.recommendations) ? parsed.recommendations : []).filter(
+              (r) => validIds.has(String(r?.videoId || ''))
+            );
+            if (cleanRecs.length > 0) {
+              recordEvent('POST', apiPath, 200, `Groq curated ${cleanRecs.length} items`);
+              return jsonResponse({
+                success: true,
+                engine: 'netlify-groq-qwen3.8-27b',
+                personaSummary: parsed.personaSummary || '',
+                topRoleSkills: parsed.topRoleSkills || [],
+                recommendations: cleanRecs.slice(0, limit),
+                cached: false,
+              });
+            }
           }
         } catch {}
       }
 
-      // Deterministic fallback ranking
-      const keywords = `${req.role || ''} ${req.goal || ''}`
-        .toLowerCase()
-        .split(/\s+/)
-        .filter((k) => k.length > 2);
+      // Deterministic topic fallback ranking
+      const stopWords = new Set(['the', 'and', 'for', 'with', 'want', 'master', 'learn', 'from', 'this', 'that', 'your', 'into']);
+      const keywords = (`${req.role || ''} ${req.goal || ''}`.toLowerCase().match(/[a-z0-9+#-]+/g) || []).filter(
+        (k) => k.length > 1 && !stopWords.has(k)
+      );
       const liked = new Set(req.likedVideoIds || []);
+      const likedCategories = new Set(
+        candidates
+          .filter((v) => liked.has(v.videoId || v.id) && v.category)
+          .map((v) => String(v.category).toLowerCase())
+      );
       const scored = candidates.map((v) => {
-        const text = `${v.title || ''} ${v.category || ''}`.toLowerCase();
-        let score = 55;
+        const title = String(v.title || '').toLowerCase();
+        const cat = String(v.category || '').toLowerCase();
+        const dom = String(v.domain || '').toLowerCase();
+        const tags = Array.isArray(v.tags) ? v.tags.join(' ').toLowerCase() : '';
+        let score = 45;
         for (const kw of keywords) {
-          if (text.includes(kw)) score += 14;
+          if (title.includes(kw)) score += 14;
+          if (cat.includes(kw) || tags.includes(kw)) score += 10;
+          if (dom.includes(kw)) score += 6;
         }
-        if (liked.has(v.videoId || v.id)) score += 20;
+        if (cat && likedCategories.has(cat)) score += 14;
+        if (liked.has(v.videoId || v.id)) score += 6;
         return { score, v };
       });
       scored.sort((a, b) => b.score - a.score);
 
-      const recommendations = scored.slice(0, limit).map(({ score, v }, idx) => ({
+      const topSelected = scored.slice(0, limit);
+      const derivedSkills = Array.from(
+        new Set(topSelected.map(({ v }) => v.category).filter(Boolean))
+      ).slice(0, 4);
+      const recommendations = topSelected.map(({ score, v }, idx) => ({
         videoId: v.videoId || v.id,
         rank: idx + 1,
         relevanceScore: Math.min(98, score),
-        badge: idx === 0 ? 'Top Recommended' : 'Curated Match',
+        badge: idx === 0 ? 'Top Recommended' : 'Topic Match',
         reason: `Aligned with ${req.role || 'Developer'} focus on ${v.category || 'engineering'}.`,
-        curriculumStep: `Step ${idx + 1}: Core Mastery`,
+        curriculumStep: `Step ${idx + 1}: ${v.category || 'Core Mastery'}`,
       }));
 
       recordEvent('POST', apiPath, 200, 'Curated via Netlify fallback');
@@ -978,7 +1003,7 @@ export default async function handler(request) {
         success: true,
         engine: 'netlify-edge-curate',
         personaSummary: `Curated high-impact developer curriculum for ${req.role || 'Software Engineer'}.`,
-        topRoleSkills: ['System Design', 'AI & LLMs', 'Full-Stack Architecture', 'Production Engineering'],
+        topRoleSkills: derivedSkills.length > 0 ? derivedSkills : ['System Design', 'AI & LLMs', 'Full-Stack Architecture', 'Production Engineering'],
         recommendations,
         cached: false,
       });

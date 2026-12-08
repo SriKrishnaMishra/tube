@@ -1669,7 +1669,9 @@ async def api_groq_curate_recommendations(req: GroqCurateRequest):
                     "title": v.get("title"),
                     "channel": v.get("channel"),
                     "category": v.get("category"),
-                    "domain": v.get("domain", "")
+                    "domain": v.get("domain", ""),
+                    "duration": v.get("duration", 600),
+                    "tags": (v.get("tags") or [])[:6],
                 }
                 for v in candidates
             ]
@@ -1719,7 +1721,7 @@ Return ONLY valid JSON matching this schema:
                 )
             )
 
-            raw_text = res.choices[0].message.content.strip()
+            raw_text = re.sub(r"<think>[\s\S]*?</think>", "", res.choices[0].message.content or "", flags=re.I).strip()
             if raw_text.startswith("```"):
                 lines = raw_text.splitlines()
                 if lines[0].startswith("```"):
@@ -1729,52 +1731,72 @@ Return ONLY valid JSON matching this schema:
                 raw_text = "\n".join(lines).strip()
 
             parsed = json.loads(raw_text)
-            return {
-                "success": True,
-                "engine": "groq-qwen3.8-27b",
-                "personaSummary": parsed.get("personaSummary", ""),
-                "topRoleSkills": parsed.get("topRoleSkills", []),
-                "recommendations": parsed.get("recommendations", []),
-                "cached": False
-            }
+            valid_candidate_ids = {str(v.get("videoId") or v.get("id")) for v in candidates if v.get("videoId") or v.get("id")}
+            clean_recs = [
+                rec for rec in (parsed.get("recommendations") or [])
+                if str(rec.get("videoId") or "") in valid_candidate_ids
+            ]
+            if clean_recs:
+                return {
+                    "success": True,
+                    "engine": "groq-qwen3.8-27b",
+                    "personaSummary": parsed.get("personaSummary", ""),
+                    "topRoleSkills": parsed.get("topRoleSkills", []),
+                    "recommendations": clean_recs[: max(1, req.limit)],
+                    "cached": False
+                }
         except Exception as e:
             print(f"[Groq Recommendation Error]: {e}, falling back to intelligent heuristic ranking...")
 
-    # Fallback to intelligent deterministic ranking if Groq is unavailable or timed out
-    keywords = [k.lower() for k in (req.role + " " + req.goal).split() if len(k) > 2]
+    # Fallback to intelligent deterministic topic ranking if Groq is unavailable or timed out
+    _curate_stop = {"the", "and", "for", "with", "want", "master", "learn", "from", "this", "that", "your", "into"}
+    keywords = [k.lower() for k in re.findall(r"[a-z0-9+#-]+", req.role + " " + req.goal) if len(k) > 1 and k.lower() not in _curate_stop]
+    liked_set = set(req.likedVideoIds or [])
+    liked_cats = {(v.get("category") or "").lower() for v in candidates if (v.get("videoId") or v.get("id")) in liked_set and v.get("category")}
     scored = []
     for v in candidates:
         vid_id = v.get("videoId") or v.get("id")
         title = (v.get("title") or "").lower()
         cat = (v.get("category") or "").lower()
-        score = 50
+        dom = (v.get("domain") or "").lower()
+        tags = " ".join(v.get("tags") or []).lower()
+        score = 45
         for kw in keywords:
             if kw in title:
-                score += 15
-            if kw in cat:
+                score += 14
+            if kw in cat or kw in tags:
                 score += 10
-        if vid_id in req.likedVideoIds:
-            score += 20
+            if kw in dom:
+                score += 6
+        if cat and cat in liked_cats:
+            score += 14
+        if vid_id in liked_set:
+            score += 6
         scored.append((score, v))
 
     scored.sort(key=lambda x: x[0], reverse=True)
+    selected = scored[:req.limit]
     fallback_recs = []
-    for idx, (sc, v) in enumerate(scored[:req.limit]):
+    derived_skills = []
+    for idx, (sc, v) in enumerate(selected):
         vid_id = v.get("videoId") or v.get("id")
+        cat_label = v.get("category") or "Technical Mastery"
+        if cat_label not in derived_skills:
+            derived_skills.append(cat_label)
         fallback_recs.append({
             "videoId": vid_id,
             "rank": idx + 1,
             "relevanceScore": min(98, sc),
-            "badge": "Top Recommended" if idx == 0 else "Curated Match",
-            "reason": f"Matches {req.role} path with focus on {v.get('category', 'technical mastery')}.",
-            "curriculumStep": f"Step {idx + 1}: Practical Application"
+            "badge": "Top Recommended" if idx == 0 else "Topic Match",
+            "reason": f"Matches {req.role} focus on {cat_label}.",
+            "curriculumStep": f"Step {idx + 1}: {cat_label}"
         })
 
     return {
         "success": True,
         "engine": "local-fallback-engine",
         "personaSummary": f"Curated high-impact courses for {req.role} focusing on {req.goal}.",
-        "topRoleSkills": ["Full-Stack Engineering", "AI/ML Systems", "Python & JavaScript", "Production Architecture"],
+        "topRoleSkills": derived_skills[:4] or ["Topic Mastery", "System Design", "Applied AI", "Production Engineering"],
         "recommendations": fallback_recs,
         "cached": False
     }

@@ -3,6 +3,7 @@ import { TAXONOMY_VIDEOS } from './taxonomyVideos';
 import { KNOWN_VIDEO_CATALOG } from './store';
 import { RealtimeSearchEngine } from './searchEngine';
 import { resolveSyncApiUrl } from './utils/liveSync';
+import { inferTaxonomyMatch, resolveDomainName } from './taxonomy';
 
 // Fast public search endpoints with rapid failover
 const FAST_SEARCH_MIRRORS = [
@@ -370,22 +371,28 @@ function normalizeExternalVideos(
     seen.add(vid);
     const title = String(it.title || '').trim();
     if (!title) continue;
+    const channel = String(it.channel || '').trim() || 'YouTube Creator';
+    const tags = Array.isArray(it.tags) && it.tags.length > 0 ? it.tags : [opts.fallbackTag || 'youtube'];
+    const inferred = inferTaxonomyMatch(title, channel, tags);
     normalized.push({
       id: it.id || `${opts.idPrefix}-${vid}`,
       videoId: vid,
       url: it.url || `https://www.youtube.com/watch?v=${vid}`,
       thumbnailUrl: it.thumbnailUrl || `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
       title,
-      channel: String(it.channel || '').trim() || 'YouTube Creator',
-      domain: it.domain || opts.defaultDomain || inferDomainFromTitle(title),
-      category: it.category || opts.defaultCategory,
-      subcategoryId: it.subcategoryId || 1,
+      channel,
+      domain: resolveDomainName(it.domain) || inferred.domainName || resolveDomainName(opts.defaultDomain) || 'AI & Machine Learning',
+      category:
+        it.category && it.category !== 'Live YouTube Recommended' && it.category !== 'Live YouTube Search'
+          ? it.category
+          : inferred.categoryName || opts.defaultCategory,
+      subcategoryId: it.subcategoryId && it.subcategoryId > 1 ? it.subcategoryId : inferred.subcategoryId,
       timestamp: now - i * 60000,
       source: 'search',
       duration: Number(it.duration) || 600,
       viewCount: Number(it.viewCount) || 100000,
       likes: Number(it.likes) || 8500,
-      tags: Array.isArray(it.tags) && it.tags.length > 0 ? it.tags : [opts.fallbackTag || 'youtube'],
+      tags,
     });
   }
   return normalized;
@@ -559,29 +566,7 @@ export async function searchUniversalYouTube(query: string, signal?: AbortSignal
 }
 
 export function inferDomainFromTitle(title: string): string {
-  const lower = title.toLowerCase();
-  if (/(^|\b)(ai|gpt|llm|rag|langchain|pytorch|tensorflow|neural|deep learning|machine learning|transformer|nlp|computer vision|mlops|karpathy)(\b|$)/.test(lower)) {
-    return 'AI & Machine Learning';
-  }
-  if (/(^|\b)(react native|flutter|ios|swiftui|android|jetpack compose|mobile app)(\b|$)/.test(lower)) {
-    return 'Mobile Development';
-  }
-  if (/(^|\b)(docker|kubernetes|k8s|devops|sre|aws|azure|gcp|terraform|ci\/cd|github actions|linux|nginx|cloudflare)(\b|$)/.test(lower)) {
-    return 'Cloud & DevOps';
-  }
-  if (/(^|\b)(security|cybersecurity|oauth|jwt|sso|cryptography|sql|postgres|mysql|nosql|mongodb|redis|vector db|pinecone|data engineering|kafka|spark)(\b|$)/.test(lower)) {
-    return 'Security & Data';
-  }
-  if (/(^|\b)(react|next\.?js|vue|angular|svelte|html|css|tailwind|frontend|backend|node\.?js|fastapi|django|graphql|rest api|wasm|webassembly|web dev)(\b|$)/.test(lower)) {
-    return 'Web Development';
-  }
-  if (/(^|\b)(python|javascript|typescript|rust|golang|java|c\+\+|cpp|c#|kotlin|swift)(\b|$)/.test(lower)) {
-    return 'Programming Languages';
-  }
-  if (/(^|\b)(web3|blockchain|solidity|quantum|iot|ar\/vr|edge computing)(\b|$)/.test(lower)) {
-    return 'Emerging Tech';
-  }
-  return 'Software Engineering Practice';
+  return inferTaxonomyMatch(title).domainName;
 }
 
 let cachedFallbackEngine: RealtimeSearchEngine | null = null;

@@ -44,13 +44,23 @@ import {
   UserInteraction,
   ThemeMode,
 } from '../types';
-import { rankRecommendations } from '../recommendationEngine';
+import { rankRecommendations, extractTopicTokens } from '../recommendationEngine';
 import { TaxonomyBar } from './TaxonomyBar';
 import { DateFilterBar } from './DateFilterBar';
-import { DOMAINS, getCategoryById } from '../taxonomy';
+import { DOMAINS, getCategoryById, resolveDomainName } from '../taxonomy';
 import { formatDuration } from '../utils/watchHistory';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 import { searchUniversalYouTube } from '../universalYouTubeSearch';
+import {
+  getStoredInteractions,
+  getLikedVideoIdSet,
+  getSavedVideoIdSet,
+  toggleLikeInteraction,
+  toggleSaveInteraction,
+  recordVideoView,
+  collectUnifiedSignalContext,
+  SIGNALS_UPDATED_EVENT,
+} from '../utils/recommendationSignals';
 
 interface AIRecommendationsProps {
   stats: DashboardStats | null;
@@ -107,17 +117,17 @@ const ROLE_ROADMAPS: RoleRoadmap[] = [
         stepNumber: 1,
         title: 'Step 1: Python & Statistics Foundations',
         desc: 'Core Python data structures, probability, and exploratory data analysis.',
-        searchQuery: 'Python for Beginners Krish Naik',
+        searchQuery: 'Python for Beginners Programming with Mosh',
         suggestedVideoId: 'kqtD5dpn9C8',
-        creator: 'Krish Naik',
+        creator: 'Programming with Mosh',
       },
       {
         stepNumber: 2,
         title: 'Step 2: Machine Learning Masterclass',
         desc: 'Linear regression, classification, random forests, and gradient boosting.',
-        searchQuery: 'Complete Machine Learning Course Krish Naik',
+        searchQuery: 'Detailed Roadmap for Machine Learning Apna College',
         suggestedVideoId: '1vsmaEfbnoE',
-        creator: 'Krish Naik',
+        creator: 'Apna College',
       },
       {
         stepNumber: 3,
@@ -131,24 +141,24 @@ const ROLE_ROADMAPS: RoleRoadmap[] = [
         stepNumber: 4,
         title: 'Step 4: LLMs, LangChain & Gemini Pro',
         desc: 'Building production RAG apps, vector embeddings, and LangChain tools.',
-        searchQuery: 'LLM Project Google Gemini Krish Naik',
-        suggestedVideoId: 'b-i8V4x_D7I',
+        searchQuery: 'Complete Langchain GEN AI Crash Course Krish Naik',
+        suggestedVideoId: 'aWKrL4z5H6w',
         creator: 'Krish Naik',
       },
       {
         stepNumber: 5,
         title: 'Step 5: Agentic AI, WorkIQ & LangGraph',
-        desc: 'Multi-agent workflows, Microsoft WorkIQ, CrewAI, and autonomous reasoning.',
-        searchQuery: 'Building AI Agents With Microsoft WorkIQ',
-        suggestedVideoId: 'a9j8Qh4sZ9k',
+        desc: 'Multi-agent workflows, LangGraph, CrewAI, and autonomous reasoning.',
+        searchQuery: 'Complete Agentic AI Course In 10 Hours Krish Naik',
+        suggestedVideoId: 'rV3HJ4LEZ7k',
         creator: 'Krish Naik',
       },
       {
         stepNumber: 6,
         title: 'Step 6: End-to-End MLOps & Deployment',
         desc: 'Packaging models with Docker, MLflow, CI/CD pipelines, and cloud APIs.',
-        searchQuery: 'End-to-End Machine Learning Project Docker',
-        suggestedVideoId: 'uk0MBzqHquU',
+        searchQuery: 'Complete End to End Deep Learning Project With MLFLOW DVC Krish Naik',
+        suggestedVideoId: '86BKEv0X2xU',
         creator: 'Krish Naik',
       },
     ],
@@ -358,9 +368,26 @@ export function AIRecommendations({
   const [resolvingStepKey, setResolvingStepKey] = useState<string | null>(null);
   const [roadmapStepError, setRoadmapStepError] = useState<string | null>(null);
 
-  const [interactions, setInteractions] = useState<UserInteraction[]>([]);
-  const [likedVideoIds, setLikedVideoIds] = useState<Set<string>>(new Set());
-  const [savedVideoIds, setSavedVideoIds] = useState<Set<string>>(new Set());
+  const [interactions, setInteractions] = useState<UserInteraction[]>(() => getStoredInteractions());
+  const [likedVideoIds, setLikedVideoIds] = useState<Set<string>>(() => getLikedVideoIdSet());
+  const [savedVideoIds, setSavedVideoIds] = useState<Set<string>>(() => getSavedVideoIdSet());
+  const [signalVersion, setSignalVersion] = useState(0);
+
+  useEffect(() => {
+    const syncSignals = () => {
+      const next = getStoredInteractions();
+      setInteractions(next);
+      setLikedVideoIds(getLikedVideoIdSet(next));
+      setSavedVideoIds(getSavedVideoIdSet(next));
+      setSignalVersion((v) => v + 1);
+    };
+    window.addEventListener(SIGNALS_UPDATED_EVENT, syncSignals);
+    window.addEventListener('devtube-watch-history-updated', syncSignals);
+    return () => {
+      window.removeEventListener(SIGNALS_UPDATED_EVENT, syncSignals);
+      window.removeEventListener('devtube-watch-history-updated', syncSignals);
+    };
+  }, []);
 
   // Topic Quick Filter Chips with live video counts
   const topicChips = useMemo(() => {
@@ -444,11 +471,14 @@ export function AIRecommendations({
     setLastGroqPrompt(goalText);
 
     try {
-      // Pre-filter candidate videos by active topic chip, domain, and subcategory before slicing top 35
+      const signalCtx = collectUnifiedSignalContext(interactions);
+      const canonicalDomain = resolveDomainName(selectedDomain);
+
+      // Stage 1: Topic + domain candidate retrieval
       let candidatePool = topicFilteredRecords;
-      if (selectedDomain !== 'all') {
+      if (canonicalDomain) {
         const domainMatches = candidatePool.filter(
-          (r) => (r.domain || '').toLowerCase() === selectedDomain.toLowerCase()
+          (r) => (resolveDomainName(r.domain) || '').toLowerCase() === canonicalDomain.toLowerCase()
         );
         if (domainMatches.length > 0) {
           candidatePool = domainMatches;
@@ -464,28 +494,43 @@ export function AIRecommendations({
         candidatePool = records;
       }
 
-      const goalTerms = goalText
-        .toLowerCase()
-        .split(/\s+/)
-        .filter((term) => term.length > 2);
-      const prioritizedPool =
-        goalTerms.length > 0 && candidatePool.length > 35
-          ? [...candidatePool].sort((a, b) => {
-              const scoreCandidate = (rec: ContentRecord) => {
-                const haystack = `${rec.title} ${rec.channel} ${rec.category} ${rec.domain || ''} ${(rec.tags || []).join(' ')}`.toLowerCase();
-                return goalTerms.reduce((acc, term) => (haystack.includes(term) ? acc + 1 : acc), 0);
-              };
-              return scoreCandidate(b) - scoreCandidate(a);
-            })
-          : candidatePool;
+      // Stage 2: Score against goal tokens + user engagement before selecting top 30 for Groq LLM re-ranking
+      const goalTokens = extractTopicTokens(goalText);
+      const preRanked = rankRecommendations({
+        records: candidatePool,
+        rules,
+        interactions,
+        selectedDomain: 'all',
+        dateFilter: { preset: 'all', recencyWeight: 0.6 },
+        strategy: 'hybrid',
+        signalContext: signalCtx,
+        limit: candidatePool.length,
+      });
 
-      const candidates = prioritizedPool.slice(0, 35).map((r) => ({
+      const prioritizedPool =
+        goalTokens.size > 0
+          ? [...preRanked].sort((a, b) => {
+              const goalScore = (rec: ContentRecord & { score: number }) => {
+                const rTokens = extractTopicTokens(rec);
+                let overlap = 0;
+                for (const t of goalTokens) {
+                  if (rTokens.has(t)) overlap += 18;
+                }
+                return overlap + rec.score * 0.35;
+              };
+              return goalScore(b) - goalScore(a);
+            })
+          : preRanked;
+
+      const candidates = prioritizedPool.slice(0, 30).map((r) => ({
         id: r.id,
         videoId: r.videoId,
         title: r.title,
         channel: r.channel,
         category: r.category,
         domain: r.domain,
+        subcategoryId: r.subcategoryId,
+        duration: r.duration,
         tags: r.tags,
       }));
 
@@ -493,7 +538,7 @@ export function AIRecommendations({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          role: selectedRoadmap?.title || 'Software Developer & AI/ML Engineer',
+          role: selectedRoadmap?.title || signalCtx.preferredRole || 'Software Developer & AI/ML Engineer',
           level: 'All Levels',
           goal: goalText,
           videos: candidates,
@@ -535,70 +580,50 @@ export function AIRecommendations({
   };
 
   const handleToggleLike = (record: ContentRecord) => {
-    const isLiked = likedVideoIds.has(record.videoId);
-    const newLiked = new Set(likedVideoIds);
-    if (isLiked) {
-      newLiked.delete(record.videoId);
-    } else {
-      newLiked.add(record.videoId);
-    }
-    setLikedVideoIds(newLiked);
-
-    setInteractions((prev) => [
-      ...prev,
-      {
-        videoId: record.videoId,
-        type: isLiked ? 'dismiss' : 'like',
-        categoryId: record.subcategoryId,
-        categoryName: record.category,
-        timestamp: Date.now(),
-      },
-    ]);
+    const { interactions: updated } = toggleLikeInteraction(record);
+    setInteractions(updated);
+    setLikedVideoIds(getLikedVideoIdSet(updated));
   };
 
   const handleToggleSave = (record: ContentRecord) => {
-    const isSaved = savedVideoIds.has(record.videoId);
-    const newSaved = new Set(savedVideoIds);
-    if (isSaved) {
-      newSaved.delete(record.videoId);
-    } else {
-      newSaved.add(record.videoId);
-    }
-    setSavedVideoIds(newSaved);
-
-    setInteractions((prev) => [
-      ...prev,
-      {
-        videoId: record.videoId,
-        type: isSaved ? 'dismiss' : 'save',
-        categoryId: record.subcategoryId,
-        categoryName: record.category,
-        timestamp: Date.now(),
-      },
-    ]);
+    const { interactions: updated } = toggleSaveInteraction(record);
+    setInteractions(updated);
+    setSavedVideoIds(getSavedVideoIdSet(updated));
   };
 
   const handleRecordView = (record: ContentRecord) => {
-    setInteractions((prev) => [
-      ...prev,
-      {
-        videoId: record.videoId,
-        type: 'view',
-        categoryId: record.subcategoryId,
-        categoryName: record.category,
-        timestamp: Date.now(),
-      },
-    ]);
+    const updated = recordVideoView(record);
+    setInteractions(updated);
   };
 
   const interestProfile = useMemo(() => {
+    const ctx = collectUnifiedSignalContext(interactions);
+    const topicTotals = new Map<string, number>();
+    for (const w of ctx.watchHistory) {
+      const k = w.category || w.domain;
+      if (k) topicTotals.set(k, (topicTotals.get(k) || 0) + Math.max(1, (w.progressPercent || 20) / 20));
+    }
+    for (const i of ctx.interactions) {
+      if (i.type !== 'dismiss' && i.categoryName) {
+        topicTotals.set(i.categoryName, (topicTotals.get(i.categoryName) || 0) + (i.type === 'like' ? 4 : 2));
+      }
+    }
+    if (topicTotals.size > 0) {
+      const top = Array.from(topicTotals.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5);
+      const maxVal = top[0][1] || 1;
+      return top.map(([name, val]) => ({
+        name,
+        score: Math.min(100, Math.round((val / maxVal) * 100)),
+        count: Math.round(val),
+      }));
+    }
     if (!stats) return [];
     return stats.topCategories.slice(0, 5).map((c) => ({
       name: c.category,
       score: Math.min(100, Math.round((c.count / (stats.total || 1)) * 100 * 3)),
       count: c.count,
     }));
-  }, [stats]);
+  }, [stats, interactions, signalVersion]);
 
   const selectedRoadmap = useMemo(() => {
     return ROLE_ROADMAPS.find((r) => r.id === selectedRoadmapId) || ROLE_ROADMAPS[0];

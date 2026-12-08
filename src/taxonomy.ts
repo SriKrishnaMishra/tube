@@ -725,3 +725,106 @@ export function searchTaxonomy(query: string): SubCategory[] {
   );
 }
 
+/**
+ * Resolves a domain slug (e.g. 'ai-ml', 'cloud-devops') OR display name
+ * (e.g. 'AI & Machine Learning', 'Software Engineering Practice') to the canonical domain name.
+ */
+export function resolveDomainName(domainIdOrName?: string): string | undefined {
+  if (!domainIdOrName) return undefined;
+  const clean = domainIdOrName.trim();
+  if (!clean || clean.toLowerCase() === 'all') return undefined;
+  const lower = clean.toLowerCase();
+  const byIdOrName = DOMAINS.find(
+    (d) => d.id.toLowerCase() === lower || d.name.toLowerCase() === lower
+  );
+  if (byIdOrName) return byIdOrName.name;
+  // Legacy alias support across historical roadmaps/flashcards
+  if (lower.includes('software engineering') || lower.includes('interview') || lower.includes('dsa')) {
+    return 'UX & Practice';
+  }
+  if (lower.includes('sql') || lower.includes('database') || lower.includes('security') || lower.includes('data')) {
+    return 'Security & Data';
+  }
+  return clean;
+}
+
+const TAXONOMY_HINT_BOOSTS: Array<{ pattern: RegExp; subcategoryId: number; boost: number }> = [
+  { pattern: /\b(claude code|cursor|windsurf|agentic|langchain|langgraph|rag|llm|gpt|gemini|openai|ollama|prompt engineering)\b/i, subcategoryId: 5, boost: 12 },
+  { pattern: /\b(neural network|transformer|attention|backprop|pytorch|tensorflow|deep learning|micrograd|makemore)\b/i, subcategoryId: 2, boost: 11 },
+  { pattern: /\b(machine learning|scikit|regression|classification|statistics|statquest|gradient descent|random forest)\b/i, subcategoryId: 1, boost: 11 },
+  { pattern: /\b(nlp|bert|tokenizer|hugging\s?face|word vectors)\b/i, subcategoryId: 3, boost: 11 },
+  { pattern: /\b(opencv|computer vision|yolo|object detection)\b/i, subcategoryId: 4, boost: 11 },
+  { pattern: /\b(mlops|mlflow|dvc|vllm|model serving|model deployment)\b/i, subcategoryId: 8, boost: 11 },
+  { pattern: /\b(kubernetes|k8s|docker|helm|argocd|container)\b/i, subcategoryId: 30, boost: 12 },
+  { pattern: /\b(terraform|opentofu|pulumi|infrastructure as code|iac)\b/i, subcategoryId: 33, boost: 12 },
+  { pattern: /\b(github actions|gitlab ci|ci\/cd|jenkins|continuous delivery|gitops)\b/i, subcategoryId: 32, boost: 11 },
+  { pattern: /\b(aws|azure|gcp|google cloud|cloud practitioner|solutions architect)\b/i, subcategoryId: 29, boost: 11 },
+  { pattern: /\b(system design|distributed|kafka|microservices|sharding|load balancer|caching|url shortener|design twitter|cqrs)\b/i, subcategoryId: 37, boost: 11 },
+  { pattern: /\b(react\.?js|next\.?js|vue|svelte|tailwind|html|css|frontend)\b/i, subcategoryId: 17, boost: 11 },
+  { pattern: /\b(node\.?js|express|fastapi|django|spring boot|nestjs|backend)\b/i, subcategoryId: 18, boost: 11 },
+  { pattern: /\b(graphql|rest\s*api|grpc|postman|swagger|openapi)\b/i, subcategoryId: 21, boost: 11 },
+  { pattern: /\b(postgres|postgresql|mysql|sql|mongodb|redis|vector db|pinecone|data engineering|pyspark|airflow|dbt|etl)\b/i, subcategoryId: 43, boost: 11 },
+  { pattern: /\b(cybersecurity|security|sso|oauth|jwt|hashing|encryption|ethical hacking|pentest)\b/i, subcategoryId: 39, boost: 11 },
+  { pattern: /\b(python|cs50.*python)\b/i, subcategoryId: 9, boost: 9 },
+  { pattern: /\b(javascript|typescript|ecmascript|async\s+await)\b/i, subcategoryId: 10, boost: 9 },
+  { pattern: /\b(golang|go\s+programming|goroutine)\b/i, subcategoryId: 11, boost: 10 },
+  { pattern: /\b(rust|rustlang|cargo|borrow checker)\b/i, subcategoryId: 12, boost: 10 },
+  { pattern: /\b(c\+\+|cpp|c programming)\b/i, subcategoryId: 15, boost: 10 },
+  { pattern: /\b(java\b|jvm|jdk)\b/i, subcategoryId: 14, boost: 9 },
+  { pattern: /\b(react native|expo)\b/i, subcategoryId: 24, boost: 11 },
+  { pattern: /\b(flutter|dart)\b/i, subcategoryId: 25, boost: 11 },
+  { pattern: /\b(jetpack compose|android studio|kotlin)\b/i, subcategoryId: 26, boost: 10 },
+  { pattern: /\b(swiftui|swift|ios)\b/i, subcategoryId: 27, boost: 10 },
+  { pattern: /\b(dsa|data structures|algorithms|leetcode|blind 75|dynamic programming|big o|sliding window|sorting)\b/i, subcategoryId: 9, boost: 8 },
+  { pattern: /\b(figma|ui\/ux|design system)\b/i, subcategoryId: 53, boost: 11 },
+  { pattern: /\b(git|github|open source|clean code|refactor)\b/i, subcategoryId: 57, boost: 9 },
+];
+
+/**
+ * Infers the best matching SubCategory & Domain from video title, channel, and tags.
+ */
+export function inferTaxonomyMatch(
+  title: string,
+  channel = '',
+  tags: string[] = []
+): { subcategoryId: number; categoryName: string; domainId: string; domainName: string } {
+  const text = `${title} ${channel} ${tags.join(' ')}`.toLowerCase();
+  const scores = new Map<number, number>();
+
+  for (const rule of TAXONOMY_HINT_BOOSTS) {
+    if (rule.pattern.test(text)) {
+      scores.set(rule.subcategoryId, (scores.get(rule.subcategoryId) || 0) + rule.boost);
+    }
+  }
+
+  for (const sub of SUBCATEGORIES) {
+    let pts = scores.get(sub.id) || 0;
+    for (const kw of sub.keywords) {
+      const k = kw.toLowerCase();
+      if (k.length <= 2) {
+        const rx = new RegExp(`(^|[^a-z0-9])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`, 'i');
+        if (rx.test(text)) pts += 4;
+      } else if (text.includes(k)) {
+        pts += k.includes(' ') ? 6 : 4;
+      }
+    }
+    if (pts > 0) scores.set(sub.id, pts);
+  }
+
+  let bestId = 5;
+  let bestScore = -1;
+  for (const [id, sc] of scores.entries()) {
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestId = id;
+    }
+  }
+  const matched = getCategoryById(bestId) || SUBCATEGORIES[0];
+  return {
+    subcategoryId: matched.id,
+    categoryName: matched.name,
+    domainId: matched.domainId,
+    domainName: matched.domainName,
+  };
+}
+

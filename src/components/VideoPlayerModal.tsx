@@ -41,6 +41,9 @@ import {
   VideoChapter,
 } from '../universalYouTubeSearch';
 import { saveCustomVideo } from '../utils/customVideoStorage';
+import { rankVideoToVideoRecommendations } from '../recommendationEngine';
+import { inferTaxonomyMatch } from '../taxonomy';
+import { recordVideoView } from '../utils/recommendationSignals';
 import {
   saveWatchProgress,
   getWatchProgress,
@@ -170,6 +173,7 @@ export function VideoPlayerModal({
       setTranscriptQuery('');
       setTranscriptLoadedFor(null);
       setIframeKey((k) => k + 1);
+      recordVideoView(record);
       void fetchVideoComments(vidId).then(setDiscussions);
     }
   }, [record]);
@@ -392,16 +396,31 @@ export function VideoPlayerModal({
     setCustomInput('');
     if (onSelectVideo) onSelectVideo(newRecord);
 
-    // Resolve real title & author asynchronously and save to persistent library
+    // Resolve real title & author asynchronously, infer accurate taxonomy, and save to persistent library
     fetchYouTubeOEmbed(extractedId)
       .then((meta) => {
-        const enriched: ContentRecord = meta
-          ? { ...newRecord, title: meta.title, channel: meta.author }
-          : newRecord;
+        const title = meta?.title || newRecord.title;
+        const channel = meta?.author || newRecord.channel;
+        const tax = inferTaxonomyMatch(title, channel);
+        const enriched: ContentRecord = {
+          ...newRecord,
+          title,
+          channel,
+          domain: tax.domainName,
+          category: tax.categoryName,
+          subcategoryId: tax.subcategoryId,
+        };
         saveCustomVideo(enriched);
         setActiveRecord((prev) =>
           prev && prev.videoId === extractedId
-            ? { ...prev, title: enriched.title, channel: enriched.channel }
+            ? {
+                ...prev,
+                title: enriched.title,
+                channel: enriched.channel,
+                domain: enriched.domain,
+                category: enriched.category,
+                subcategoryId: enriched.subcategoryId,
+              }
             : prev
         );
       })
@@ -543,39 +562,14 @@ export function VideoPlayerModal({
     saveVideoNotes(updated);
   };
 
-  // Compute related videos by merging Live YouTube Up-Next recommendations + same creator & category catalog videos
+  // Topic-aware multi-stage ranker blending Live YouTube Up-Next + Catalog + Taxonomy Affinity + MMR Diversity
   const relatedVideos = useMemo(() => {
     if (!activeRecord) return [];
-    const curId = activeRecord.videoId;
-    const curChannel = (activeRecord.channel || '').toLowerCase();
-    const curCategory = (activeRecord.category || '').toLowerCase();
-
-    const pool = allRecords || [];
-    const sameChannel = pool.filter(
-      (r) => r.videoId !== curId && (r.channel || '').toLowerCase() === curChannel
-    );
-    const sameCategory = pool.filter(
-      (r) =>
-        r.videoId !== curId &&
-        (r.channel || '').toLowerCase() !== curChannel &&
-        (r.category || '').toLowerCase() === curCategory
-    );
-    const others = pool.filter(
-      (r) =>
-        r.videoId !== curId &&
-        (r.channel || '').toLowerCase() !== curChannel &&
-        (r.category || '').toLowerCase() !== curCategory
-    );
-
-    const seenIds = new Set<string>([curId]);
-    const combined: ContentRecord[] = [];
-    for (const candidate of [...liveRelatedVideos, ...sameChannel, ...sameCategory, ...others]) {
-      if (!candidate?.videoId || seenIds.has(candidate.videoId)) continue;
-      seenIds.add(candidate.videoId);
-      combined.push(candidate);
-      if (combined.length >= 20) break;
-    }
-    return combined;
+    return rankVideoToVideoRecommendations({
+      anchor: activeRecord,
+      candidates: [...liveRelatedVideos, ...(allRecords || [])],
+      limit: 20,
+    });
   }, [activeRecord, allRecords, liveRelatedVideos]);
 
   // Save all currently loaded recommended videos onto the website library & sync to connected devices
@@ -1495,6 +1489,11 @@ export function VideoPlayerModal({
                           <h5 className="text-xs font-bold text-white line-clamp-2 leading-tight group-hover:text-indigo-300 transition-colors">
                             {rel.title}
                           </h5>
+                          {rel.reason && (
+                            <p className="mt-1 text-[10px] text-sky-400/90 truncate" title={rel.reason}>
+                              {rel.reason}
+                            </p>
+                          )}
                         </div>
                         <div className="mt-2 pt-2 border-t border-white/5 flex items-center justify-between text-[10px] text-gray-400">
                           <span className="truncate max-w-[120px]">{rel.channel}</span>

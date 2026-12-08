@@ -339,3 +339,32 @@ test('Netlify and Cloudflare /api/youtube/related extract Up-Next lockupViewMode
     globalThis.fetch = origFetch;
   }
 });
+
+test('Netlify /api/recommendations/groq-curate validates IDs, strips <think>, and scores topic fallbacks accurately', async () => {
+  const candidates = [
+    { videoId: 'pTFZFxd4hOI', title: 'Docker Tutorial for Beginners', channel: 'Programming with Mosh', category: 'Kubernetes & containerization', domain: 'Cloud & DevOps', tags: ['docker', 'containers'] },
+    { videoId: 'kqtD5dpn9C8', title: 'Python for Beginners', channel: 'Programming with Mosh', category: 'Python', domain: 'Programming Languages', tags: ['python'] },
+    { videoId: 'rV3HJ4LEZ7k', title: 'Complete Agentic AI Course In 10 Hours', channel: 'Krish Naik', category: 'Generative AI & LLMs', domain: 'AI & Machine Learning', tags: ['langchain', 'langgraph', 'rag'] },
+  ];
+
+  const fallbackRes = await handler(
+    new Request('https://tubec.netlify.app/api/recommendations/groq-curate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        role: 'AI Engineer',
+        level: 'All Levels',
+        goal: 'I want to master LangChain RAG Agentic AI',
+        videos: candidates,
+        likedVideoIds: [],
+        limit: 2,
+      }),
+    })
+  );
+  assert.equal(fallbackRes.status, 200);
+  const fb = await fallbackRes.json();
+  assert.equal(fb.success, true);
+  assert.equal(fb.recommendations.length, 2);
+  assert.equal(fb.recommendations[0].videoId, 'rV3HJ4LEZ7k');
+  assert.ok(fb.topRoleSkills.includes('Generative AI & LLMs'));
+});
