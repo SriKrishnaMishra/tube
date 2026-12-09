@@ -39,6 +39,7 @@ import {
 } from './universalYouTubeSearch';
 import { getStoredCustomVideos, CUSTOM_VIDEOS_UPDATED_EVENT } from './utils/customVideoStorage';
 import { useLiveSync } from './utils/liveSync';
+import { useLiveChannelWatcher, getCachedLiveChannelUploads } from './utils/liveChannelWatcher';
 import { Menu, RotateCcw, Sun, Moon, Tv, Map, Search, Sparkles, Link2, Radio, Brain, Users } from 'lucide-react';
 
 const mobileBottomNavItems: { id: TabId; label: string; icon: React.ReactNode }[] = [
@@ -119,8 +120,11 @@ export default function App() {
 
     const catalog = generateMockRecords(35);
     const custom = getStoredCustomVideos();
+    const cachedLive = getCachedLiveChannelUploads();
     const customIds = new Set(custom.map((c) => c.videoId));
-    const combined = [...custom, ...catalog.filter((c) => !customIds.has(c.videoId))];
+    const uniqueLive = cachedLive.filter((l) => !customIds.has(l.videoId));
+    const seenIds = new Set([...customIds, ...uniqueLive.map((l) => l.videoId)]);
+    const combined = [...custom, ...uniqueLive, ...catalog.filter((c) => !seenIds.has(c.videoId))];
     setRecords(combined);
 
     // Dispatch real-time Cloudflare notification alert
@@ -151,6 +155,17 @@ export default function App() {
   useEffect(() => {
     loadAllCatalogRecords();
   }, [loadAllCatalogRecords]);
+
+  const handleMergeLiveUploads = useCallback((uploads: ContentRecord[]) => {
+    if (!uploads || uploads.length === 0) return;
+    setRecords((prev) => {
+      const uploadIds = new Set(uploads.map((u) => u.videoId));
+      const rest = prev.filter((r) => !uploadIds.has(r.videoId));
+      return [...uploads, ...rest];
+    });
+  }, []);
+
+  const liveChannelSync = useLiveChannelWatcher(handleMergeLiveUploads);
 
   // Synchronize when custom videos are added or removed anywhere in the app
   useEffect(() => {
@@ -362,6 +377,10 @@ export default function App() {
             onPlayInModal={(rec) => setActiveModalVideo(rec)}
             onDeleteRecord={handleDeleteRecord}
             onRestoreRecord={handleRestoreRecord}
+            isSyncingLiveChannels={liveChannelSync.isSyncingLiveChannels}
+            liveUploadsCount={liveChannelSync.liveUploadsCount}
+            lastLiveSyncAt={liveChannelSync.lastLiveSyncAt}
+            onRefreshLiveChannels={liveChannelSync.refreshLiveChannels}
           />
         );
       case 'recommendations':

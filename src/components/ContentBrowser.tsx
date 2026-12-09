@@ -34,6 +34,10 @@ interface ContentBrowserProps {
   onPlayInModal?: (record: ContentRecord) => void;
   onDeleteRecord?: (id: string) => void;
   onRestoreRecord?: (id: string) => void;
+  isSyncingLiveChannels?: boolean;
+  liveUploadsCount?: number;
+  lastLiveSyncAt?: number | null;
+  onRefreshLiveChannels?: () => void;
 }
 
 const PAGE_SIZE = 24;
@@ -58,6 +62,10 @@ export function ContentBrowser({
   onPlayInModal,
   onDeleteRecord,
   onRestoreRecord,
+  isSyncingLiveChannels = false,
+  liveUploadsCount = 0,
+  lastLiveSyncAt = null,
+  onRefreshLiveChannels,
 }: ContentBrowserProps) {
   const [search, setSearch] = useState('');
   const [selectedDomain, setSelectedDomain] = useState<string>('');
@@ -623,31 +631,57 @@ export function ContentBrowser({
         </div>
       )}
 
-      {/* Results Count & Universal Live Search Banner */}
+      {/* Results Count & Real-Time Channel Feed Status */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-gray-600 dark:text-gray-400">
-        <p>
-          Showing <span className="font-bold text-gray-900 dark:text-white">{filtered.length}</span> of {allRecords.length} videos
-          {liveYouTubeRecords.length > 0 && (
-            <span className="ml-2 text-emerald-600 dark:text-emerald-400 font-semibold">
-              (+{liveYouTubeRecords.length} live YouTube results)
+        <div className="flex flex-wrap items-center gap-2">
+          <p>
+            Showing <span className="font-bold text-gray-900 dark:text-white">{filtered.length}</span> of {allRecords.length} videos
+            {liveYouTubeRecords.length > 0 && (
+              <span className="ml-2 text-emerald-600 dark:text-emerald-400 font-semibold">
+                (+{liveYouTubeRecords.length} live YouTube results)
+              </span>
+            )}
+          </p>
+          {liveUploadsCount > 0 && (
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#18181C] text-[11px] font-medium text-zinc-700 dark:text-zinc-300">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" />
+              <span>{liveUploadsCount} Auto-Synced Channel Uploads</span>
             </span>
           )}
-        </p>
+        </div>
 
-        {search.trim() && (
-          <button
-            onClick={() => handleLiveYouTubeSearch()}
-            disabled={isSearchingLive}
-            className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-semibold flex items-center gap-1.5 cursor-pointer"
-          >
-            {isSearchingLive ? (
-              <Loader2 size={12} className="animate-spin" />
-            ) : (
-              <Globe size={12} />
-            )}
-            <span>Search live YouTube for &quot;{search}&quot;</span>
-          </button>
-        )}
+        <div className="flex items-center gap-3">
+          {onRefreshLiveChannels && (
+            <button
+              onClick={onRefreshLiveChannels}
+              disabled={isSyncingLiveChannels}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] hover:border-[#0D99FF]/50 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer disabled:opacity-60"
+              title={
+                lastLiveSyncAt
+                  ? `Last synced at ${new Date(lastLiveSyncAt).toLocaleTimeString()}`
+                  : 'Fetch latest uploads from tracked YouTube channels'
+              }
+            >
+              <RotateCcw size={12} className={isSyncingLiveChannels ? 'animate-spin text-[#0D99FF]' : 'text-[#0D99FF]'} />
+              <span>{isSyncingLiveChannels ? 'Syncing Channels...' : 'Sync Live Channels'}</span>
+            </button>
+          )}
+
+          {search.trim() && (
+            <button
+              onClick={() => handleLiveYouTubeSearch()}
+              disabled={isSearchingLive}
+              className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-semibold flex items-center gap-1.5 cursor-pointer"
+            >
+              {isSearchingLive ? (
+                <Loader2 size={12} className="animate-spin" />
+              ) : (
+                <Globe size={12} />
+              )}
+              <span>Search live YouTube for &quot;{search}&quot;</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Content Grid */}
@@ -771,6 +805,11 @@ export function ContentBrowser({
                       {isResumable ? (
                         <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-indigo-600/95 backdrop-blur-sm text-[10px] font-mono font-semibold text-white flex items-center gap-1 shadow">
                           <Play size={8} fill="currentColor" /> {formatDuration(progress.currentTime)}
+                        </span>
+                      ) : Array.isArray(record.tags) && record.tags.includes('live-upload') ? (
+                        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#18181C]/90 border border-white/[0.12] text-[10px] font-medium text-emerald-400 flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] inline-block" />
+                          New Upload
                         </span>
                       ) : null}
 

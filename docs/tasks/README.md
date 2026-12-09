@@ -21,6 +21,7 @@ This directory maintains one dedicated Markdown specification for every complete
 | [TASK_15_LIVE_YOUTUBE_RELATED_AND_PLAYER_SYNC.md](./TASK_15_LIVE_YOUTUBE_RELATED_AND_PLAYER_SYNC.md) | Live YouTube `/api/youtube/related` harvester, iframe handshake & auto-add recommendations | `VideoPlayerModal.tsx`, `PasteLinkModal.tsx`, `universalYouTubeSearch.ts`, `/api/youtube/related` |
 | [TASK_16_MULTI_STAGE_TOPIC_RECOMMENDATIONS.md](./TASK_16_MULTI_STAGE_TOPIC_RECOMMENDATIONS.md) | TF-IDF topic matching, persistent signals, MMR diversity & Groq curation hardening | `recommendationEngine.ts`, `recommendationSignals.ts`, `taxonomy.ts`, `AIRecommendations.tsx` |
 | [TASK_17_APK_AND_MOBILE_UPDATE_NOTIFICATIONS.md](./TASK_17_APK_AND_MOBILE_UPDATE_NOTIFICATIONS.md) | SW `MOBILE_NOTIFICATION`, cold-boot APK release alerts, `POST_NOTIFICATIONS` & polling | `sw.js`, `liveSync.ts`, `cloudflareNotifications.ts`, `vite.config.js`, `build-apk.yml` |
+| [TASK_18_REALTIME_AUTO_CHANNEL_INGESTION.md](./TASK_18_REALTIME_AUTO_CHANNEL_INGESTION.md) | Auto real-time YouTube channel uploads, WebSub webhooks, 57-category auto-tagging & alerts | `youtubeLiveFeed.mjs`, `liveChannelWatcher.ts`, `/api/feeds/live-uploads`, `/api/webhooks/youtube` |
 
 ## Verification Commands
 ```bash

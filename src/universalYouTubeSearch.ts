@@ -374,6 +374,20 @@ function normalizeExternalVideos(
     const channel = String(it.channel || '').trim() || 'YouTube Creator';
     const tags = Array.isArray(it.tags) && it.tags.length > 0 ? it.tags : [opts.fallbackTag || 'youtube'];
     const inferred = inferTaxonomyMatch(title, channel, tags);
+    const rawCat = typeof it.category === 'string' ? it.category.trim() : '';
+    const isGenericCat =
+      !rawCat ||
+      rawCat === it.domain ||
+      rawCat === 'Live YouTube Recommended' ||
+      rawCat === 'Live YouTube Search' ||
+      rawCat === 'Live Channel Upload' ||
+      rawCat === 'Channel Uploads';
+    const parsedTimestamp =
+      Number(it.timestamp) > 0
+        ? Number(it.timestamp)
+        : it.publishedAt && Number.isFinite(Date.parse(it.publishedAt))
+        ? Date.parse(it.publishedAt)
+        : now - i * 60000;
     normalized.push({
       id: it.id || `${opts.idPrefix}-${vid}`,
       videoId: vid,
@@ -381,13 +395,10 @@ function normalizeExternalVideos(
       thumbnailUrl: it.thumbnailUrl || `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
       title,
       channel,
-      domain: resolveDomainName(it.domain) || inferred.domainName || resolveDomainName(opts.defaultDomain) || 'AI & Machine Learning',
-      category:
-        it.category && it.category !== 'Live YouTube Recommended' && it.category !== 'Live YouTube Search'
-          ? it.category
-          : inferred.categoryName || opts.defaultCategory,
+      domain: inferred.domainName || resolveDomainName(it.domain) || resolveDomainName(opts.defaultDomain) || 'AI & Machine Learning',
+      category: !isGenericCat ? rawCat : inferred.categoryName || opts.defaultCategory,
       subcategoryId: it.subcategoryId && it.subcategoryId > 1 ? it.subcategoryId : inferred.subcategoryId,
-      timestamp: now - i * 60000,
+      timestamp: parsedTimestamp,
       source: 'search',
       duration: Number(it.duration) || 600,
       viewCount: Number(it.viewCount) || 100000,
@@ -396,6 +407,56 @@ function normalizeExternalVideos(
     });
   }
   return normalized;
+}
+
+export interface LiveChannelFeedResult {
+  uploads: ContentRecord[];
+  fetchedAt: number;
+  channelsChecked: number;
+  cached: boolean;
+}
+
+/**
+ * Fetches newest real-time uploads across followed & curated YouTube channels,
+ * preserving exact upload timestamps and auto-categorizing into DevTube's 8 Domains & 57 Categories.
+ */
+export async function fetchLiveChannelUploads(
+  handles?: string[],
+  options?: { limit?: number; force?: boolean; signal?: AbortSignal }
+): Promise<LiveChannelFeedResult> {
+  const limit = Math.max(1, Math.min(options?.limit ?? 30, 60));
+  const linked = createLinkedSignal(12000, options?.signal);
+  try {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (Array.isArray(handles) && handles.length > 0) {
+      params.set('handles', handles.slice(0, 18).join(','));
+    }
+    if (options?.force) {
+      params.set('force', '1');
+    }
+    const endpoint = resolveSyncApiUrl(`/api/feeds/live-uploads?${params.toString()}`);
+    const res = await fetch(endpoint, { cache: 'no-store', signal: linked.signal });
+    if (!res.ok) {
+      return { uploads: [], fetchedAt: Date.now(), channelsChecked: 0, cached: false };
+    }
+    const data = await res.json();
+    const rawList: any[] = Array.isArray(data?.uploads) ? data.uploads : [];
+    const uploads = normalizeExternalVideos(rawList, {
+      idPrefix: 'live',
+      defaultCategory: 'Live Channel Upload',
+      fallbackTag: 'live-upload',
+    });
+    return {
+      uploads,
+      fetchedAt: Number(data?.fetchedAt) || Date.now(),
+      channelsChecked: Number(data?.channelsChecked) || 0,
+      cached: Boolean(data?.cached),
+    };
+  } catch {
+    return { uploads: [], fetchedAt: Date.now(), channelsChecked: 0, cached: false };
+  } finally {
+    linked.cleanup();
+  }
 }
 
 /**

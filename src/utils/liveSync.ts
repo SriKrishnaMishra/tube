@@ -5,6 +5,7 @@ import {
   CUSTOM_VIDEOS_UPDATED_EVENT,
   getStoredCustomVideos,
 } from './customVideoStorage';
+import { inferTaxonomyMatch } from '../taxonomy';
 
 declare const __APP_BUILD_ID__: string | undefined;
 declare const __APP_BUILD_TIME__: number | undefined;
@@ -875,18 +876,35 @@ export function useLiveSync() {
           try {
             const vid = JSON.parse(evt.data);
             if (vid?.videoId) {
-              mergeSyncedCustomVideos([vid]);
+              const inferred = inferTaxonomyMatch(
+                String(vid.title || ''),
+                String(vid.channel || ''),
+                Array.isArray(vid.tags) ? vid.tags : []
+              );
+              const enriched = {
+                ...vid,
+                domain: vid.domain || inferred.domainName,
+                category:
+                  !vid.category || vid.category === vid.domain
+                    ? inferred.categoryName
+                    : vid.category,
+                subcategoryId:
+                  vid.subcategoryId && vid.subcategoryId > 1
+                    ? vid.subcategoryId
+                    : inferred.subcategoryId,
+              };
+              mergeSyncedCustomVideos([enriched]);
               lastActivityAtRef.current = Date.now();
               setLastSyncAt(Date.now());
               void dispatchMobileAlert({
-                id: `video-${vid.videoId}`,
-                title: '🎬 New Video Synced',
-                message: vid.title
-                  ? `${vid.title}${vid.channel ? ` • ${vid.channel}` : ''}`
-                  : `Video ${vid.videoId} added to your library.`,
+                id: `video-${enriched.videoId}`,
+                title: enriched.channel ? `New Video from ${enriched.channel}` : 'New Video Synced',
+                message: enriched.title
+                  ? `${enriched.title} • ${enriched.category}`
+                  : `Video ${enriched.videoId} added to your library.`,
                 type: 'video',
-                url: `/?v=${encodeURIComponent(vid.videoId)}`,
-                tag: `devtube-video-${vid.videoId}`,
+                url: `/?v=${encodeURIComponent(enriched.videoId)}`,
+                tag: `devtube-video-${enriched.videoId}`,
               });
             }
           } catch {}

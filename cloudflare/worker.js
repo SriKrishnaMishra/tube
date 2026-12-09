@@ -7,8 +7,12 @@
  * - Broadcasts instant reload & pasted YouTube video links across Web, Cloudflare, and Android APK.
  */
 
+import { collectLiveChannelUploads, parseYouTubeAtomXml } from "../shared/youtubeLiveFeed.mjs";
+
 const sseClients = new Set();
 const wsClients = new Set();
+const liveChannelIdCache = new Map();
+const liveFeedCache = new Map();
 let edgeCustomVideos = [];
 let recentApiEvents = [];
 
@@ -974,6 +978,69 @@ export default {
       return new Response(JSON.stringify({ success: segments.length > 0 || chapters.length > 0, videoId: vid, language, segments, chapters }), {
         headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
       });
+    }
+
+    // 8f. Real-Time Channel Live Uploads Feed (/api/feeds/live-uploads)
+    if (url.pathname === "/api/feeds/live-uploads") {
+      const handlesParam = url.searchParams.get("handles") || url.searchParams.get("channels") || "";
+      const limit = parseInt(url.searchParams.get("limit") || "24", 10) || 24;
+      const force = url.searchParams.get("force") === "1" || url.searchParams.get("force") === "true";
+      const feedData = await collectLiveChannelUploads({
+        handlesParam,
+        limit,
+        force,
+        cacheMap: liveFeedCache,
+        channelIdCache: liveChannelIdCache,
+      });
+      return new Response(JSON.stringify(feedData), {
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+      });
+    }
+
+    // 8g. YouTube PubSubHubbub / WebSub Real-Time Push Webhook (/api/webhooks/youtube)
+    if (url.pathname === "/api/webhooks/youtube") {
+      if (request.method === "GET") {
+        const challenge = url.searchParams.get("hub.challenge") || "";
+        if (challenge) {
+          return new Response(challenge, { status: 200, headers: { ...CORS_HEADERS, "Content-Type": "text/plain" } });
+        }
+        return new Response(JSON.stringify({ success: true, status: "DevTube Edge WebSub webhook ready" }), {
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+        });
+      }
+      if (request.method === "POST") {
+        const xmlText = await request.text();
+        const entries = parseYouTubeAtomXml(xmlText, { limit: 10, channelIdCache: liveChannelIdCache });
+        if (!entries.length) {
+          return new Response(JSON.stringify({ success: false, ingested: 0, error: "No valid YouTube Atom entries found" }), {
+            status: 400,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+          });
+        }
+        liveFeedCache.clear();
+        const existingIds = new Set(edgeCustomVideos.map((v) => v.videoId));
+        const ingested = [];
+        for (const entry of entries) {
+          if (!existingIds.has(entry.videoId)) {
+            existingIds.add(entry.videoId);
+            edgeCustomVideos = [entry, ...edgeCustomVideos].slice(0, 200);
+            ingested.push(entry);
+            broadcastSseEvent("video_added", entry);
+            emitEdgeApiEvent(
+              "POST",
+              "/api/webhooks/youtube",
+              200,
+              `New upload pushed: ${entry.channel}`,
+              `New Video from ${entry.channel}`,
+              `${entry.title} • ${entry.domain}`,
+              "video"
+            );
+          }
+        }
+        return new Response(JSON.stringify({ success: true, ingested: ingested.length, entries }), {
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+        });
+      }
     }
 
     // 9. Web Push Subscription Store & Cross-Device Profile Sync

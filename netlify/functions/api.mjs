@@ -3,6 +3,8 @@
  * Handles /api/* routes seamlessly on Netlify deployments so zero 404 errors occur.
  */
 
+import { collectLiveChannelUploads, parseYouTubeAtomXml } from '../../shared/youtubeLiveFeed.mjs';
+
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
@@ -13,6 +15,8 @@ const CORS_HEADERS = {
 
 let memoryCustomVideos = [];
 let memoryEvents = [];
+const liveChannelIdCache = new Map();
+const liveFeedCache = new Map();
 
 const memorySyncProfiles = new Map();
 const memorySocialComments = new Map();
@@ -1184,6 +1188,49 @@ export default async function handler(request) {
       } catch (e) {
         return jsonResponse({ success: false, error: e.message }, 400);
       }
+    }
+  }
+
+  // 8d. Real-Time Channel Live Uploads Feed & WebSub Webhook
+  if (apiPath === '/api/feeds/live-uploads') {
+    const handlesParam = url.searchParams.get('handles') || url.searchParams.get('channels') || '';
+    const limit = parseInt(url.searchParams.get('limit') || '24', 10) || 24;
+    const force = url.searchParams.get('force') === '1' || url.searchParams.get('force') === 'true';
+    const feedData = await collectLiveChannelUploads({
+      handlesParam,
+      limit,
+      force,
+      cacheMap: liveFeedCache,
+      channelIdCache: liveChannelIdCache,
+    });
+    return jsonResponse(feedData);
+  }
+  if (apiPath === '/api/webhooks/youtube') {
+    if (request.method === 'GET') {
+      const challenge = url.searchParams.get('hub.challenge') || '';
+      if (challenge) {
+        return new Response(challenge, { status: 200, headers: { ...CORS_HEADERS, 'Content-Type': 'text/plain' } });
+      }
+      return jsonResponse({ success: true, status: 'DevTube Netlify WebSub webhook ready' });
+    }
+    if (request.method === 'POST') {
+      const xmlText = await request.text();
+      const entries = parseYouTubeAtomXml(xmlText, { limit: 10, channelIdCache: liveChannelIdCache });
+      if (!entries.length) {
+        return jsonResponse({ success: false, ingested: 0, error: 'No valid YouTube Atom entries found' }, 400);
+      }
+      liveFeedCache.clear();
+      const existingIds = new Set(memoryCustomVideos.map((v) => v.videoId));
+      const ingested = [];
+      for (const entry of entries) {
+        if (!existingIds.has(entry.videoId)) {
+          existingIds.add(entry.videoId);
+          memoryCustomVideos = [entry, ...memoryCustomVideos].slice(0, 200);
+          ingested.push(entry);
+          recordEvent('POST', apiPath, 200, `New Video from ${entry.channel}: ${entry.title}`);
+        }
+      }
+      return jsonResponse({ success: true, ingested: ingested.length, entries });
     }
   }
 

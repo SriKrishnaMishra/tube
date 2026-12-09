@@ -20,13 +20,15 @@ import os
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -50,6 +52,7 @@ _QUIET_POLL_PATHS = {
     "/api/events/recent",
     "/api/cloudflare/status",
     "/api/network-info",
+    "/api/feeds/live-uploads",
 }
 _SSE_STREAM_PATHS = {
     "/api/events/stream",
@@ -1976,6 +1979,336 @@ def api_post_social_comments(payload: dict[str, Any]):
     SOCIAL_COMMENTS_FILE.parent.mkdir(parents=True, exist_ok=True)
     SOCIAL_COMMENTS_FILE.write_text(json.dumps(all_comments, indent=2), encoding="utf-8")
     return {"success": True, "videoId": vid, "comments": updated}
+
+
+_DEFAULT_LIVE_CHANNEL_HANDLES: list[str] = [
+    "@krishnaik06",
+    "@piyushgargdev",
+    "@chaiaurcode",
+    "@CodeWithHarry",
+    "@AndrejKarpathy",
+    "@Fireship",
+    "@ByteByteGo",
+    "@NeetCode",
+    "@freecodecamp",
+    "@t3dotgg",
+    "@ThePrimeagen",
+    "@statquest",
+    "@TechWorldwithNana",
+    "@NetworkChuck",
+    "@hnasr",
+]
+_CHANNEL_ID_CACHE: dict[str, str] = {}
+_LIVE_FEED_CACHE: dict[str, dict[str, Any]] = {}
+
+
+def _parse_iso_to_ms(iso_str: str) -> Optional[int]:
+    if not iso_str:
+        return None
+    try:
+        cleaned = iso_str.strip().replace("Z", "+00:00")
+        dt = datetime.fromisoformat(cleaned)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return int(dt.timestamp() * 1000)
+    except Exception:
+        return None
+
+
+def _parse_relative_time_ms(text: str, now_ms: Optional[int] = None) -> Optional[int]:
+    if not text:
+        return None
+    base_ms = now_ms or int(time.time() * 1000)
+    m = re.search(r"(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago", str(text), re.I)
+    if not m:
+        return None
+    val = int(m.group(1))
+    unit = m.group(2).lower()
+    sec_map = {
+        "second": 1,
+        "minute": 60,
+        "hour": 3600,
+        "day": 86400,
+        "week": 604800,
+        "month": 2592000,
+        "year": 31536000,
+    }
+    return base_ms - val * sec_map.get(unit, 86400) * 1000
+
+
+def _parse_youtube_atom_xml(
+    xml_txt: str,
+    fallback_handle: str = "",
+    fallback_channel: str = "YouTube Creator",
+    limit: int = 8,
+) -> list[dict[str, Any]]:
+    """Parses YouTube Atom RSS or WebSub XML into normalized DevTube upload records."""
+    import xml.etree.ElementTree as ET
+
+    if not xml_txt or "<entry" not in xml_txt:
+        return []
+    ns = {
+        "atom": "http://www.w3.org/2005/Atom",
+        "yt": "http://www.youtube.com/xml/schemas/2015",
+        "media": "http://search.yahoo.com/mrss/",
+    }
+    try:
+        root = ET.fromstring(xml_txt)
+    except Exception:
+        return []
+
+    feed_author = (root.findtext("atom:author/atom:name", "", ns) or "").strip() or fallback_channel
+    feed_chan_id = (root.findtext("yt:channelId", "", ns) or "").strip()
+    if fallback_handle.startswith("@") and re.match(r"^UC[a-zA-Z0-9_-]{20,}$", feed_chan_id):
+        _CHANNEL_ID_CACHE[fallback_handle.lower()] = feed_chan_id
+
+    out: list[dict[str, Any]] = []
+    now_ms = int(time.time() * 1000)
+    for idx, entry in enumerate(root.findall("atom:entry", ns)):
+        if len(out) >= limit:
+            break
+        vid = (entry.findtext("yt:videoId", "", ns) or "").strip()
+        if not vid or not _VALID_VID_RE.match(vid):
+            continue
+        title = (entry.findtext("atom:title", "", ns) or f"Upload ({vid})").strip()
+        author = (entry.findtext("atom:author/atom:name", "", ns) or feed_author).strip()
+        entry_chan_id = (entry.findtext("yt:channelId", "", ns) or feed_chan_id).strip()
+        published_iso = (entry.findtext("atom:published", "", ns) or entry.findtext("atom:updated", "", ns) or "").strip()
+        ts_ms = _parse_iso_to_ms(published_iso) or (now_ms - idx * 60_000)
+        stats_el = entry.find(".//media:statistics", ns)
+        view_count = 120000
+        if stats_el is not None and stats_el.attrib.get("views"):
+            try:
+                view_count = max(1, int(stats_el.attrib["views"]))
+            except Exception:
+                pass
+        out.append({
+            "id": f"live-{vid}",
+            "videoId": vid,
+            "title": title,
+            "channel": author,
+            "channelId": entry_chan_id,
+            "handle": fallback_handle,
+            "publishedAt": published_iso or datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).isoformat(),
+            "timestamp": ts_ms,
+            "duration": 720,
+            "url": f"https://www.youtube.com/watch?v={vid}",
+            "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
+            "viewCount": view_count,
+            "domain": _infer_search_domain(title),
+            "category": _infer_search_domain(title),
+            "source": "search",
+        })
+    return out
+
+
+def _fetch_channel_live_uploads(handle_or_id: str, per_channel_limit: int = 4) -> list[dict[str, Any]]:
+    import urllib.request
+
+    raw = (handle_or_id or "").strip()
+    if not raw:
+        return []
+    key = raw.lower()
+    yt_headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Cookie": "SOCS=CAI",
+    }
+
+    chan_id = raw if re.match(r"^UC[a-zA-Z0-9_-]{20,}$", raw) else _CHANNEL_ID_CACHE.get(key, "")
+    handle_label = raw if raw.startswith("@") else ""
+
+    if chan_id:
+        try:
+            rss_url = f"https://www.youtube.com/feeds/videos.xml?channel_id={chan_id}"
+            with urllib.request.urlopen(urllib.request.Request(rss_url, headers={"User-Agent": yt_headers["User-Agent"]}), timeout=6) as r:
+                xml_txt = r.read().decode("utf-8", errors="ignore")
+            items = _parse_youtube_atom_xml(xml_txt, fallback_handle=handle_label, limit=per_channel_limit)
+            if items:
+                return items
+        except Exception:
+            pass
+
+    # Discover channelId + latest uploads directly from the @handle/videos HTML page
+    channel_path = f"/channel/{chan_id}" if chan_id else (f"/{raw.split('/')[0]}" if raw.startswith("@") else f"/@{re.sub(r'[^a-zA-Z0-9_-]', '', raw)}")
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    now_ms = int(time.time() * 1000)
+    try:
+        ch_url = f"https://www.youtube.com{channel_path}/videos"
+        with urllib.request.urlopen(urllib.request.Request(ch_url, headers=yt_headers), timeout=8) as r:
+            html = r.read().decode("utf-8", errors="ignore")
+        cm = re.search(r'"(?:externalId|channelId)":"(UC[a-zA-Z0-9_-]{20,})"', html)
+        discovered_cid = cm.group(1) if cm else chan_id
+        if discovered_cid:
+            _CHANNEL_ID_CACHE[key] = discovered_cid
+            try:
+                rss_url = f"https://www.youtube.com/feeds/videos.xml?channel_id={discovered_cid}"
+                with urllib.request.urlopen(urllib.request.Request(rss_url, headers={"User-Agent": yt_headers["User-Agent"]}), timeout=5) as rr:
+                    rss_items = _parse_youtube_atom_xml(rr.read().decode("utf-8", errors="ignore"), fallback_handle=handle_label, limit=per_channel_limit)
+                if rss_items:
+                    return rss_items
+            except Exception:
+                pass
+
+        start = html.find("ytInitialData = ")
+        if start != -1:
+            start += len("ytInitialData = ")
+            end = html.find(";</script>", start)
+            if end != -1:
+                data = json.loads(html[start:end])
+                meta = data.get("metadata", {}).get("channelMetadataRenderer", {})
+                channel_name = (meta.get("title") or handle_label.lstrip("@") or "YouTube Creator").strip()
+
+                def walk_latest(obj: Any) -> None:
+                    if len(items) >= per_channel_limit:
+                        return
+                    if isinstance(obj, dict):
+                        if "videoRenderer" in obj:
+                            vr = obj["videoRenderer"]
+                            vid = vr.get("videoId")
+                            if vid and _VALID_VID_RE.match(vid) and vid not in seen:
+                                seen.add(vid)
+                                t_obj = vr.get("title", {})
+                                title = (t_obj.get("simpleText") or "".join(x.get("text", "") for x in t_obj.get("runs", []))).strip()
+                                pub_txt = vr.get("publishedTimeText", {}).get("simpleText", "")
+                                ts_ms = _parse_relative_time_ms(pub_txt, now_ms) or (now_ms - len(items) * 300_000)
+                                dur_txt = vr.get("lengthText", {}).get("simpleText", "")
+                                view_txt = vr.get("viewCountText", {}).get("simpleText", "")
+                                if title:
+                                    items.append({
+                                        "id": f"live-{vid}",
+                                        "videoId": vid,
+                                        "title": title,
+                                        "channel": channel_name,
+                                        "channelId": discovered_cid,
+                                        "handle": handle_label,
+                                        "publishedAt": datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).isoformat(),
+                                        "publishedText": pub_txt,
+                                        "timestamp": ts_ms,
+                                        "duration": _parse_duration_text(dur_txt),
+                                        "url": f"https://www.youtube.com/watch?v={vid}",
+                                        "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
+                                        "viewCount": _parse_views_text(view_txt),
+                                        "domain": _infer_search_domain(title),
+                                        "category": _infer_search_domain(title),
+                                        "source": "search",
+                                    })
+                        elif "lockupViewModel" in obj:
+                            lv = obj["lockupViewModel"]
+                            vid = lv.get("contentId")
+                            title = (lv.get("metadata", {}).get("lockupMetadataViewModel", {}).get("title", {}).get("content") or "").strip()
+                            if vid and _VALID_VID_RE.match(vid) and vid not in seen and title:
+                                seen.add(vid)
+                                ts_ms = now_ms - len(items) * 300_000
+                                items.append({
+                                    "id": f"live-{vid}",
+                                    "videoId": vid,
+                                    "title": title,
+                                    "channel": channel_name,
+                                    "channelId": discovered_cid,
+                                    "handle": handle_label,
+                                    "publishedAt": datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).isoformat(),
+                                    "timestamp": ts_ms,
+                                    "duration": 720,
+                                    "url": f"https://www.youtube.com/watch?v={vid}",
+                                    "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
+                                    "viewCount": 120000,
+                                    "domain": _infer_search_domain(title),
+                                    "category": _infer_search_domain(title),
+                                    "source": "search",
+                                })
+                        for val in obj.values():
+                            walk_latest(val)
+                    elif isinstance(obj, list):
+                        for it in obj:
+                            walk_latest(it)
+
+                walk_latest(data)
+    except Exception as exc:
+        print(f"[LiveChannelRSS] {handle_or_id}: {exc}")
+    return items
+
+
+@app.get("/api/feeds/live-uploads")
+def api_live_channel_uploads(handles: str = "", limit: int = 30, force: bool = False):
+    """Fetches newest real-time uploads across tracked YouTube channels with exact publish timestamps."""
+    raw_list = [h.strip() for h in handles.split(",") if h.strip()] if handles.strip() else list(_DEFAULT_LIVE_CHANNEL_HANDLES)
+    dedup_handles = list(dict.fromkeys(raw_list))[:18]
+    safe_limit = max(1, min(limit, 60))
+    cache_key = f"{','.join(dedup_handles)}|{safe_limit}"
+    now_s = time.time()
+
+    cached = _LIVE_FEED_CACHE.get(cache_key)
+    if not force and cached and (now_s - cached["ts"]) < 180:
+        return {**cached["payload"], "cached": True}
+
+    all_uploads: list[dict[str, Any]] = []
+    seen_vids: set[str] = set()
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(lambda h: _fetch_channel_live_uploads(h, 4), dedup_handles))
+    for batch in results:
+        for item in batch:
+            vid = item.get("videoId")
+            if vid and vid not in seen_vids:
+                seen_vids.add(vid)
+                all_uploads.append(item)
+
+    all_uploads.sort(key=lambda x: int(x.get("timestamp") or 0), reverse=True)
+    trimmed = all_uploads[:safe_limit]
+    payload = {
+        "success": len(trimmed) > 0,
+        "cached": False,
+        "fetchedAt": int(now_s * 1000),
+        "channelsChecked": len(dedup_handles),
+        "total": len(trimmed),
+        "uploads": trimmed,
+    }
+    _LIVE_FEED_CACHE[cache_key] = {"ts": now_s, "payload": payload}
+    return payload
+
+
+@app.get("/api/webhooks/youtube")
+def api_youtube_websub_verify(request: Request):
+    """PubSubHubbub / WebSub verification handshake for real-time YouTube channel push updates."""
+    challenge = request.query_params.get("hub.challenge", "")
+    if challenge:
+        return PlainTextResponse(challenge)
+    return {"success": True, "status": "DevTube WebSub webhook ready"}
+
+
+@app.post("/api/webhooks/youtube")
+async def api_youtube_websub_push(request: Request):
+    """Receives YouTube Atom XML push notifications, ingests videos, and notifies Web & APK clients."""
+    body_bytes = await request.body()
+    xml_txt = body_bytes.decode("utf-8", errors="ignore")
+    entries = _parse_youtube_atom_xml(xml_txt, limit=10)
+    if not entries:
+        return {"success": False, "ingested": 0, "error": "No valid YouTube Atom entries found"}
+
+    _LIVE_FEED_CACHE.clear()
+    existing = _load_custom_videos()
+    existing_ids = {str(it.get("videoId")) for it in existing}
+    ingested: list[dict[str, Any]] = []
+    for entry in entries:
+        if entry["videoId"] not in existing_ids:
+            existing_ids.add(entry["videoId"])
+            existing.insert(0, entry)
+            ingested.append(entry)
+            await _push_sync_event("video_added", entry)
+            await _emit_api_event(
+                "POST",
+                "/api/webhooks/youtube",
+                200,
+                1.0,
+                f"New upload pushed: {entry['channel']}",
+                notify_title=f"New Video from {entry['channel']}",
+                notify_message=f"{entry['title']} • {entry['domain']}",
+                notify_type="video",
+            )
+    if ingested:
+        _save_custom_videos(existing[:200])
+    return {"success": True, "ingested": len(ingested), "entries": entries}
 
 
 if __name__ == "__main__":

@@ -368,3 +368,99 @@ test('Netlify /api/recommendations/groq-curate validates IDs, strips <think>, an
   assert.equal(fb.recommendations[0].videoId, 'rV3HJ4LEZ7k');
   assert.ok(fb.topRoleSkills.includes('Generative AI & LLMs'));
 });
+
+test('/api/feeds/live-uploads aggregates channel RSS XML uploads with publish timestamps and deduplication', async () => {
+  const sampleRss = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+  <yt:channelId>UC_x5XG1OV2P6uZZ5FSM9Ttw</yt:channelId>
+  <title>Krish Naik</title>
+  <author><name>Krish Naik</name></author>
+  <entry>
+    <yt:videoId>newVid12345</yt:videoId>
+    <yt:channelId>UC_x5XG1OV2P6uZZ5FSM9Ttw</yt:channelId>
+    <title>LangGraph Multi-Agent RAG &amp; Production Evals</title>
+    <published>2026-12-09T12:00:00+00:00</published>
+    <media:group><media:community><media:statistics views="48500"/></media:community></media:group>
+  </entry>
+  <entry>
+    <yt:videoId>olderVid999</yt:videoId>
+    <yt:channelId>UC_x5XG1OV2P6uZZ5FSM9Ttw</yt:channelId>
+    <title>Kubernetes Deployment Pipeline Tutorial</title>
+    <published>2026-12-08T10:00:00+00:00</published>
+    <media:group><media:community><media:statistics views="22000"/></media:community></media:group>
+  </entry>
+</feed>`;
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const str = String(url);
+    if (str.includes('feeds/videos.xml')) {
+      return new Response(sampleRss, { status: 200, headers: { 'Content-Type': 'application/xml' } });
+    }
+    return new Response('<html></html>', { status: 404 });
+  };
+
+  try {
+    const targets = [
+      (req) => handler(req),
+      (req) => worker.fetch(req, {}, {}),
+    ];
+    for (const invoke of targets) {
+      const res = await invoke(
+        new Request('https://tubec.netlify.app/api/feeds/live-uploads?handles=UC_x5XG1OV2P6uZZ5FSM9Ttw&force=1')
+      );
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.success, true);
+      assert.equal(data.total, 2);
+      assert.equal(data.uploads[0].videoId, 'newVid12345');
+      assert.equal(data.uploads[0].title, 'LangGraph Multi-Agent RAG & Production Evals');
+      assert.equal(data.uploads[0].domain, 'AI & Machine Learning');
+      assert.equal(data.uploads[0].viewCount, 48500);
+      assert.equal(data.uploads[1].videoId, 'olderVid999');
+      assert.equal(data.uploads[1].domain, 'Cloud & DevOps');
+      assert.ok(data.uploads[0].timestamp > data.uploads[1].timestamp);
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('/api/webhooks/youtube supports WebSub hub.challenge handshake and Atom XML push ingestion', async () => {
+  const pushXml = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <yt:videoId>pushVid1234</yt:videoId>
+    <yt:channelId>UC_x5XG1OV2P6uZZ5FSM9Ttw</yt:channelId>
+    <title>Docker &amp; FastAPI Real-Time Streaming</title>
+    <author><name>Piyush Garg</name></author>
+    <published>2026-12-09T17:30:00+00:00</published>
+  </entry>
+</feed>`;
+
+  const targets = [
+    (req) => handler(req),
+    (req) => worker.fetch(req, {}, {}),
+  ];
+  for (const invoke of targets) {
+    const verifyRes = await invoke(
+      new Request('https://tubec.netlify.app/api/webhooks/youtube?hub.mode=subscribe&hub.challenge=CHALLENGE_OK_99')
+    );
+    assert.equal(verifyRes.status, 200);
+    assert.equal(await verifyRes.text(), 'CHALLENGE_OK_99');
+
+    const pushRes = await invoke(
+      new Request('https://tubec.netlify.app/api/webhooks/youtube', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/atom+xml' },
+        body: pushXml,
+      })
+    );
+    assert.equal(pushRes.status, 200);
+    const body = await pushRes.json();
+    assert.equal(body.success, true);
+    assert.equal(body.ingested, 1);
+    assert.equal(body.entries[0].videoId, 'pushVid1234');
+    assert.equal(body.entries[0].channel, 'Piyush Garg');
+  }
+});
