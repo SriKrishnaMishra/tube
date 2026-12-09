@@ -464,3 +464,36 @@ test('/api/webhooks/youtube supports WebSub hub.challenge handshake and Atom XML
     assert.equal(body.entries[0].channel, 'Piyush Garg');
   }
 });
+
+test('Netlify /api/video/summarize grounds fallback summary and flashcards in transcript & chapters', async () => {
+  const res = await handler(
+    new Request('https://tubec.netlify.app/api/video/summarize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        videoId: 'VMj-3S1tku0',
+        title: 'Building micrograd from scratch',
+        channel: 'Andrej Karpathy',
+        category: 'Deep Learning',
+        domain: 'AI & Machine Learning',
+        transcript:
+          'Backpropagation is an algorithm that allows us to efficiently evaluate the gradient of a loss function with respect to weights. We build a Value object that tracks children and local derivatives during the forward pass.',
+        chapters: [
+          { time: 0, label: 'Intro to Derivatives' },
+          { time: 640, label: 'Building the Value Object' },
+        ],
+      }),
+    })
+  );
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.success, true);
+  assert.equal(data.videoId, 'VMj-3S1tku0');
+  assert.match(data.overview, /Backpropagation is an algorithm/i);
+  assert.ok(Array.isArray(data.keyTakeaways) && data.keyTakeaways.length >= 2);
+  assert.ok(data.keyTakeaways.some((t) => /Value object/i.test(t)));
+  assert.ok(Array.isArray(data.flashcards) && data.flashcards.length === 2);
+  assert.equal(data.flashcards[0].timestamp, 0);
+  assert.equal(data.flashcards[1].timestamp, 640);
+  assert.match(data.flashcards[1].front, /Building the Value Object/);
+});

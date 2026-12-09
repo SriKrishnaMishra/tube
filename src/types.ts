@@ -20,6 +20,8 @@ export interface ContentRecord {
   playlistTitle?: string;
   startTime?: number;
   isPremiumLink?: boolean;
+  studyRoomId?: string;
+  studyRoomTitle?: string;
 }
 
 export interface BlockRule {

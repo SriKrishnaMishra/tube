@@ -14,6 +14,7 @@ export interface VideoDiscussionComment {
   text: string;
   timestampSeconds?: number;
   codeSnippet?: string;
+  isCommunityNote?: boolean;
   upvotes: number;
   createdAt: number;
 }
@@ -21,6 +22,7 @@ export interface VideoDiscussionComment {
 const PROFILE_KEY = 'devtube_social_profile_v1';
 const FOLLOWING_KEY = 'devtube_followed_channels_v1';
 const COMMENTS_KEY = 'devtube_video_discussions_v1';
+const UPVOTED_COMMENTS_KEY = 'devtube_upvoted_comments_v1';
 export const SOCIAL_UPDATED_EVENT = 'devtube-social-updated';
 
 export const INDIA_CREATOR_IDS = new Set([
@@ -159,7 +161,8 @@ export async function fetchVideoComments(videoId: string): Promise<VideoDiscussi
 export async function postVideoComment(
   videoId: string,
   text: string,
-  codeSnippet?: string
+  codeSnippet?: string,
+  isCommunityNote = false
 ): Promise<VideoDiscussionComment[]> {
   const cleanText = text.trim();
   if (!cleanText) return getLocalVideoComments(videoId);
@@ -174,6 +177,7 @@ export async function postVideoComment(
     text: cleanText,
     timestampSeconds: extractCommentTimestamp(cleanText),
     codeSnippet: codeSnippet?.trim() || undefined,
+    isCommunityNote: Boolean(isCommunityNote),
     upvotes: 1,
     createdAt: Date.now(),
   };
@@ -197,11 +201,35 @@ export async function postVideoComment(
   return getLocalVideoComments(videoId);
 }
 
+export function getUpvotedCommentIds(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = localStorage.getItem(UPVOTED_COMMENTS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
 export function upvoteVideoComment(videoId: string, commentId: string): VideoDiscussionComment[] {
+  const upvoted = getUpvotedCommentIds();
+  const alreadyUpvoted = upvoted.has(commentId);
+  if (alreadyUpvoted) {
+    upvoted.delete(commentId);
+  } else {
+    upvoted.add(commentId);
+  }
+
   const all = readAllLocalComments();
   const list = all[videoId] || [];
-  all[videoId] = list.map((c) => (c.id === commentId ? { ...c, upvotes: (c.upvotes || 0) + 1 } : c));
+  all[videoId] = list.map((c) => {
+    if (c.id !== commentId) return c;
+    const delta = alreadyUpvoted ? -1 : 1;
+    return { ...c, upvotes: Math.max(0, (c.upvotes || 0) + delta) };
+  });
   try {
+    localStorage.setItem(UPVOTED_COMMENTS_KEY, JSON.stringify(Array.from(upvoted)));
     localStorage.setItem(COMMENTS_KEY, JSON.stringify(all));
     window.dispatchEvent(new CustomEvent(SOCIAL_UPDATED_EVENT));
   } catch {}

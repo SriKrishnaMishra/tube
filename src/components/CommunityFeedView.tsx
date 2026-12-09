@@ -49,6 +49,28 @@ interface CommunityFeedViewProps {
   onPlayInModal?: (record: ContentRecord) => void;
 }
 
+const COMMUNITY_UPVOTED_KEY = 'devtube_community_upvoted_v1';
+const COMMUNITY_JOINED_ROOMS_KEY = 'devtube_community_joined_rooms_v1';
+
+function readStoredIdSet(key: string): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return new Set(Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeStoredIdSet(key: string, ids: Set<string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(key, JSON.stringify(Array.from(ids)));
+  } catch {}
+}
+
 type FeedTab = 'all' | 'demos' | 'challenges' | 'rooms';
 type RegionFilter = 'all' | 'india' | 'global';
 
@@ -153,8 +175,12 @@ export function CommunityFeedView({ records, onPlayInModal }: CommunityFeedViewP
 
   const [posts, setPosts] = useState<CommunityPost[]>(() => getCommunityPosts());
   const [rooms, setRooms] = useState<StudyRoom[]>(() => getStudyRooms());
-  const [upvotedIds, setUpvotedIds] = useState<Set<string>>(() => new Set());
-  const [joinedRoomIds, setJoinedRoomIds] = useState<Set<string>>(() => new Set());
+  const [upvotedIds, setUpvotedIds] = useState<Set<string>>(() =>
+    readStoredIdSet(COMMUNITY_UPVOTED_KEY)
+  );
+  const [joinedRoomIds, setJoinedRoomIds] = useState<Set<string>>(() =>
+    readStoredIdSet(COMMUNITY_JOINED_ROOMS_KEY)
+  );
 
   const [copiedPostId, setCopiedPostId] = useState<string | null>(null);
   const [copiedRoomId, setCopiedRoomId] = useState<string | null>(null);
@@ -276,6 +302,25 @@ export function CommunityFeedView({ records, onPlayInModal }: CommunityFeedViewP
     [rooms]
   );
 
+  const markPostUpvoted = (postId: string) => {
+    setUpvotedIds((prev) => {
+      const next = new Set(prev);
+      next.add(postId);
+      writeStoredIdSet(COMMUNITY_UPVOTED_KEY, next);
+      return next;
+    });
+  };
+
+  const setRoomJoined = (roomId: string, joined: boolean) => {
+    setJoinedRoomIds((prev) => {
+      const next = new Set(prev);
+      if (joined) next.add(roomId);
+      else next.delete(roomId);
+      writeStoredIdSet(COMMUNITY_JOINED_ROOMS_KEY, next);
+      return next;
+    });
+  };
+
   const handleCreatePost = (e: React.FormEvent) => {
     e.preventDefault();
     setPostError(null);
@@ -301,7 +346,7 @@ export function CommunityFeedView({ records, onPlayInModal }: CommunityFeedViewP
     });
 
     setPosts(getCommunityPosts());
-    setUpvotedIds((prev) => new Set(prev).add(created.id));
+    markPostUpvoted(created.id);
     setPostTitle('');
     setPostBody('');
     setPostVideoInput('');
@@ -316,7 +361,7 @@ export function CommunityFeedView({ records, onPlayInModal }: CommunityFeedViewP
     if (upvotedIds.has(postId)) return;
     const next = upvoteCommunityPost(postId);
     setPosts(next);
-    setUpvotedIds((prev) => new Set(prev).add(postId));
+    markPostUpvoted(postId);
   };
 
   const handleCopySnippet = async (postId: string, snippet: string) => {
@@ -350,7 +395,7 @@ export function CommunityFeedView({ records, onPlayInModal }: CommunityFeedViewP
     });
 
     setRooms(getStudyRooms());
-    setJoinedRoomIds((prev) => new Set(prev).add(created.id));
+    setRoomJoined(created.id, true);
     setHighlightedRoomId(created.id);
     setRoomTitle('');
     setShowRoomCreator(false);
@@ -382,7 +427,7 @@ export function CommunityFeedView({ records, onPlayInModal }: CommunityFeedViewP
     const profile = getSocialProfile();
     if (!joinedRoomIds.has(room.id)) {
       joinStudyRoom(room.id, profile.displayName);
-      setJoinedRoomIds((prev) => new Set(prev).add(room.id));
+      setRoomJoined(room.id, true);
       setRooms(getStudyRooms());
     }
     syncStudyRoomPlayback(room.id, room.videoId, 'play', 0, profile.displayName);
@@ -396,7 +441,11 @@ export function CommunityFeedView({ records, onPlayInModal }: CommunityFeedViewP
         room.topic,
         records
       );
-      onPlayInModal(record);
+      onPlayInModal({
+        ...record,
+        studyRoomId: room.id,
+        studyRoomTitle: room.title,
+      });
     }
   };
 
@@ -404,15 +453,11 @@ export function CommunityFeedView({ records, onPlayInModal }: CommunityFeedViewP
     const profile = getSocialProfile();
     if (joinedRoomIds.has(room.id)) {
       leaveStudyRoom(room.id, profile.displayName);
-      setJoinedRoomIds((prev) => {
-        const next = new Set(prev);
-        next.delete(room.id);
-        return next;
-      });
+      setRoomJoined(room.id, false);
       setRooms(getStudyRooms());
     } else {
       joinStudyRoom(room.id, profile.displayName);
-      setJoinedRoomIds((prev) => new Set(prev).add(room.id));
+      setRoomJoined(room.id, true);
       setRooms(getStudyRooms());
     }
   };

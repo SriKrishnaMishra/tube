@@ -25,7 +25,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC_DIR = ROOT / "src"
 
 VIDEO_ID_PATTERN = re.compile(
-    r"""videoId:\s*['"]([a-zA-Z0-9_-]{11})['"]|youtube\.com/watch\?v=([a-zA-Z0-9_-]{11})|ytimg\.com/vi/([a-zA-Z0-9_-]{11})"""
+    r"""(?:videoId|suggestedVideoId):\s*['"]([a-zA-Z0-9_-]{11})['"]|youtube\.com/watch\?v=([a-zA-Z0-9_-]{11})|ytimg\.com/vi/([a-zA-Z0-9_-]{11})"""
 )
 
 

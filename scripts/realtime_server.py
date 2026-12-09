@@ -1811,24 +1811,175 @@ class VideoSummarizeRequest(BaseModel):
     channel: str = ""
     category: str = ""
     domain: str = ""
+    transcript: str = ""
+    chapters: list[dict[str, Any]] = []
+
+
+def _format_chapter_lines(chapters: list[dict[str, Any]]) -> list[tuple[int, str]]:
+    parsed: list[tuple[int, str]] = []
+    for ch in (chapters or [])[:25]:
+        if not isinstance(ch, dict):
+            continue
+        label = str(ch.get("label") or ch.get("title") or "").strip()
+        if not label:
+            continue
+        raw_time = ch.get("time") if ch.get("time") is not None else ch.get("start", 0)
+        try:
+            t_sec = max(0, int(float(raw_time or 0)))
+        except (TypeError, ValueError):
+            t_sec = 0
+        parsed.append((t_sec, label))
+    return parsed
+
+
+def _normalize_summarize_flashcards(
+    raw_cards: Any, fallback_cards: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    if isinstance(raw_cards, list):
+        for item in raw_cards[:8]:
+            if not isinstance(item, dict):
+                continue
+            front = str(item.get("front") or "").strip()
+            back = str(item.get("back") or "").strip()
+            if not front or not back:
+                continue
+            try:
+                ts = max(0, int(float(item.get("timestamp") or 0)))
+            except (TypeError, ValueError):
+                ts = 0
+            normalized.append({"front": front, "back": back, "timestamp": ts})
+    return normalized if normalized else fallback_cards
+
+
+def _extract_transcript_sentences(transcript_excerpt: str) -> list[str]:
+    cleaned = re.sub(r"\s+", " ", transcript_excerpt).strip()
+    if not cleaned:
+        return []
+    parts = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if len(s.strip()) >= 32]
+    if len(parts) >= 3:
+        return parts[:8]
+    # Auto-generated captions often lack punctuation; chunk by ~18 words
+    words = cleaned.split()
+    chunks: list[str] = []
+    for i in range(0, min(len(words), 144), 18):
+        chunk = " ".join(words[i : i + 18]).strip()
+        if len(chunk) >= 32:
+            chunks.append(chunk + ".")
+    return chunks[:6]
+
+
+def _build_transcript_fallback_summary(
+    req: VideoSummarizeRequest,
+    transcript_excerpt: str,
+    chapter_pairs: list[tuple[int, str]],
+) -> dict[str, Any]:
+    domain_label = req.domain or "Software Engineering"
+    cat_label = req.category or "Full Stack"
+    sentences = _extract_transcript_sentences(transcript_excerpt)
+
+    if len(sentences) >= 2:
+        overview = f"{sentences[0]} {sentences[1]}"[:420]
+    elif len(sentences) == 1:
+        overview = f"{sentences[0]} Presented by {req.channel or 'DevTube creators'} in {cat_label}."[:420]
+    else:
+        overview = (
+            f"A comprehensive {domain_label} masterclass focusing on '{req.title}', "
+            f"presented by {req.channel or 'top engineering instructors'}. "
+            "Covers core architecture, patterns, and hands-on developer workflows."
+        )
+
+    takeaways: list[str] = []
+    for sent in sentences[:4]:
+        if sent not in takeaways:
+            takeaways.append(sent)
+    for _, ch_label in chapter_pairs:
+        if len(takeaways) >= 4:
+            break
+        takeaways.append(f"Walkthrough section: {ch_label}.")
+    if not takeaways:
+        takeaways = [
+            f"Core design patterns and modular structure in {cat_label}.",
+            f"Step-by-step implementation following {req.channel or 'industry'} production standards.",
+            "Debugging, common pitfalls, and edge-case handling in real-world systems.",
+        ]
+
+    flashcards: list[dict[str, Any]] = []
+    for idx, (ts, ch_label) in enumerate(chapter_pairs[:3]):
+        answer = sentences[idx] if idx < len(sentences) else f"Covered in the '{ch_label}' segment of {req.title}."
+        flashcards.append({
+            "front": f"In \"{req.title}\", what is taught in the '{ch_label}' section?",
+            "back": answer,
+            "timestamp": ts,
+        })
+    if not flashcards and sentences:
+        for idx, sent in enumerate(sentences[:3]):
+            flashcards.append({
+                "front": f"Key concept #{idx + 1} from \"{req.title}\" ({cat_label})",
+                "back": sent,
+                "timestamp": 0,
+            })
+    if not flashcards:
+        flashcards = [
+            {
+                "front": f"What core engineering problem does \"{req.title}\" address?",
+                "back": overview,
+                "timestamp": 0,
+            },
+            {
+                "front": f"What are the primary implementation takeaways in {cat_label}?",
+                "back": " ".join(takeaways[:2]),
+                "timestamp": 0,
+            },
+        ]
+
+    return {
+        "success": True,
+        "engine": "local-fallback-engine",
+        "videoId": req.videoId,
+        "overview": overview,
+        "prerequisites": [
+            f"Working knowledge of {cat_label}",
+            "Terminal & modern development environment setup",
+            "Git version control basics",
+        ],
+        "keyTakeaways": takeaways,
+        "codeSnippets": [
+            f"# Quickstart environment for {cat_label}\ngit clone <repo-url> && npm install\n# or pip install -r requirements.txt"
+        ],
+        "flashcards": flashcards,
+        "difficulty": "Intermediate",
+    }
 
 
 @app.post("/api/video/summarize")
 async def api_video_summarize(req: VideoSummarizeRequest):
-    """Generate high-density developer key takeaways, prerequisites, and code commands using Groq LLM."""
+    """Generate high-density developer key takeaways, flashcards, prerequisites, and code commands using Groq LLM."""
     groq_key = os.environ.get("GROQ_API_KEY")
+    transcript_excerpt = (req.transcript or "").strip()[:4000]
+    chapter_pairs = _format_chapter_lines(req.chapters)
+    fallback_payload = _build_transcript_fallback_summary(req, transcript_excerpt, chapter_pairs)
 
     if groq_key:
         try:
             from groq import Groq
             client = Groq(api_key=groq_key, timeout=25.0)
 
-            prompt = f"""You are an expert developer educator. Analyze this developer tutorial and create concise, high-density study notes:
+            chapters_text = "\n".join(f"- {ts}s: {lbl}" for ts, lbl in chapter_pairs) or "None provided"
+            transcript_section = transcript_excerpt or "Not available; infer carefully from title, channel, and category."
+
+            prompt = f"""You are an expert developer educator. Analyze this developer tutorial and create concise, high-density study notes grounded in the transcript and chapters below:
 Title: {req.title}
 Creator/Channel: {req.channel}
 Category: {req.category}
 Domain: {req.domain}
 Video ID: {req.videoId}
+
+Chapters:
+{chapters_text}
+
+Transcript Excerpt (up to 4000 chars):
+{transcript_section}
 
 Output ONLY valid JSON matching this exact structure:
 {{
@@ -1841,6 +1992,9 @@ Output ONLY valid JSON matching this exact structure:
   ],
   "codeSnippets": [
     "Terminal command, installation step, or code idiom taught in this tutorial"
+  ],
+  "flashcards": [
+    {{"front": "Concise active-recall question", "back": "Crisp technical answer", "timestamp": 0}}
   ],
   "difficulty": "Beginner / Intermediate / Advanced"
 }}"""
@@ -1858,7 +2012,7 @@ Output ONLY valid JSON matching this exact structure:
                         {"role": "user", "content": prompt}
                     ],
                     temperature=0.2,
-                    max_tokens=600
+                    max_tokens=900
                 )
             )
 
@@ -1876,38 +2030,17 @@ Output ONLY valid JSON matching this exact structure:
                 "success": True,
                 "engine": "groq-qwen3.8-27b",
                 "videoId": req.videoId,
-                "overview": parsed.get("overview", f"Deep-dive tutorial on {req.title} by {req.channel}."),
-                "prerequisites": parsed.get("prerequisites", ["Basic programming knowledge", f"Familiarity with {req.category}"]),
-                "keyTakeaways": parsed.get("keyTakeaways", ["Fundamental concepts and architecture", "Hands-on implementation", "Best practices"]),
-                "codeSnippets": parsed.get("codeSnippets", ["npm install / pip install requirements"]),
+                "overview": parsed.get("overview", fallback_payload["overview"]),
+                "prerequisites": parsed.get("prerequisites", fallback_payload["prerequisites"]),
+                "keyTakeaways": parsed.get("keyTakeaways", fallback_payload["keyTakeaways"]),
+                "codeSnippets": parsed.get("codeSnippets", fallback_payload["codeSnippets"]),
+                "flashcards": _normalize_summarize_flashcards(parsed.get("flashcards"), fallback_payload["flashcards"]),
                 "difficulty": parsed.get("difficulty", "Intermediate"),
             }
         except Exception as e:
             print(f"[Groq Summarize Error]: {e}, falling back to intelligent heuristic synthesis...")
 
-    # High-quality deterministic fallback
-    domain_label = req.domain or "Software Engineering"
-    cat_label = req.category or "Full Stack"
-    return {
-        "success": True,
-        "engine": "local-fallback-engine",
-        "videoId": req.videoId,
-        "overview": f"A comprehensive {domain_label} masterclass focusing on '{req.title}', presented by {req.channel or 'top engineering instructors'}. Covers core architecture, patterns, and hands-on developer workflows.",
-        "prerequisites": [
-            f"Working knowledge of {cat_label}",
-            "Terminal & modern development environment setup",
-            "Git version control basics"
-        ],
-        "keyTakeaways": [
-            f"Core design patterns and modular structure in {cat_label}.",
-            f"Step-by-step implementation following {req.channel or 'industry'} production standards.",
-            "Debugging, common pitfalls, and edge-case handling in real-world systems."
-        ],
-        "codeSnippets": [
-            f"# Quickstart environment for {cat_label}\ngit clone <repo-url> && npm install\n# or pip install -r requirements.txt"
-        ],
-        "difficulty": "Intermediate"
-    }
+    return fallback_payload
 
 
 SYNC_PROFILES_FILE = Path(__file__).resolve().parent.parent / "data" / "sync_profiles.json"

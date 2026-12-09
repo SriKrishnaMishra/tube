@@ -1,12 +1,12 @@
 {
-  "buildId": "mxggnek6-099wm",
-  "liveSig": "mxggnek6-099wm",
-  "buildTime": 1796840851830,
+  "buildId": "mxghwmse-uwg8g",
+  "liveSig": "mxghwmse-uwg8g",
+  "buildTime": 1796842962014,
   "announcement": {
-    "id": "rel-2.6.0-mxggnek6-099wm",
+    "id": "rel-2.6.0-mxghwmse-uwg8g",
     "version": "2.6.0",
     "title": "DevTube v2.6: Live Up-Next, Topic Engine & Verified Catalog",
     "message": "All 453 videos verified with real creators, live YouTube Up-Next syncing in-portal, multi-stage topic recommendations, and APK update alerts.",
-    "pushedAt": 1796840851830
+    "pushedAt": 1796842962014
   }
 }

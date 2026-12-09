@@ -3,7 +3,6 @@ import {
   Sparkles,
   Brain,
   Star,
-  TrendingUp,
   Heart,
   Bookmark,
   Play,
@@ -15,25 +14,18 @@ import {
   Link as LinkIcon,
   Users,
   Flame,
-  Palette,
   Bot,
-  Cpu,
-  CheckCircle2,
-  Target,
   GraduationCap,
-  ArrowRight,
-  BookOpen,
   Loader2,
   RotateCcw,
-  Search,
   Check,
   ShieldCheck,
   Code2,
-  Server,
   Cloud,
   Terminal,
   Lock,
   AlertCircle,
+  Box,
 } from 'lucide-react';
 import {
   DashboardStats,
@@ -47,7 +39,7 @@ import {
 import { rankRecommendations, extractTopicTokens } from '../recommendationEngine';
 import { TaxonomyBar } from './TaxonomyBar';
 import { DateFilterBar } from './DateFilterBar';
-import { DOMAINS, getCategoryById, resolveDomainName } from '../taxonomy';
+import { resolveDomainName } from '../taxonomy';
 import { formatDuration } from '../utils/watchHistory';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 import { searchUniversalYouTube } from '../universalYouTubeSearch';
@@ -90,7 +82,6 @@ interface RoleRoadmap {
   title: string;
   role: string;
   icon: React.ReactNode;
-  gradient: string;
   badge: string;
   description: string;
   steps: Array<{
@@ -108,9 +99,8 @@ const ROLE_ROADMAPS: RoleRoadmap[] = [
     id: 'ai-agent-engineer',
     title: 'AI / ML & Agentic Engineer Path',
     role: 'AI & Machine Learning',
-    icon: <Bot className="text-emerald-400" size={20} />,
-    gradient: 'from-emerald-600 via-teal-700 to-indigo-800',
-    badge: '🔥 Highest Demand 2026',
+    icon: <Bot size={16} strokeWidth={1.75} />,
+    badge: 'Highest Demand 2026',
     description: 'Master Machine Learning foundations, Deep Learning, LLMs, LangGraph, and Autonomous Agentic AI.',
     steps: [
       {
@@ -167,49 +157,48 @@ const ROLE_ROADMAPS: RoleRoadmap[] = [
     id: 'fullstack-dev',
     title: 'Full-Stack Software Engineer Path',
     role: 'Full-Stack Developer',
-    icon: <Code2 className="text-cyan-400" size={20} />,
-    gradient: 'from-cyan-600 via-blue-700 to-indigo-900',
-    badge: '⚡ Production Ready',
+    icon: <Code2 size={16} strokeWidth={1.75} />,
+    badge: 'Production Ready',
     description: 'From modern JavaScript and React 19 to high-throughput backend APIs, databases, and microservices.',
     steps: [
       {
         stepNumber: 1,
         title: 'Step 1: Modern JavaScript & TypeScript In-Depth',
         desc: 'Closures, prototypes, async/await, and TypeScript type safety.',
-        searchQuery: 'Chai aur JavaScript Hitesh Choudhary',
-        suggestedVideoId: '7bX1mP_9bY0',
+        searchQuery: 'Javascript for beginners chai aur javascript',
+        suggestedVideoId: 'Hr5iLG7sUa0',
         creator: 'Chai aur Code',
       },
       {
         stepNumber: 2,
         title: 'Step 2: React 19 & Frontend Frameworks',
         desc: 'Server components, hooks, state management, and responsive layouts.',
-        searchQuery: 'Chai aur React 19',
-        suggestedVideoId: '9bY0-7bX1mP',
+        searchQuery: 'React JS roadmap chai aur react series',
+        suggestedVideoId: 'vz1RlUyrc3w',
         creator: 'Chai aur Code',
       },
       {
         stepNumber: 3,
-        title: 'Step 3: Backend APIs with Node.js & FastAPI',
+        title: 'Step 3: Backend APIs with FastAPI & Redis',
         desc: 'REST APIs, asynchronous request handling, Celery, and Redis.',
-        searchQuery: 'FastAPI Celery Redis ArjanCodes',
-        suggestedVideoId: '9y7_3qP4vQ0',
-        creator: 'ArjanCodes',
+        searchQuery: 'Celery with FastAPI Redis Background Tasks',
+        suggestedVideoId: 'MJpFwAJsI2g',
+        creator: 'Programming Guide',
       },
       {
         stepNumber: 4,
-        title: 'Step 4: Full Stack Next.js 15 with Server Actions',
-        desc: 'End-to-end full stack web applications with database mutations.',
-        searchQuery: 'Next.js 15 Full Stack Crash Course Traversy',
-        suggestedVideoId: 'b8Pq-Y1m7X0',
-        creator: 'Traversy Media',
+        title: 'Step 4: Full Stack Next.js with Server Actions',
+        desc: 'End-to-end full stack web applications with auth, caching, and database mutations.',
+        searchQuery: 'Next.js 16 Full Stack Course Server Actions Jan Marshal',
+        suggestedVideoId: 'MZbwu3-uz3Y',
+        creator: 'Jan Marshal',
       },
       {
         stepNumber: 5,
         title: 'Step 5: System Design & Distributed Architecture',
         desc: 'Designing Twitter, rate limiting, caching, and database sharding.',
-        searchQuery: 'System Design Twitter NeetCode',
-        suggestedVideoId: '0qY7bX9_1mP',
+        searchQuery: 'Design Twitter System Design Interview NeetCode',
+        suggestedVideoId: 'o5n85GRKuzk',
         creator: 'NeetCode',
       },
     ],
@@ -218,9 +207,8 @@ const ROLE_ROADMAPS: RoleRoadmap[] = [
     id: 'devops-cloud',
     title: 'DevOps, Cloud & SRE Architect Path',
     role: 'Cloud & DevOps',
-    icon: <Cloud className="text-purple-400" size={20} />,
-    gradient: 'from-purple-600 via-pink-700 to-slate-900',
-    badge: '☁️ Enterprise Cloud',
+    icon: <Cloud size={16} strokeWidth={1.75} />,
+    badge: 'Enterprise Cloud',
     description: 'Master containerization with Docker, orchestration with Kubernetes, CI/CD, and Terraform IaC.',
     steps: [
       {
@@ -235,24 +223,24 @@ const ROLE_ROADMAPS: RoleRoadmap[] = [
         stepNumber: 2,
         title: 'Step 2: Kubernetes Orchestration for Production',
         desc: 'Pods, deployments, ingress controllers, config maps, and clusters.',
-        searchQuery: 'Kubernetes Crash Course Nana',
-        suggestedVideoId: '3q8bY7-P1c0',
+        searchQuery: 'Kubernetes Crash Course for Absolute Beginners TechWorld with Nana',
+        suggestedVideoId: 's_o8dwzRlu4',
         creator: 'TechWorld with Nana',
       },
       {
         stepNumber: 3,
-        title: 'Step 3: CI/CD Automation with GitHub Actions',
-        desc: 'Building automated test, build, and deploy pipelines.',
-        searchQuery: 'GitHub Actions Tutorial Kunal Kushwaha',
-        suggestedVideoId: 'm1P8qX_9bY0',
+        title: 'Step 3: Git Workflows & CI/CD Automation',
+        desc: 'Building automated test, build, and deploy pipelines with Git & GitHub.',
+        searchQuery: 'Complete Git and GitHub Tutorial Kunal Kushwaha',
+        suggestedVideoId: 'apGV9Kg7ics',
         creator: 'Kunal Kushwaha',
       },
       {
         stepNumber: 4,
         title: 'Step 4: Infrastructure as Code with Terraform',
         desc: 'Provisioning cloud infrastructure on AWS/GCP declaratively.',
-        searchQuery: 'Terraform Full Course freeCodeCamp',
-        suggestedVideoId: 'd9b7X1-8PqY',
+        searchQuery: 'Terraform Course Automate AWS cloud infrastructure freeCodeCamp',
+        suggestedVideoId: 'SLB_c_ayRMo',
         creator: 'freeCodeCamp.org',
       },
     ],
@@ -261,41 +249,40 @@ const ROLE_ROADMAPS: RoleRoadmap[] = [
     id: 'dsa-faang',
     title: 'Data Structures, Algorithms & FAANG Prep',
     role: 'Software Engineering',
-    icon: <Terminal className="text-amber-400" size={20} />,
-    gradient: 'from-amber-600 via-orange-700 to-rose-900',
-    badge: '🏆 Top Tech Interview',
+    icon: <Terminal size={16} strokeWidth={1.75} />,
+    badge: 'Top Tech Interview',
     description: 'Master the Blind 75, dynamic programming patterns, graphs, trees, and FAANG technical interviews.',
     steps: [
       {
         stepNumber: 1,
         title: 'Step 1: Programming Language Fundamentals',
-        desc: 'C++ or Python object oriented programming and pointers.',
-        searchQuery: 'C++ Full Course CodeWithHarry',
-        suggestedVideoId: 'Y1m7X0b8Pq-',
+        desc: 'C++ object-oriented programming, pointers, and foundational data structures.',
+        searchQuery: 'Object Oriented Programming in C++ CodeWithHarry',
+        suggestedVideoId: 'nGJTWaaFdjc',
         creator: 'CodeWithHarry',
       },
       {
         stepNumber: 2,
         title: 'Step 2: Blind 75 LeetCode Questions Solved',
-        desc: 'Two pointers, sliding window, binary search, and linked lists.',
-        searchQuery: 'Blind 75 LeetCode NeetCode',
-        suggestedVideoId: '7bX9-1mP0qY',
+        desc: 'HashMaps, two pointers, sliding window, binary search, and linked lists.',
+        searchQuery: 'Two Sum Leetcode 1 HashMap Python NeetCode',
+        suggestedVideoId: 'KLlXCFG5TnA',
         creator: 'NeetCode',
       },
       {
         stepNumber: 3,
         title: 'Step 3: Dynamic Programming Patterns',
         desc: 'Memoization, tabulation, knapsack, and longest common subsequence.',
-        searchQuery: 'Dynamic Programming 7 Patterns NeetCode',
-        suggestedVideoId: '1mP0qY_7bX9',
+        searchQuery: 'Top 5 Dynamic Programming Patterns for Coding Interviews NeetCode',
+        suggestedVideoId: 'mBNrRy2_hVs',
         creator: 'NeetCode',
       },
       {
         stepNumber: 4,
         title: 'Step 4: Large Scale System Design Interview',
         desc: 'Load balancers, CDN, message queues, and database replication.',
-        searchQuery: 'System Design Interview ByteByteGo',
-        suggestedVideoId: '0qY7bX9_1mP',
+        searchQuery: 'Design Twitter System Design Interview NeetCode',
+        suggestedVideoId: 'o5n85GRKuzk',
         creator: 'NeetCode',
       },
     ],
@@ -304,34 +291,33 @@ const ROLE_ROADMAPS: RoleRoadmap[] = [
     id: 'security-appsec',
     title: 'Cybersecurity, SSO & Application Security',
     role: 'Security & Data',
-    icon: <Lock className="text-rose-400" size={20} />,
-    gradient: 'from-rose-600 via-red-700 to-slate-900',
-    badge: '🔒 Zero Trust',
+    icon: <Lock size={16} strokeWidth={1.75} />,
+    badge: 'Zero Trust',
     description: 'Build your own SSO, authentication with JWT, OAuth2, and understand modern cryptographic primitives.',
     steps: [
       {
         stepNumber: 1,
         title: 'Step 1: Build Your Own SSO & Auth Architecture',
         desc: 'Single Sign-On protocols, identity providers, and tokens.',
-        searchQuery: 'Build Your Own SSO Piyush Garg',
-        suggestedVideoId: '1aocCdimOo8',
+        searchQuery: 'Build Your Own SSO What is SSO Piyush Garg',
+        suggestedVideoId: 'JuyaVlK-kGQ',
         creator: 'Piyush Garg',
       },
       {
         stepNumber: 2,
         title: 'Step 2: How Passwords, Hashing & SHA256 Work',
         desc: 'Salting, bcrypt, rainbow tables, and cryptographic hashing.',
-        searchQuery: 'How passwords and hashing work Computerphile',
-        suggestedVideoId: '7U-RbOKanYs',
+        searchQuery: 'Hashing Algorithms and Security Computerphile',
+        suggestedVideoId: 'b4b8ktEV4Bg',
         creator: 'Computerphile',
       },
       {
         stepNumber: 3,
         title: 'Step 3: Public Key Encryption & RSA Basics',
         desc: 'Asymmetric encryption, prime numbers, and PKI infrastructure.',
-        searchQuery: 'Public key encryption and RSA Computerphile',
-        suggestedVideoId: 'jhXCTbFnK8o',
-        creator: 'Computerphile',
+        searchQuery: 'Public Key Cryptography RSA Encryption Art of the Problem',
+        suggestedVideoId: 'wXB-V_Keiu8',
+        creator: 'Art of the Problem',
       },
     ],
   },
@@ -392,63 +378,68 @@ export function AIRecommendations({
   // Topic Quick Filter Chips with live video counts
   const topicChips = useMemo(() => {
     return [
-      { id: 'all', label: 'All Topics', count: records.length, icon: '⚡' },
+      {
+        id: 'all',
+        label: 'All Topics',
+        count: records.length,
+        icon: <Zap size={13} strokeWidth={1.75} />,
+      },
       {
         id: 'agentic-ai',
-        label: '🤖 Agentic AI & LLMs',
+        label: 'Agentic AI & LLMs',
         filter: (r: ContentRecord) =>
           r.category.toLowerCase().includes('generative ai') ||
           (r.tags || []).some((t) => ['agentic ai', 'langchain', 'langgraph', 'llm', 'rag'].includes(t.toLowerCase())),
-        icon: '🤖',
+        icon: <Bot size={13} strokeWidth={1.75} />,
       },
       {
         id: 'machine-learning',
-        label: '🧠 Machine Learning',
+        label: 'Machine Learning',
         filter: (r: ContentRecord) =>
           r.category.toLowerCase().includes('machine learning') ||
           (r.domain || '').toLowerCase().includes('machine learning'),
-        icon: '🧠',
+        icon: <Brain size={13} strokeWidth={1.75} />,
       },
       {
         id: 'fullstack-web',
-        label: '🚀 Full-Stack & React',
+        label: 'Full-Stack & React',
         filter: (r: ContentRecord) =>
           (r.domain || '').toLowerCase().includes('web') ||
           r.category.toLowerCase().includes('frontend') ||
           r.category.toLowerCase().includes('full-stack'),
-        icon: '🚀',
+        icon: <Code2 size={13} strokeWidth={1.75} />,
       },
       {
         id: 'devops-docker',
-        label: '🐳 Docker & Kubernetes',
+        label: 'Docker & Kubernetes',
         filter: (r: ContentRecord) =>
           r.category.toLowerCase().includes('kubernetes') ||
           (r.tags || []).some((t) => ['docker', 'kubernetes', 'k8s', 'devops', 'cicd'].includes(t.toLowerCase())),
-        icon: '🐳',
+        icon: <Box size={13} strokeWidth={1.75} />,
       },
       {
         id: 'system-design',
-        label: '📐 System Design',
+        label: 'System Design',
         filter: (r: ContentRecord) =>
           r.category.toLowerCase().includes('distributed') ||
           (r.tags || []).some((t) => ['system design', 'distributed systems', 'architecture'].includes(t.toLowerCase())),
-        icon: '📐',
+        icon: <Layers size={13} strokeWidth={1.75} />,
       },
       {
         id: 'python',
-        label: '🐍 Python Mastery',
+        label: 'Python Mastery',
         filter: (r: ContentRecord) =>
           (r.tags || []).some((t) => t.toLowerCase() === 'python') ||
           r.category.toLowerCase().includes('python') ||
           r.title.toLowerCase().includes('python'),
-        icon: '🐍',
+        icon: <Terminal size={13} strokeWidth={1.75} />,
       },
       {
         id: 'dsa-leetcode',
-        label: '🏆 DSA & LeetCode',
+        label: 'DSA & LeetCode',
         filter: (r: ContentRecord) =>
           (r.tags || []).some((t) => ['dsa', 'leetcode', 'algorithms', 'blind 75'].includes(t.toLowerCase())),
-        icon: '🏆',
+        icon: <Star size={13} strokeWidth={1.75} />,
       },
     ];
   }, [records]);
@@ -740,133 +731,116 @@ export function AIRecommendations({
     desc: string;
     icon: React.ReactNode;
     tag: string;
-    activeClass: string;
-    inactiveClass: string;
   }[] = [
     {
       id: 'hybrid',
       label: 'Hybrid AI Engine',
       desc: 'Content + Affinity + Recency',
-      icon: <Zap size={18} className="text-indigo-500 dark:text-indigo-400" />,
-      tag: '⚡ 4-Layer Blend',
-      activeClass:
-        'bg-gradient-to-br from-indigo-600 via-purple-600 to-indigo-700 text-white shadow-xl shadow-indigo-500/30 border-indigo-400 ring-2 ring-indigo-400/30',
-      inactiveClass:
-        'bg-white dark:bg-gradient-to-br dark:from-indigo-950/40 dark:to-slate-900/60 border-indigo-200 dark:border-indigo-500/20 text-slate-700 dark:text-gray-300 hover:border-indigo-400 dark:hover:border-indigo-400/50 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/60 shadow-sm dark:shadow-none',
+      icon: <Zap size={16} strokeWidth={1.75} />,
+      tag: '4-Layer Blend',
     },
     {
       id: 'affinity',
       label: 'Category Affinity',
       desc: 'Discovers related tech graph',
-      icon: <LinkIcon size={18} className="text-cyan-500 dark:text-cyan-400" />,
-      tag: '🌐 Knowledge Graph',
-      activeClass:
-        'bg-gradient-to-br from-cyan-600 via-blue-600 to-teal-600 text-white shadow-xl shadow-cyan-500/30 border-cyan-400 ring-2 ring-cyan-400/30',
-      inactiveClass:
-        'bg-white dark:bg-gradient-to-br dark:from-cyan-950/40 dark:to-slate-900/60 border-cyan-200 dark:border-cyan-500/20 text-slate-700 dark:text-gray-300 hover:border-cyan-400 dark:hover:border-cyan-400/50 hover:bg-cyan-50/50 dark:hover:bg-cyan-950/60 shadow-sm dark:shadow-none',
+      icon: <LinkIcon size={16} strokeWidth={1.75} />,
+      tag: 'Knowledge Graph',
     },
     {
       id: 'collaborative',
       label: 'User Interactions',
       desc: 'Favors liked & saved topics',
-      icon: <Users size={18} className="text-pink-500 dark:text-pink-400" />,
-      tag: '❤️ Personalized',
-      activeClass:
-        'bg-gradient-to-br from-pink-600 via-rose-600 to-purple-600 text-white shadow-xl shadow-pink-500/30 border-pink-400 ring-2 ring-pink-400/30',
-      inactiveClass:
-        'bg-white dark:bg-gradient-to-br dark:from-pink-950/40 dark:to-slate-900/60 border-pink-200 dark:border-pink-500/20 text-slate-700 dark:text-gray-300 hover:border-pink-400 dark:hover:border-pink-400/50 hover:bg-pink-50/50 dark:hover:bg-pink-950/60 shadow-sm dark:shadow-none',
+      icon: <Users size={16} strokeWidth={1.75} />,
+      tag: 'Personalized',
     },
     {
       id: 'trending',
       label: 'Trending & Views',
       desc: 'High views & momentum',
-      icon: <Flame size={18} className="text-amber-500 dark:text-amber-400" />,
-      tag: '🔥 High Velocity',
-      activeClass:
-        'bg-gradient-to-br from-amber-600 via-orange-600 to-red-600 text-white shadow-xl shadow-amber-500/30 border-amber-400 ring-2 ring-amber-400/30',
-      inactiveClass:
-        'bg-white dark:bg-gradient-to-br dark:from-amber-950/40 dark:to-slate-900/60 border-amber-200 dark:border-amber-500/20 text-slate-700 dark:text-gray-300 hover:border-amber-400 dark:hover:border-amber-400/50 hover:bg-amber-50/50 dark:hover:bg-amber-950/60 shadow-sm dark:shadow-none',
+      icon: <Flame size={16} strokeWidth={1.75} />,
+      tag: 'High Velocity',
     },
   ];
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
+    <div className="space-y-5 max-w-7xl mx-auto">
       {/* Header & Controls Bar */}
-      <div className="relative z-30 flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-3xl bg-gradient-to-r from-indigo-50 via-purple-50/80 to-white dark:from-indigo-950/60 dark:via-purple-950/40 dark:to-slate-950/70 border border-indigo-200 dark:border-indigo-500/30 backdrop-blur-xl shadow-lg dark:shadow-2xl">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 sm:p-5 rounded-lg bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-white/[0.08]">
         <div>
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-emerald-500 via-teal-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-emerald-500/30">
-              <Sparkles size={24} className="text-white animate-pulse" />
+            <div className="w-9 h-9 rounded-md bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] flex items-center justify-center text-[#0D99FF] shrink-0">
+              <Sparkles size={18} strokeWidth={1.75} />
             </div>
             <div>
-              <h2 className="text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-slate-900 via-indigo-800 to-purple-800 dark:from-white dark:via-indigo-100 dark:to-purple-200">
+              <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
                 Topic-Wise Custom Recommendations
               </h2>
-              <p className="text-xs text-indigo-700 dark:text-indigo-200/90 mt-0.5">
-                Curated Software Developer & AI/ML Masterclasses • 100% Ad-Free In-Portal Stream • Zero Redirection
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                Curated Software Developer &amp; AI/ML Masterclasses · 100% Ad-Free In-Portal Stream · Zero Redirection
               </p>
             </div>
           </div>
         </div>
 
         {/* View Mode Switcher Pills */}
-        <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-100 dark:bg-black/60 border border-slate-200 dark:border-white/10 shrink-0 self-start md:self-auto flex-wrap">
+        <div className="flex items-center gap-1 p-1 rounded-lg bg-zinc-100 dark:bg-[#141417] border border-zinc-200 dark:border-white/[0.08] shrink-0 self-start md:self-auto flex-wrap">
           <button
             onClick={() => setActiveMainTab('roadmaps')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
               activeMainTab === 'roadmaps'
-                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md'
-                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
+                ? 'bg-[#0D99FF] text-white'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-white dark:hover:bg-[#202026]'
             }`}
           >
-            <GraduationCap size={14} />
+            <GraduationCap size={14} strokeWidth={1.75} />
             <span>Role Roadmaps</span>
           </button>
 
           <button
             onClick={() => setActiveMainTab('groq')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
               activeMainTab === 'groq'
-                ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white shadow-md'
-                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
+                ? 'bg-[#0D99FF] text-white'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-white dark:hover:bg-[#202026]'
             }`}
           >
-            <Bot size={14} className={activeMainTab === 'groq' ? 'text-pink-200' : 'text-pink-600 dark:text-pink-300'} />
+            <Bot size={14} strokeWidth={1.75} />
             <span>Groq AI Live Curation</span>
           </button>
 
           <button
             onClick={() => setActiveMainTab('feed')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
               activeMainTab === 'feed'
-                ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-md'
-                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
+                ? 'bg-[#0D99FF] text-white'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-white dark:hover:bg-[#202026]'
             }`}
           >
-            <Zap size={14} />
+            <Zap size={14} strokeWidth={1.75} />
             <span>Algorithmic Feed</span>
           </button>
         </div>
       </div>
 
-      {/* Quick Topic Filter Chips (Live counts across all 220+ videos) */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
+      {/* Quick Topic Filter Chips */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
         {chipsWithCounts.map((chip) => {
           const isSelected = selectedTopicChip === chip.id;
           return (
             <button
               key={chip.id}
               onClick={() => setSelectedTopicChip(chip.id)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 border cursor-pointer ${
+              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 border cursor-pointer ${
                 isSelected
-                  ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white border-emerald-400 shadow-md shadow-emerald-500/20'
-                  : 'bg-white dark:bg-white/5 hover:bg-slate-50 dark:hover:bg-white/10 text-slate-700 dark:text-gray-300 border-slate-200 dark:border-white/10 hover:border-emerald-400/50 dark:hover:border-emerald-400/40'
+                  ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
+                  : 'bg-white dark:bg-[#18181C] hover:bg-zinc-50 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50'
               }`}
             >
+              <span className={isSelected ? 'text-white' : 'text-zinc-500 dark:text-zinc-400'}>{chip.icon}</span>
               <span>{chip.label}</span>
               <span
-                className={`text-[10px] font-mono px-1.5 py-0.2 rounded-md ${
-                  isSelected ? 'bg-black/30 text-white font-extrabold' : 'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-gray-400'
+                className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${
+                  isSelected ? 'bg-black/20 text-white' : 'bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-400'
                 }`}
               >
                 {chip.count}
@@ -878,7 +852,7 @@ export function AIRecommendations({
 
       {/* VIEW 1: Role Roadmaps */}
       {activeMainTab === 'roadmaps' && (
-        <div className="space-y-6 animate-in fade-in duration-200">
+        <div className="space-y-4">
           {/* Roadmap Selector Tabs */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             {ROLE_ROADMAPS.map((rm) => {
@@ -887,24 +861,38 @@ export function AIRecommendations({
                 <button
                   key={rm.id}
                   onClick={() => setSelectedRoadmapId(rm.id)}
-                  className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between ${
+                  className={`p-3.5 rounded-lg border text-left transition-colors cursor-pointer flex flex-col justify-between ${
                     isSelected
-                      ? `bg-gradient-to-br ${rm.gradient} border-white/30 text-white shadow-xl shadow-indigo-500/20 ring-2 ring-emerald-400/40`
-                      : 'bg-white dark:bg-slate-900/60 border-slate-200 dark:border-white/10 text-slate-700 dark:text-gray-300 hover:border-indigo-300 dark:hover:border-white/20 hover:bg-slate-50 dark:hover:bg-slate-900/90 shadow-sm dark:shadow-none'
+                      ? 'bg-[#0D99FF] border-[#0D99FF] text-white'
+                      : 'bg-white dark:bg-[#18181C] border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:border-[#0D99FF]/50 hover:bg-zinc-50 dark:hover:bg-[#202026]'
                   }`}
                 >
                   <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${isSelected ? 'bg-black/40' : 'bg-slate-100 dark:bg-black/40'}`}>
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <div
+                        className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
+                          isSelected
+                            ? 'bg-black/20 text-white'
+                            : 'bg-zinc-100 dark:bg-[#202026] text-[#0D99FF] border border-zinc-200 dark:border-white/[0.08]'
+                        }`}
+                      >
                         {rm.icon}
                       </div>
-                      <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-md ${isSelected ? 'bg-black/40 text-emerald-300' : 'bg-emerald-50 dark:bg-black/40 text-emerald-700 dark:text-emerald-300'}`}>
+                      <span
+                        className={`text-[10px] font-medium px-1.5 py-0.5 rounded truncate ${
+                          isSelected
+                            ? 'bg-black/20 text-white'
+                            : 'bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-white/[0.08]'
+                        }`}
+                      >
                         {rm.badge}
                       </span>
                     </div>
-                    <div className={`text-xs font-bold leading-tight ${isSelected ? 'text-white' : 'text-slate-900 dark:text-white'}`}>{rm.title}</div>
+                    <div className={`text-xs font-semibold leading-snug ${isSelected ? 'text-white' : 'text-zinc-900 dark:text-zinc-100'}`}>
+                      {rm.title}
+                    </div>
                   </div>
-                  <div className={`text-[10px] mt-2 font-medium ${isSelected ? 'text-white/90' : 'text-slate-600 dark:text-gray-300'}`}>
+                  <div className={`text-[11px] mt-2 font-medium ${isSelected ? 'text-white/90' : 'text-zinc-500 dark:text-zinc-400'}`}>
                     {rm.steps.length} Sequential Steps
                   </div>
                 </button>
@@ -913,44 +901,44 @@ export function AIRecommendations({
           </div>
 
           {/* Active Roadmap Detailed Curriculum Shelf */}
-          <div className="p-6 rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/80 backdrop-blur-xl shadow-lg dark:shadow-2xl">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 mb-5 border-b border-slate-200 dark:border-white/10">
+          <div className="p-5 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-4 border-b border-zinc-200 dark:border-white/[0.08]">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 text-[10px] font-extrabold uppercase">
+                  <span className="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#202026] text-[#0D99FF] border border-zinc-200 dark:border-white/[0.08] text-[11px] font-medium">
                     Step-by-Step Curriculum
                   </span>
-                  <span className="text-xs text-slate-600 dark:text-gray-400 font-medium">Curated for 100% In-Portal Streaming</span>
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400 font-medium">Curated for 100% In-Portal Streaming</span>
                 </div>
-                <h3 className="text-xl font-black text-slate-900 dark:text-white mt-1">{selectedRoadmap.title}</h3>
-                <p className="text-xs text-slate-600 dark:text-gray-300 mt-0.5 max-w-2xl">{selectedRoadmap.description}</p>
+                <h3 className="text-base sm:text-lg font-semibold text-zinc-900 dark:text-zinc-100 mt-1.5">{selectedRoadmap.title}</h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 max-w-2xl">{selectedRoadmap.description}</p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   onClick={() => {
                     setActiveMainTab('groq');
                     setGroqGoal(`I want to master ${selectedRoadmap.title} with step-by-step masterclasses`);
                     handleTriggerGroqCurate(`I want to master ${selectedRoadmap.title} with step-by-step masterclasses`);
                   }}
-                  className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1.5 transition-colors shadow cursor-pointer"
+                  className="px-3.5 py-2 rounded-md bg-zinc-900 dark:bg-[#202026] hover:bg-zinc-800 dark:hover:bg-[#2A2A32] border border-zinc-900 dark:border-white/[0.08] text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  <Bot size={13} />
+                  <Bot size={13} strokeWidth={1.75} />
                   <span>Ask Groq to Personalize</span>
                 </button>
               </div>
             </div>
 
             {roadmapStepError && (
-              <div className="mb-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-500/40 text-xs text-rose-800 dark:text-rose-200 flex items-center justify-between gap-2">
+              <div className="mb-4 p-3 rounded-md bg-rose-500/10 border border-rose-500/25 text-xs text-rose-600 dark:text-rose-400 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <AlertCircle size={15} className="text-rose-600 dark:text-rose-400 shrink-0" />
+                  <AlertCircle size={15} className="shrink-0" />
                   <span>{roadmapStepError}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setRoadmapStepError(null)}
-                  className="text-rose-700 dark:text-rose-300 font-semibold hover:underline cursor-pointer"
+                  className="font-medium hover:underline cursor-pointer"
                 >
                   Dismiss
                 </button>
@@ -958,7 +946,7 @@ export function AIRecommendations({
             )}
 
             {/* Curriculum Step Cards */}
-            <div className="space-y-4">
+            <div className="space-y-3">
               {selectedRoadmap.steps.map((st) => {
                 const stepKey = `${selectedRoadmap.id}-${st.stepNumber}`;
                 const matchedRecord = findRoadmapStepMatch(st, stepKey);
@@ -967,30 +955,30 @@ export function AIRecommendations({
                 return (
                   <div
                     key={st.stepNumber}
-                    className="p-4 rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-black/40 hover:border-emerald-500/40 hover:bg-emerald-50/40 dark:hover:bg-black/60 transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 group"
+                    className="p-3.5 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#141417] hover:border-[#0D99FF]/50 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-3 group"
                   >
-                    <div className="flex items-start gap-4">
-                      <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 font-extrabold flex items-center justify-center shrink-0 text-sm">
+                    <div className="flex items-start gap-3.5">
+                      <div className="w-9 h-9 rounded-md bg-white dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-[#0D99FF] font-semibold font-mono flex items-center justify-center shrink-0 text-xs">
                         #{st.stepNumber}
                       </div>
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
-                          <h4 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-emerald-700 dark:group-hover:text-emerald-300 transition-colors">
+                          <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 group-hover:text-[#0D99FF] transition-colors">
                             {st.title}
                           </h4>
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-200 dark:bg-white/10 text-slate-700 dark:text-gray-300">
+                          <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-zinc-600 dark:text-zinc-300">
                             {matchedRecord ? matchedRecord.channel : st.creator}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-600 dark:text-gray-400 mt-1">{st.desc}</p>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">{st.desc}</p>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 shrink-0 self-end md:self-auto">
+                    <div className="flex items-center gap-2 shrink-0 self-end md:self-auto">
                       <button
                         onClick={() => handlePlayRoadmapStep(st, stepKey, matchedRecord)}
                         disabled={isResolving}
-                        className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-60 text-white font-bold text-xs flex items-center gap-1.5 shadow-lg shadow-emerald-600/20 transition-all cursor-pointer"
+                        className="px-3.5 py-2 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] disabled:opacity-60 text-white font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
                         title="Stream masterclass ad-free inside website"
                       >
                         {isResolving ? (
@@ -1016,35 +1004,35 @@ export function AIRecommendations({
 
       {/* VIEW 2: Groq AI Live Curation */}
       {activeMainTab === 'groq' && (
-        <div className="space-y-6 animate-in fade-in duration-200">
-          <div className="p-6 rounded-3xl border border-purple-200 dark:border-purple-500/30 bg-gradient-to-b from-purple-50 via-white to-slate-50 dark:from-purple-950/40 dark:via-slate-900/80 dark:to-slate-950/90 backdrop-blur-xl shadow-lg dark:shadow-2xl">
+        <div className="space-y-4">
+          <div className="p-5 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C]">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-purple-100 dark:bg-purple-600/30 border border-purple-300 dark:border-purple-400/40 flex items-center justify-center">
-                  <Bot size={20} className="text-purple-700 dark:text-purple-300" />
+                <div className="w-9 h-9 rounded-md bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] flex items-center justify-center text-[#0D99FF]">
+                  <Bot size={18} strokeWidth={1.75} />
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                  <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2 flex-wrap">
                     <span>Groq AI Real-Time Assistant</span>
-                    <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-500/30">
-                      qwen-3.8-27b
+                    <span className="text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#202026] text-[#0D99FF] border border-zinc-200 dark:border-white/[0.08]">
+                      qwen/qwen3.8-27b
                     </span>
                   </h3>
-                  <p className="text-xs text-purple-700 dark:text-purple-200/70">
-                    Type your specific career goal, role, or topic to generate an exact curriculum from the 220+ video catalog.
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Type your specific career goal, role, or topic to generate an exact curriculum from the catalog.
                   </p>
                 </div>
               </div>
             </div>
 
             {/* Quick Prompt Preset Chips */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-3 scrollbar-none text-xs">
-              <span className="text-slate-600 dark:text-gray-400 font-semibold shrink-0">Quick Goals:</span>
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-3 scrollbar-none text-xs">
+              <span className="text-zinc-500 dark:text-zinc-400 font-medium shrink-0">Quick Goals:</span>
               {[
-                '⚡ Krish Naik Agentic AI, WorkIQ & RAG Masterclass',
-                '💻 Full-Stack Software Engineer with React 19 & FastAPI',
-                '🐳 Docker, Kubernetes & Production DevOps SRE',
-                '🧠 FAANG System Design & Blind 75 LeetCode DSA',
+                'Krish Naik Agentic AI, WorkIQ & RAG Masterclass',
+                'Full-Stack Software Engineer with React 19 & FastAPI',
+                'Docker, Kubernetes & Production DevOps SRE',
+                'FAANG System Design & Blind 75 LeetCode DSA',
               ].map((preset) => (
                 <button
                   key={preset}
@@ -1052,7 +1040,7 @@ export function AIRecommendations({
                     setGroqGoal(preset);
                     handleTriggerGroqCurate(preset);
                   }}
-                  className="px-3 py-1 rounded-xl bg-white dark:bg-white/5 hover:bg-purple-50 dark:hover:bg-purple-600/30 border border-slate-200 dark:border-white/10 hover:border-purple-400/60 dark:hover:border-purple-400/40 text-slate-700 dark:text-gray-300 hover:text-purple-900 dark:hover:text-white transition-colors shrink-0 cursor-pointer"
+                  className="px-2.5 py-1 rounded-md bg-zinc-100 dark:bg-[#202026] hover:border-[#0D99FF]/50 border border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors shrink-0 cursor-pointer"
                 >
                   {preset}
                 </button>
@@ -1060,7 +1048,7 @@ export function AIRecommendations({
             </div>
 
             {/* Input Form */}
-            <div className="flex flex-col sm:flex-row items-stretch gap-2.5">
+            <div className="flex flex-col sm:flex-row items-stretch gap-2">
               <input
                 type="text"
                 value={groqGoal}
@@ -1069,21 +1057,21 @@ export function AIRecommendations({
                   if (e.key === 'Enter') handleTriggerGroqCurate();
                 }}
                 placeholder="E.g., I want to master AI Agents and LangChain with Krish Naik..."
-                className="flex-1 px-4 py-3 rounded-2xl bg-white dark:bg-black/60 border border-slate-300 dark:border-white/15 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-purple-500 shadow-inner"
+                className="flex-1 px-3.5 py-2.5 rounded-md bg-zinc-50 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-[#0D99FF]"
               />
               <button
                 onClick={() => handleTriggerGroqCurate()}
                 disabled={groqLoading}
-                className="px-6 py-3 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-purple-600/30 transition-all cursor-pointer shrink-0 disabled:opacity-50"
+                className="px-5 py-2.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white font-medium text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
               >
                 {groqLoading ? (
                   <>
-                    <Loader2 size={16} className="animate-spin" />
+                    <Loader2 size={15} className="animate-spin" />
                     <span>Curating with Groq...</span>
                   </>
                 ) : (
                   <>
-                    <Sparkles size={16} />
+                    <Sparkles size={15} />
                     <span>Generate AI Path</span>
                   </>
                 )}
@@ -1094,13 +1082,13 @@ export function AIRecommendations({
             {groqError && (
               <div
                 role="alert"
-                className="mt-4 p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-500/40 text-xs text-rose-900 dark:text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="mt-4 p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-xs text-rose-700 dark:text-rose-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="flex items-start gap-2.5">
-                  <AlertCircle size={16} className="text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                  <AlertCircle size={15} className="text-[#EF4444] shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-bold text-rose-900 dark:text-white">Groq Curation Unavailable</p>
-                    <p className="text-rose-700 dark:text-rose-200/90 mt-0.5">{groqError}</p>
+                    <p className="font-semibold text-zinc-900 dark:text-zinc-100">Groq Curation Unavailable</p>
+                    <p className="mt-0.5">{groqError}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
@@ -1108,7 +1096,7 @@ export function AIRecommendations({
                     type="button"
                     onClick={() => handleTriggerGroqCurate(lastGroqPrompt || groqGoal)}
                     disabled={groqLoading}
-                    className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-3 py-1.5 rounded-md bg-[#EF4444] hover:bg-rose-600 disabled:opacity-50 text-white font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <RotateCcw size={12} />
                     <span>Retry</span>
@@ -1116,7 +1104,7 @@ export function AIRecommendations({
                   <button
                     type="button"
                     onClick={() => setGroqError(null)}
-                    className="px-2.5 py-1.5 rounded-xl bg-rose-100 dark:bg-white/10 hover:bg-rose-200 dark:hover:bg-white/20 text-rose-800 dark:text-rose-200 font-semibold text-xs transition-colors cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-md bg-zinc-200 dark:bg-[#202026] text-zinc-800 dark:text-zinc-200 font-medium text-xs transition-colors cursor-pointer"
                   >
                     Dismiss
                   </button>
@@ -1126,26 +1114,27 @@ export function AIRecommendations({
 
             {/* Groq Result Display */}
             {groqResult && (
-              <div className="mt-6 pt-6 border-t border-slate-200 dark:border-white/10 space-y-4 animate-in fade-in duration-300">
+              <div className="mt-5 pt-5 border-t border-zinc-200 dark:border-white/[0.08] space-y-4">
                 {/* Persona Summary Banner */}
-                <div className="p-4 rounded-2xl bg-purple-50 dark:bg-purple-900/30 border border-purple-200 dark:border-purple-500/30 text-xs text-purple-900 dark:text-purple-200 leading-relaxed flex items-start gap-3">
-                  <Sparkles size={18} className="text-purple-600 dark:text-purple-400 shrink-0 mt-0.5" />
+                <div className="p-3.5 rounded-lg bg-zinc-50 dark:bg-[#141417] border border-zinc-200 dark:border-white/[0.08] text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed flex items-start gap-2.5">
+                  <Sparkles size={16} className="text-[#0D99FF] shrink-0 mt-0.5" />
                   <div>
-                    <span className="font-extrabold text-slate-900 dark:text-white">AI Curriculum Rationale: </span>
+                    <span className="font-semibold text-zinc-900 dark:text-zinc-100">AI Curriculum Rationale: </span>
                     {groqResult.personaSummary}
                   </div>
                 </div>
 
                 {/* Key Skills */}
                 {groqResult.topRoleSkills && groqResult.topRoleSkills.length > 0 && (
-                  <div className="flex items-center gap-2 flex-wrap text-xs">
-                    <span className="text-slate-600 dark:text-gray-400 font-semibold">Key Competencies:</span>
+                  <div className="flex items-center gap-1.5 flex-wrap text-xs">
+                    <span className="text-zinc-500 dark:text-zinc-400 font-medium">Key Competencies:</span>
                     {groqResult.topRoleSkills.map((sk) => (
                       <span
                         key={sk}
-                        className="px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 font-semibold"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#10B981]/10 text-[#10B981] border border-[#10B981]/25 font-medium text-[11px]"
                       >
-                        ✓ {sk}
+                        <Check size={11} />
+                        {sk}
                       </span>
                     ))}
                   </div>
@@ -1179,14 +1168,14 @@ export function AIRecommendations({
                     return (
                       <div
                         key={gr.videoId + gr.rank}
-                        className="p-4 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/80 hover:border-purple-400/50 transition-all flex flex-col justify-between shadow-sm dark:shadow-none"
+                        className="p-3.5 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#141417] hover:border-[#0D99FF]/50 transition-colors flex flex-col justify-between"
                       >
                         <div>
                           <div className="flex items-center justify-between mb-2">
-                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-purple-50 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-500/30">
+                            <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#202026] text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-white/[0.08]">
                               {gr.curriculumStep || `Step ${gr.rank}`}
                             </span>
-                            <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                            <span className="text-[10px] font-mono font-medium text-[#10B981]">
                               {gr.relevanceScore}% Match
                             </span>
                           </div>
@@ -1202,35 +1191,35 @@ export function AIRecommendations({
                                 playGroqMatch();
                               }
                             }}
-                            className="relative w-full h-32 rounded-xl bg-black overflow-hidden mb-2.5 cursor-pointer shadow group/thumb focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                            className="relative w-full h-32 rounded-md bg-black overflow-hidden mb-2.5 cursor-pointer group/thumb focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
                           >
                             <img
                               src={getVideoThumbnail(matched)}
                               alt={matched.title}
                               onError={(e) => handleThumbnailError(e, matched.videoId)}
-                              className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform"
+                              className="w-full h-full object-cover"
                             />
-                            <div className="absolute inset-0 bg-black/20 group-hover/thumb:bg-black/0 transition-colors" />
+                            <div className="absolute inset-0 bg-black/0 group-hover/thumb:bg-black/25 transition-colors" />
                             <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover/thumb:opacity-100 transition-opacity">
-                              <div className="w-10 h-10 rounded-full bg-emerald-500 text-black flex items-center justify-center font-bold">
-                                <Play size={16} fill="black" className="ml-0.5" />
+                              <div className="w-9 h-9 rounded-full bg-[#0D99FF] text-white flex items-center justify-center">
+                                <Play size={15} fill="white" className="ml-0.5" />
                               </div>
                             </div>
                           </div>
 
-                          <h4 className="text-xs font-bold text-slate-900 dark:text-white line-clamp-2 mb-1">{matched.title}</h4>
-                          <p className="text-[11px] text-slate-600 dark:text-gray-400 mb-2">{matched.channel}</p>
-                          <p className="text-[11px] text-purple-700 dark:text-purple-200/80 italic line-clamp-2">{gr.reason}</p>
+                          <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 line-clamp-2 mb-1">{matched.title}</h4>
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-2">{matched.channel}</p>
+                          <p className="text-[11px] text-zinc-600 dark:text-zinc-300 italic line-clamp-2">{gr.reason}</p>
                         </div>
 
-                        <div className="mt-3 pt-3 border-t border-slate-100 dark:border-white/10 flex items-center justify-between">
-                          <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                        <div className="mt-3 pt-3 border-t border-zinc-200 dark:border-white/[0.06] flex items-center justify-between">
+                          <span className="text-[10px] text-[#10B981] font-medium flex items-center gap-1">
                             <ShieldCheck size={12} />
                             Ad-Free
                           </span>
                           <button
                             onClick={playGroqMatch}
-                            className="px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
+                            className="px-3 py-1 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white font-medium text-xs flex items-center gap-1 transition-colors cursor-pointer"
                           >
                             <Play size={11} fill="white" />
                             <span>Play on Website</span>
@@ -1248,33 +1237,45 @@ export function AIRecommendations({
 
       {/* VIEW 3: Algorithmic Feed */}
       {activeMainTab === 'feed' && (
-        <div className="space-y-6 animate-in fade-in duration-200">
+        <div className="space-y-4">
           {/* Strategy Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {strategies.map((strat) => {
               const isActive = strategy === strat.id;
               return (
                 <button
                   key={strat.id}
                   onClick={() => setStrategy(strat.id)}
-                  className={`p-4 rounded-2xl border text-left transition-all duration-200 relative overflow-hidden cursor-pointer ${
-                    isActive ? strat.activeClass : strat.inactiveClass
+                  className={`p-3.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-[#0D99FF] border-[#0D99FF] text-white'
+                      : 'bg-white dark:bg-[#18181C] border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:border-[#0D99FF]/50 hover:bg-zinc-50 dark:hover:bg-[#202026]'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-2">
-                    <div className={`w-8 h-8 rounded-lg backdrop-blur-md flex items-center justify-center ${isActive ? 'bg-black/30' : 'bg-slate-100 dark:bg-black/30'}`}>
+                    <div
+                      className={`w-8 h-8 rounded-md flex items-center justify-center ${
+                        isActive
+                          ? 'bg-black/20 text-white'
+                          : 'bg-zinc-100 dark:bg-[#202026] text-[#0D99FF] border border-zinc-200 dark:border-white/[0.08]'
+                      }`}
+                    >
                       {strat.icon}
                     </div>
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        isActive ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-gray-300'
+                      className={`text-[10px] font-medium px-2 py-0.5 rounded-md ${
+                        isActive
+                          ? 'bg-black/20 text-white'
+                          : 'bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-white/[0.08]'
                       }`}
                     >
                       {strat.tag}
                     </span>
                   </div>
-                  <div className={`text-sm font-bold tracking-tight ${isActive ? 'text-white' : 'text-slate-900 dark:text-white'}`}>{strat.label}</div>
-                  <div className={`text-xs mt-1 ${isActive ? 'text-white/80' : 'text-slate-600 dark:text-gray-400'}`}>
+                  <div className={`text-sm font-semibold tracking-tight ${isActive ? 'text-white' : 'text-zinc-900 dark:text-zinc-100'}`}>
+                    {strat.label}
+                  </div>
+                  <div className={`text-xs mt-1 ${isActive ? 'text-white/90' : 'text-zinc-500 dark:text-zinc-400'}`}>
                     {strat.desc}
                   </div>
                 </button>
@@ -1299,24 +1300,24 @@ export function AIRecommendations({
       <div className="pt-2">
         <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
           <div className="flex items-center gap-2">
-            <Star size={18} className="text-amber-500 dark:text-amber-400 fill-amber-500 dark:fill-amber-400" />
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+            <Star size={16} className="text-[#F59E0B] fill-[#F59E0B]" />
+            <h3 className="text-sm sm:text-base font-semibold text-zinc-900 dark:text-zinc-100">
               {selectedTopicChip === 'all'
                 ? `Curated Masterclasses (${recommendations.length} results)`
                 : `${chipsWithCounts.find((c) => c.id === selectedTopicChip)?.label} (${recommendations.length} results)`}
             </h3>
           </div>
-          <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20">
+          <span className="text-xs font-medium text-[#10B981] flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-100 dark:bg-[#18181C] border border-zinc-200 dark:border-white/[0.08]">
             <ShieldCheck size={13} />
             Plays Ad-Free Inside Website
           </span>
         </div>
 
         {recommendations.length === 0 ? (
-          <div className="text-center py-16 border border-dashed border-indigo-300 dark:border-indigo-500/30 rounded-3xl bg-indigo-50/50 dark:bg-indigo-950/10 backdrop-blur-xl space-y-3">
-            <Compass size={36} className="mx-auto text-indigo-500 dark:text-indigo-400" />
-            <p className="text-base font-bold text-slate-900 dark:text-white">Showing latest available masterclasses for this filter</p>
-            <p className="text-xs text-slate-600 dark:text-gray-400 max-w-md mx-auto">
+          <div className="text-center py-14 border border-dashed border-zinc-300 dark:border-white/[0.12] rounded-lg bg-white dark:bg-[#18181C] space-y-3">
+            <Compass size={32} className="mx-auto text-[#0D99FF]" />
+            <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Showing latest available masterclasses for this filter</p>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-md mx-auto">
               Reset your date filter to view the entire authentic catalog across all 57 categories.
             </p>
             <button
@@ -1326,13 +1327,13 @@ export function AIRecommendations({
                 setSelectedSubcategoryId(undefined);
                 setDateFilter({ preset: 'all', recencyWeight: 0.6 });
               }}
-              className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-lg shadow-emerald-500/30 transition-all cursor-pointer"
+              className="px-4 py-2 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-xs font-medium transition-colors cursor-pointer"
             >
-              Reset Filters & Show All {records.length} Videos
+              Reset Filters &amp; Show All {records.length} Videos
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {recommendations.map((rec) => {
               const isLiked = likedVideoIds.has(rec.videoId);
               const isSaved = savedVideoIds.has(rec.videoId);
@@ -1344,15 +1345,15 @@ export function AIRecommendations({
               return (
                 <div
                   key={rec.id}
-                  className="group rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/80 hover:bg-slate-50/70 dark:hover:bg-slate-900/95 hover:border-emerald-500/50 dark:hover:border-emerald-400/50 hover:shadow-2xl hover:shadow-emerald-500/10 transition-all duration-300 p-4 flex flex-col justify-between backdrop-blur-xl shadow-sm dark:shadow-none"
+                  className="group rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] hover:border-[#0D99FF]/50 transition-colors p-3.5 flex flex-col justify-between"
                 >
                   <div>
                     {/* Top Badges */}
-                    <div className="flex items-center justify-between gap-2 mb-3">
-                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-gradient-to-r from-indigo-50 to-purple-50 dark:from-indigo-500/20 dark:to-purple-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 truncate">
+                    <div className="flex items-center justify-between gap-2 mb-2.5">
+                      <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#202026] text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-white/[0.08] truncate">
                         {rec.domain || 'Software Dev'}
                       </span>
-                      <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/30 shrink-0">
+                      <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded-md bg-[#10B981]/10 text-[#10B981] border border-[#10B981]/25 shrink-0">
                         {rec.score}% Match
                       </span>
                     </div>
@@ -1369,96 +1370,96 @@ export function AIRecommendations({
                           triggerPlay();
                         }
                       }}
-                      className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded-2xl"
+                      className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF] rounded-md"
                       title="Play video ad-free on website"
                     >
-                      <div className="block relative w-full h-44 rounded-2xl bg-black/60 overflow-hidden mb-3 group/thumb shadow-md">
+                      <div className="block relative w-full h-44 rounded-md bg-black overflow-hidden mb-3 group/thumb">
                         <img
                           src={getVideoThumbnail(rec)}
                           alt={rec.title}
                           loading="lazy"
                           decoding="async"
                           onError={(e) => handleThumbnailError(e, rec.videoId)}
-                          className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-300"
+                          className="w-full h-full object-cover"
                         />
-                        <div className="absolute inset-0 bg-black/25 group-hover/thumb:bg-black/0 transition-colors" />
+                        <div className="absolute inset-0 bg-black/0 group-hover/thumb:bg-black/25 transition-colors" />
                         <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover/thumb:opacity-100 transition-opacity">
-                          <div className="w-12 h-12 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-xl transform scale-90 group-hover/thumb:scale-100 transition-transform font-bold">
-                            <Play size={20} fill="black" className="ml-0.5" />
+                          <div className="w-10 h-10 rounded-full bg-[#0D99FF] text-white flex items-center justify-center">
+                            <Play size={16} fill="white" className="ml-0.5" />
                           </div>
                         </div>
 
                         {/* Duration Tag */}
                         {rec.duration && (
-                          <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-black/85 text-[10px] font-mono font-bold text-white shadow">
+                          <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/85 text-[10px] font-mono text-white">
                             {formatDuration(rec.duration)}
                           </span>
                         )}
                       </div>
 
                       <div className="block group/title">
-                        <h4 className="text-sm font-bold line-clamp-2 text-slate-900 dark:text-white group-hover/title:text-emerald-600 dark:group-hover/title:text-emerald-300 transition-colors mb-1.5 leading-snug">
+                        <h4 className="text-sm font-semibold line-clamp-2 text-zinc-900 dark:text-zinc-100 group-hover/title:text-[#0D99FF] transition-colors mb-1 leading-snug">
                           {rec.title}
                         </h4>
-                        <p className="text-xs text-indigo-600 dark:text-indigo-200/80 mb-2.5 truncate font-medium">{rec.channel}</p>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-2.5 truncate font-medium">{rec.channel}</p>
                       </div>
                     </div>
 
                     {/* Subcategory & Stats */}
-                    <div className="flex items-center gap-2 flex-wrap mb-3 text-[10px] text-slate-600 dark:text-gray-400">
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-gray-200 font-mono font-semibold">
+                    <div className="flex items-center gap-2 flex-wrap mb-3 text-[10px] text-zinc-500 dark:text-zinc-400">
+                      <span className="px-2 py-0.5 rounded bg-zinc-100 dark:bg-[#202026] text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-white/[0.08] font-mono font-medium">
                         #{rec.subcategoryId || 1} {rec.category}
                       </span>
                       {rec.viewCount && (
-                        <span className="flex items-center gap-1 font-medium text-slate-600 dark:text-gray-300">
-                          <Eye size={11} className="text-cyan-600 dark:text-cyan-400" />
+                        <span className="flex items-center gap-1 font-medium text-zinc-600 dark:text-zinc-300">
+                          <Eye size={11} className="text-[#0D99FF]" />
                           {rec.viewCount.toLocaleString()}
                         </span>
                       )}
-                      <span className="flex items-center gap-1 font-medium text-slate-600 dark:text-gray-300">
-                        <Clock size={11} className="text-amber-600 dark:text-amber-400" />
+                      <span className="flex items-center gap-1 font-medium text-zinc-600 dark:text-zinc-300">
+                        <Clock size={11} className="text-[#F59E0B]" />
                         {new Date(rec.timestamp).toLocaleDateString()}
                       </span>
                     </div>
 
                     {/* Explainability Reason Tag */}
-                    <div className="p-2.5 rounded-xl bg-gradient-to-r from-indigo-50 to-purple-50 dark:from-indigo-950/60 dark:to-purple-950/40 border border-indigo-200 dark:border-indigo-500/20 text-[11px] text-slate-700 dark:text-gray-300 leading-snug mb-3">
-                      <span className="text-emerald-700 dark:text-emerald-400 font-bold">Why:</span> {rec.reason}
+                    <div className="p-2.5 rounded-md bg-zinc-50 dark:bg-[#141417] border border-zinc-200 dark:border-white/[0.08] text-[11px] text-zinc-700 dark:text-zinc-300 leading-snug mb-3">
+                      <span className="text-[#0D99FF] font-semibold">Why:</span> {rec.reason}
                     </div>
                   </div>
 
                   {/* Interactive Action Bar */}
-                  <div className="pt-3 border-t border-slate-100 dark:border-white/10 flex items-center justify-between">
+                  <div className="pt-3 border-t border-zinc-100 dark:border-white/[0.06] flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
                       <button
                         onClick={() => handleToggleLike(rec)}
-                        className={`p-2 rounded-xl border transition-all cursor-pointer ${
+                        className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
                           isLiked
-                            ? 'bg-rose-500/20 border-rose-500/50 text-rose-600 dark:text-rose-400 shadow-md shadow-rose-500/30'
-                            : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 hover:bg-rose-50 dark:hover:bg-rose-500/10 text-slate-500 dark:text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-300 dark:hover:border-rose-500/30'
+                            ? 'bg-rose-500/15 border-rose-500/40 text-[#EF4444]'
+                            : 'border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#202026] hover:border-rose-500/40 text-zinc-500 dark:text-zinc-400 hover:text-[#EF4444]'
                         }`}
                         title={isLiked ? 'Unlike' : 'Like video topic'}
                       >
-                        <Heart size={14} fill={isLiked ? 'currentColor' : 'none'} />
+                        <Heart size={13} fill={isLiked ? 'currentColor' : 'none'} />
                       </button>
 
                       <button
                         onClick={() => handleToggleSave(rec)}
-                        className={`p-2 rounded-xl border transition-all cursor-pointer ${
+                        className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
                           isSaved
-                            ? 'bg-amber-500/20 border-amber-500/50 text-amber-600 dark:text-amber-400 shadow-md shadow-amber-500/30'
-                            : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 hover:bg-amber-50 dark:hover:bg-amber-500/10 text-slate-500 dark:text-gray-400 hover:text-amber-600 dark:hover:text-amber-400 hover:border-amber-300 dark:hover:border-amber-500/30'
+                            ? 'bg-amber-500/15 border-amber-500/40 text-[#F59E0B]'
+                            : 'border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#202026] hover:border-amber-500/40 text-zinc-500 dark:text-zinc-400 hover:text-[#F59E0B]'
                         }`}
                         title={isSaved ? 'Remove Bookmark' : 'Save Bookmark'}
                       >
-                        <Bookmark size={14} fill={isSaved ? 'currentColor' : 'none'} />
+                        <Bookmark size={13} fill={isSaved ? 'currentColor' : 'none'} />
                       </button>
                     </div>
 
                     <div className="flex items-center gap-2">
                       <button
                         onClick={triggerPlay}
-                        className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white border border-emerald-400/40 text-xs font-bold transition-all shadow-md shadow-emerald-600/20 cursor-pointer"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-xs font-medium transition-colors cursor-pointer"
                         title="Stream ad-free directly inside website"
                       >
                         <Play size={11} fill="currentColor" />

@@ -1021,7 +1021,95 @@ export default async function handler(request) {
     try {
       const req = await request.json();
       const groqKey = process.env.GROQ_API_KEY;
-      const transcriptHint = req.transcript ? `\nSpoken Transcript Excerpt:\n${String(req.transcript).slice(0, 3500)}` : '';
+      const transcriptExcerpt = String(req.transcript || '').trim().slice(0, 4000);
+      const rawChapters = Array.isArray(req.chapters) ? req.chapters.slice(0, 25) : [];
+      const chapterPairs = rawChapters
+        .map((ch) => {
+          if (!ch || typeof ch !== 'object') return null;
+          const label = String(ch.label || ch.title || '').trim();
+          if (!label) return null;
+          const rawTime = ch.time !== undefined && ch.time !== null ? ch.time : ch.start || 0;
+          const tSec = Math.max(0, Math.floor(Number(rawTime) || 0));
+          return { time: tSec, label };
+        })
+        .filter(Boolean);
+
+      const cleanedTranscript = transcriptExcerpt.replace(/\s+/g, ' ').trim();
+      let sentences = [];
+      if (cleanedTranscript) {
+        const splitParts = cleanedTranscript
+          .split(/(?<=[.!?])\s+/)
+          .map((s) => s.trim())
+          .filter((s) => s.length >= 32);
+        if (splitParts.length >= 3) {
+          sentences = splitParts.slice(0, 8);
+        } else {
+          const words = cleanedTranscript.split(' ');
+          for (let i = 0; i < Math.min(words.length, 144); i += 18) {
+            const chunk = words.slice(i, i + 18).join(' ').trim();
+            if (chunk.length >= 32) sentences.push(`${chunk}.`);
+          }
+          sentences = sentences.slice(0, 6);
+        }
+      }
+
+      const topic = req.category || req.domain || 'Software Engineering';
+      const creator = req.channel || 'top educators';
+      const fallbackOverview =
+        sentences.length >= 2
+          ? `${sentences[0]} ${sentences[1]}`.slice(0, 420)
+          : sentences.length === 1
+          ? `${sentences[0]} Presented by ${creator} in ${topic}.`.slice(0, 420)
+          : `Comprehensive ${topic} masterclass covering "${req.title}" by ${creator}.`;
+
+      const fallbackTakeaways = [];
+      for (const s of sentences.slice(0, 4)) {
+        if (!fallbackTakeaways.includes(s)) fallbackTakeaways.push(s);
+      }
+      for (const ch of chapterPairs) {
+        if (fallbackTakeaways.length >= 4) break;
+        fallbackTakeaways.push(`Walkthrough section: ${ch.label}.`);
+      }
+      if (fallbackTakeaways.length === 0) {
+        fallbackTakeaways.push(
+          `Core conceptual model and architecture in ${topic}.`,
+          `Practical implementation techniques from ${req.channel || 'the instructor'}.`,
+          'Real-world debugging, scaling, and edge-case considerations.'
+        );
+      }
+
+      let fallbackFlashcards = chapterPairs.slice(0, 3).map((ch, idx) => ({
+        front: `In "${req.title}", what is taught in the '${ch.label}' section?`,
+        back: sentences[idx] || `Covered in the '${ch.label}' segment of ${req.title}.`,
+        timestamp: ch.time,
+      }));
+      if (fallbackFlashcards.length === 0 && sentences.length > 0) {
+        fallbackFlashcards = sentences.slice(0, 3).map((s, idx) => ({
+          front: `Key concept #${idx + 1} from "${req.title}" (${topic})`,
+          back: s,
+          timestamp: 0,
+        }));
+      }
+      if (fallbackFlashcards.length === 0) {
+        fallbackFlashcards = [
+          {
+            front: `What core engineering problem does "${req.title}" address?`,
+            back: fallbackOverview,
+            timestamp: 0,
+          },
+          {
+            front: `What are the primary implementation takeaways in ${topic}?`,
+            back: fallbackTakeaways.slice(0, 2).join(' '),
+            timestamp: 0,
+          },
+        ];
+      }
+
+      const transcriptHint = transcriptExcerpt ? `\nSpoken Transcript Excerpt:\n${transcriptExcerpt}` : '';
+      const chaptersHint =
+        chapterPairs.length > 0
+          ? `\nChapters:\n${chapterPairs.map((ch) => `- ${ch.time}s: ${ch.label}`).join('\n')}`
+          : '';
       if (groqKey) {
         for (const modelId of ['qwen/qwen3.8-27b', 'llama-3.3-70b-versatile']) {
           try {
@@ -1034,12 +1122,12 @@ export default async function handler(request) {
               body: JSON.stringify({
                 model: modelId,
                 temperature: 0.2,
-                max_tokens: 700,
+                max_tokens: 900,
                 messages: [
                   { role: 'system', content: 'Respond ONLY with raw valid JSON.' },
                   {
                     role: 'user',
-                    content: `Summarize tutorial "${req.title}" by ${req.channel} (${req.category || req.domain}).${transcriptHint}\nJSON keys: overview (string), prerequisites (string[]), keyTakeaways (string[]), codeSnippets (string[]), difficulty (string).`,
+                    content: `Summarize tutorial "${req.title}" by ${req.channel} (${topic}).${chaptersHint}${transcriptHint}\nJSON keys: overview (string), prerequisites (string[]), keyTakeaways (string[]), codeSnippets (string[]), flashcards (array of {front: string, back: string, timestamp: number}), difficulty (string).`,
                   },
                 ],
               }),
@@ -1051,25 +1139,41 @@ export default async function handler(request) {
                 raw = raw.replace(/^```(?:json)?\n?/i, '').replace(/```$/, '').trim();
               }
               const parsed = JSON.parse(raw);
-              return jsonResponse({ success: true, engine: `netlify-${modelId}`, videoId: req.videoId, ...parsed });
+              const normalizedCards = Array.isArray(parsed.flashcards)
+                ? parsed.flashcards
+                    .slice(0, 8)
+                    .filter((c) => c && c.front && c.back)
+                    .map((c) => ({
+                      front: String(c.front).trim(),
+                      back: String(c.back).trim(),
+                      timestamp: Math.max(0, Math.floor(Number(c.timestamp) || 0)),
+                    }))
+                : [];
+              return jsonResponse({
+                success: true,
+                engine: `netlify-${modelId}`,
+                videoId: req.videoId,
+                overview: parsed.overview || fallbackOverview,
+                prerequisites: parsed.prerequisites || [`Working familiarity with ${topic}`],
+                keyTakeaways: parsed.keyTakeaways || fallbackTakeaways,
+                codeSnippets: parsed.codeSnippets || [`# Practice workspace for ${topic}`],
+                flashcards: normalizedCards.length > 0 ? normalizedCards : fallbackFlashcards,
+                difficulty: parsed.difficulty || 'Intermediate',
+              });
             }
           } catch {}
         }
       }
 
-      const topic = req.category || req.domain || 'Software Engineering';
       return jsonResponse({
         success: true,
         engine: 'netlify-edge-summary',
         videoId: req.videoId,
-        overview: `Comprehensive ${topic} masterclass covering "${req.title}" by ${req.channel || 'top educators'}.`,
+        overview: fallbackOverview,
         prerequisites: [`Working familiarity with ${topic}`, 'Modern development environment'],
-        keyTakeaways: [
-          `Core conceptual model and architecture in ${topic}.`,
-          `Practical implementation techniques from ${req.channel || 'the instructor'}.`,
-          'Real-world debugging, scaling, and edge-case considerations.',
-        ],
+        keyTakeaways: fallbackTakeaways,
         codeSnippets: [`# Practice workspace for ${topic}\n# Use Timestamp Bookmarks below to capture code notes`],
+        flashcards: fallbackFlashcards,
         difficulty: 'Intermediate',
       });
     } catch (e) {

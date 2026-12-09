@@ -47,6 +47,7 @@ import {
 } from '../utils/watchHistory';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 import { saveCustomVideo, PLAYLISTS_UPDATED_EVENT } from '../utils/customVideoStorage';
+import { setStudyQueue } from '../utils/studyQueue';
 import { RegionalHubBanner } from './RegionalHubBanner';
 import {
   getFollowedChannelIds,
@@ -320,6 +321,8 @@ export function ChannelHub({
   const [isImportingPlaylist, setIsImportingPlaylist] = useState(false);
   const [isSyncingChannel, setIsSyncingChannel] = useState(false);
   const [playlistImportError, setPlaylistImportError] = useState<string | null>(null);
+  const [customVideoError, setCustomVideoError] = useState<string | null>(null);
+  const [pendingDeletePlaylistId, setPendingDeletePlaylistId] = useState<string | null>(null);
   const [lastImportedSeries, setLastImportedSeries] = useState<ChannelPlaylist | null>(null);
   const [showAllGrid, setShowAllGrid] = useState(false);
   const [selectedDomainFilter, setSelectedDomainFilter] = useState<string>('All');
@@ -341,11 +344,30 @@ export function ChannelHub({
       return [];
     }
   });
-  const [deleteToast, setDeleteToast] = useState<{ id: string; title: string; playlistId?: string } | null>(null);
+  const [deleteToast, setDeleteToast] = useState<{
+    id: string;
+    title: string;
+    playlistId?: string;
+    record?: ContentRecord;
+  } | null>(null);
 
   const deletedSet = useMemo(() => new Set(deletedIds), [deletedIds]);
 
   const handleDeleteVideo = (id: string, title?: string, playlistId?: string) => {
+    let capturedRecord: ContentRecord | undefined = customVideos.find(
+      (v) => v.id === id || v.videoId === id
+    );
+    if (!capturedRecord && playlistId) {
+      for (const lists of Object.values(allPlaylists)) {
+        const pl = lists.find((p) => p.id === playlistId);
+        const found = pl?.videos.find((v) => v.id === id || v.videoId === id);
+        if (found) {
+          capturedRecord = found;
+          break;
+        }
+      }
+    }
+
     setDeletedIds((prev) => {
       const next = prev.includes(id) ? prev : [...prev, id];
       try {
@@ -364,10 +386,11 @@ export function ChannelHub({
         for (const [chanKey, lists] of Object.entries(updated)) {
           updated[chanKey] = lists.map((pl) => {
             if (pl.id === playlistId) {
+              const filteredVideos = pl.videos.filter((v) => v.id !== id && v.videoId !== id);
               return {
                 ...pl,
-                videos: pl.videos.filter((v) => v.id !== id && v.videoId !== id),
-                videoCount: Math.max(0, pl.videos.length - 1),
+                videos: filteredVideos,
+                videoCount: filteredVideos.length,
               };
             }
             return pl;
@@ -381,7 +404,7 @@ export function ChannelHub({
       onDeleteRecord(id);
     }
 
-    setDeleteToast({ id, title: title || 'Video', playlistId });
+    setDeleteToast({ id, title: title || 'Video', playlistId, record: capturedRecord });
     setTimeout(() => {
       setDeleteToast((cur) => (cur?.id === id ? null : cur));
     }, 5000);
@@ -389,7 +412,7 @@ export function ChannelHub({
 
   const handleUndoDelete = () => {
     if (!deleteToast) return;
-    const { id } = deleteToast;
+    const { id, playlistId, record } = deleteToast;
     setDeletedIds((prev) => {
       const next = prev.filter((x) => x !== id);
       try {
@@ -399,12 +422,41 @@ export function ChannelHub({
       }
       return next;
     });
+
+    if (record) {
+      if (record.source === 'search' || String(record.id).startsWith('custom-vid-')) {
+        setCustomVideos((prev) =>
+          prev.some((v) => v.id === record.id || v.videoId === record.videoId) ? prev : [record, ...prev]
+        );
+      }
+      if (playlistId) {
+        setAllPlaylists((prev) => {
+          const updated = { ...prev };
+          for (const [chanKey, lists] of Object.entries(updated)) {
+            updated[chanKey] = lists.map((pl) => {
+              if (pl.id === playlistId) {
+                const exists = pl.videos.some((v) => v.id === record.id || v.videoId === record.videoId);
+                if (exists) return pl;
+                const restoredVideos = [record, ...pl.videos];
+                return {
+                  ...pl,
+                  videos: restoredVideos,
+                  videoCount: restoredVideos.length,
+                };
+              }
+              return pl;
+            });
+          }
+          return updated;
+        });
+      }
+    }
+
+    onRestoreRecord?.(id);
     setDeleteToast(null);
   };
 
-  const handleDeletePlaylist = (playlistId: string, title?: string) => {
-    if (!confirm(`Are you sure you want to delete the playlist "${title || 'this playlist'}"?`)) return;
-
+  const handleConfirmDeletePlaylist = (playlistId: string, title?: string) => {
     setAllPlaylists((prev) => {
       const updated = { ...prev };
       for (const [chanKey, lists] of Object.entries(updated)) {
@@ -412,6 +464,7 @@ export function ChannelHub({
       }
       return updated;
     });
+    setPendingDeletePlaylistId(null);
     setSuccessMsg(`Deleted playlist "${title || 'Playlist'}"!`);
     setTimeout(() => setSuccessMsg(null), 3000);
   };
@@ -775,7 +828,7 @@ export function ChannelHub({
         activeChannel.id,
         activeChannel.name,
         activeChannel.domain || 'Software Development',
-        activeChannel.category || 'YS4e4q9oBaU',
+        activeChannel.category || 'Software Engineering',
         activeChannel.subcategoryId || 1,
         allCombinedRecords
       ),
@@ -848,14 +901,21 @@ export function ChannelHub({
     }).slice(0, 12);
   }, [allCombinedRecords, activeChannel]);
 
-  // Play entire playlist starting at video 0
+  // Play entire playlist starting at video 0 and queue sequentially in Watch Studio
   const handlePlayEntirePlaylist = (playlist: ChannelPlaylist) => {
-    if (playlist.videos.length > 0 && onPlayInModal) {
-      onPlayInModal({
-        ...playlist.videos[0],
-        playlistId: playlist.playlistId,
-        playlistTitle: playlist.title,
-      });
+    if (playlist.videos.length === 0) return;
+    const queuedVideos = playlist.videos.map((v) => ({
+      ...v,
+      playlistId: playlist.playlistId,
+      playlistTitle: playlist.title,
+    }));
+    setStudyQueue(queuedVideos, 0, {
+      type: 'playlist',
+      id: playlist.playlistId,
+      title: playlist.title,
+    });
+    if (onPlayInModal) {
+      onPlayInModal(queuedVideos[0]);
     }
   };
 
@@ -1218,9 +1278,10 @@ export function ChannelHub({
 
     const vidId = extractYouTubeVideoId(customVideoUrl);
     if (!vidId) {
-      alert('Please enter a valid YouTube video URL or 11-character video ID.');
+      setCustomVideoError('Please enter a valid YouTube video URL or 11-character video ID.');
       return;
     }
+    setCustomVideoError(null);
 
     const meta = await fetchYouTubeOEmbed(vidId);
     const newVid: ContentRecord = {
@@ -1947,23 +2008,47 @@ export function ChannelHub({
           </div>
 
           {/* Inline Paste YouTube URL Bar */}
-          <form onSubmit={handleAddVideoToCreator} className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="text"
-              value={customVideoUrl}
-              onChange={(e) => setCustomVideoUrl(e.target.value)}
-              placeholder={`Paste any YouTube URL to add to ${activeChannel.name}...`}
-              className="flex-1 px-3 py-1.5 rounded-md bg-zinc-50 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#0D99FF] transition-colors"
-            />
-            <button
-              type="submit"
-              disabled={!customVideoUrl.trim()}
-              className="px-3.5 py-1.5 rounded-md bg-zinc-900 dark:bg-[#202026] hover:bg-zinc-800 dark:hover:bg-[#2A2A32] border border-zinc-900 dark:border-white/[0.08] text-white text-xs font-medium transition-colors disabled:opacity-40 flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
-            >
-              <Plus size={13} />
-              <span>Add Video</span>
-            </button>
-          </form>
+          <div className="space-y-2">
+            <form onSubmit={handleAddVideoToCreator} className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={customVideoUrl}
+                onChange={(e) => {
+                  setCustomVideoUrl(e.target.value);
+                  if (customVideoError) setCustomVideoError(null);
+                }}
+                placeholder={`Paste any YouTube URL to add to ${activeChannel.name}...`}
+                className="flex-1 px-3 py-1.5 rounded-md bg-zinc-50 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#0D99FF] transition-colors"
+              />
+              <button
+                type="submit"
+                disabled={!customVideoUrl.trim()}
+                className="px-3.5 py-1.5 rounded-md bg-zinc-900 dark:bg-[#202026] hover:bg-zinc-800 dark:hover:bg-[#2A2A32] border border-zinc-900 dark:border-white/[0.08] text-white text-xs font-medium transition-colors disabled:opacity-40 flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <Plus size={13} />
+                <span>Add Video</span>
+              </button>
+            </form>
+            {customVideoError && (
+              <div
+                role="alert"
+                className="p-2 rounded-md bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs flex items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-2">
+                  <AlertCircle size={13} className="shrink-0" />
+                  <span>{customVideoError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCustomVideoError(null)}
+                  className="p-0.5 text-rose-500 hover:text-rose-400 cursor-pointer"
+                  aria-label="Dismiss error"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            )}
+          </div>
 
           {/* Tab: Playlists & Series */}
           {activeTab === 'playlists' && (
@@ -2028,7 +2113,7 @@ export function ChannelHub({
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-2 shrink-0 flex-wrap">
                           <button
                             onClick={() => handlePlayEntirePlaylist(pl)}
                             className="px-3 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
@@ -2036,13 +2121,36 @@ export function ChannelHub({
                             <Play size={12} fill="currentColor" />
                             <span>Play Series</span>
                           </button>
-                          <button
-                            onClick={() => handleDeletePlaylist(pl.id, pl.title)}
-                            className="p-1.5 rounded-md border border-zinc-200 dark:border-white/[0.08] text-zinc-400 hover:text-rose-500 transition-colors cursor-pointer"
-                            title="Delete playlist"
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                          {pendingDeletePlaylistId === pl.id ? (
+                            <div className="flex items-center gap-1.5 p-1 rounded-md bg-rose-500/10 border border-rose-500/25">
+                              <span className="text-[11px] font-medium text-rose-600 dark:text-rose-400 px-1.5">
+                                Delete playlist?
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleConfirmDeletePlaylist(pl.id, pl.title)}
+                                className="px-2 py-1 rounded bg-[#EF4444] hover:bg-rose-600 text-white text-[11px] font-medium cursor-pointer transition-colors"
+                              >
+                                Delete
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingDeletePlaylistId(null)}
+                                className="px-2 py-1 rounded bg-zinc-200 dark:bg-[#202026] text-zinc-700 dark:text-zinc-300 text-[11px] font-medium cursor-pointer transition-colors"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setPendingDeletePlaylistId(pl.id)}
+                              className="p-1.5 rounded-md border border-zinc-200 dark:border-white/[0.08] text-zinc-400 hover:text-[#EF4444] transition-colors cursor-pointer"
+                              title="Delete playlist"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
                         </div>
                       </div>
 

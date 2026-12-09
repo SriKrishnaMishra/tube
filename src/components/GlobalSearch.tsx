@@ -1,16 +1,44 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { Search, Play, ExternalLink, X, ShieldCheck, Globe, Sparkles, ListVideo, Loader2 } from 'lucide-react';
+import {
+  Search,
+  Play,
+  ExternalLink,
+  X,
+  ShieldCheck,
+  Globe,
+  Sparkles,
+  ListVideo,
+  Loader2,
+  FileText,
+  Code2,
+  Layers,
+  Clock,
+} from 'lucide-react';
 import { ContentRecord, TrackedChannel } from '../types';
 import { RealtimeSearchEngine, SearchResult } from '../searchEngine';
 import { extractYouTubeVideoId, fetchYouTubeOEmbed, searchUniversalYouTube } from '../universalYouTubeSearch';
 import { formatDuration } from '../utils/watchHistory';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 import { loadCuratedChannels } from '../utils/lazyCatalog';
+import { getAllNotes, VideoNoteDoc } from '../utils/devNotes';
+import { getFlashcards, StudyFlashcard, FLASHCARDS_UPDATED_EVENT } from '../utils/flashcardStorage';
 
 interface GlobalSearchProps {
   records: ContentRecord[];
   onPlayInModal?: (record: ContentRecord) => void;
+  onSelectVideo?: (record: ContentRecord) => void;
   onOpenCreator?: (creatorName: string) => void;
+}
+
+interface VaultSearchItem {
+  id: string;
+  kind: 'bookmark' | 'note' | 'flashcard';
+  title: string;
+  subtitle: string;
+  codeSnippet?: string;
+  formattedTime?: string;
+  badge: string;
+  record: ContentRecord;
 }
 
 interface CreatorEntry {
@@ -62,7 +90,7 @@ const SEED_CREATORS: CreatorEntry[] = [
   { name: 'Web Dev Simplified', handle: '@WebDevSimplified', domain: 'Web Development', tags: ['react', 'css', 'javascript', 'kyle'] },
 ];
 
-export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSearchProps) {
+export function GlobalSearch({ records, onPlayInModal, onSelectVideo, onOpenCreator }: GlobalSearchProps) {
   const [query, setQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -70,6 +98,21 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
   const [liveResults, setLiveResults] = useState<ContentRecord[]>([]);
   const [isSearchingLive, setIsSearchingLive] = useState(false);
   const [curatedChannels, setCuratedChannels] = useState<TrackedChannel[]>([]);
+  const [notesMap, setNotesMap] = useState<Record<string, VideoNoteDoc>>({});
+  const [flashcards, setFlashcards] = useState<StudyFlashcard[]>([]);
+
+  const playVideoRecord = useCallback(
+    (record: ContentRecord) => {
+      const handler = onSelectVideo || onPlayInModal;
+      if (handler) {
+        handler(record);
+      }
+      setIsOpen(false);
+    },
+    [onSelectVideo, onPlayInModal]
+  );
+
+  const canPlay = Boolean(onSelectVideo || onPlayInModal);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -86,6 +129,21 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
   const directVideoId = useMemo(() => {
     return extractYouTubeVideoId(query);
   }, [query]);
+
+  // Refresh Notes & Flashcards Vault whenever search opens, query runs, or storage updates
+  useEffect(() => {
+    const syncVault = () => {
+      setNotesMap(getAllNotes());
+      setFlashcards(getFlashcards());
+    };
+    syncVault();
+    window.addEventListener('devtube-notes-updated', syncVault);
+    window.addEventListener(FLASHCARDS_UPDATED_EVENT, syncVault);
+    return () => {
+      window.removeEventListener('devtube-notes-updated', syncVault);
+      window.removeEventListener(FLASHCARDS_UPDATED_EVENT, syncVault);
+    };
+  }, [isOpen, query]);
 
   // Lazy-load full curated channels list when search opens
   useEffect(() => {
@@ -190,13 +248,13 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
       title:
         fetchedMeta?.title ||
         knownMatch?.title ||
-        (directVideoId === 'JuyaVIK-kGQ'
-          ? 'Full Stack Development & System Design Deep Dive'
+        (directVideoId === 'JuyaVlK-kGQ'
+          ? 'Build Your Own SSO & Auth Architecture'
           : `YouTube Video (${directVideoId})`),
       channel:
         fetchedMeta?.author ||
         knownMatch?.channel ||
-        (directVideoId === 'JuyaVIK-kGQ' ? 'ByteByteGo / Tech' : 'YouTube Direct Video'),
+        (directVideoId === 'JuyaVlK-kGQ' ? 'Piyush Garg' : 'YouTube Direct Video'),
       domain: knownMatch?.domain || 'Universal Video',
       category: knownMatch?.category || 'Direct Search',
       subcategoryId: knownMatch?.subcategoryId || 1,
@@ -218,6 +276,133 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
     return [directItem, ...filteredRaw.slice(0, 6)];
   }, [searchEngine, query, directVideoId, records, fetchedMeta]);
 
+  // Search Notes & Code Vault (devNotes + flashcards)
+  const vaultResults = useMemo<VaultSearchItem[]>(() => {
+    const q = query.trim().toLowerCase();
+    if (!q || directVideoId) return [];
+
+    const resolveRecordForVault = (
+      videoId: string | undefined,
+      fallbackTitle: string,
+      fallbackChannel: string,
+      fallbackDomain?: string,
+      fallbackCategory?: string,
+      startTime?: number
+    ): ContentRecord | null => {
+      let base: ContentRecord | undefined;
+      if (videoId) {
+        base = records.find((r) => r.videoId === videoId) || {
+          id: `vault-${videoId}`,
+          videoId,
+          url: `https://www.youtube.com/watch?v=${videoId}`,
+          thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          title: fallbackTitle || `YouTube Video (${videoId})`,
+          channel: fallbackChannel || 'DevTube Notes',
+          domain: fallbackDomain || 'Developer Notes',
+          category: fallbackCategory || 'Notes & Flashcards Vault',
+          subcategoryId: 1,
+          timestamp: Date.now(),
+          source: 'search',
+        };
+      } else {
+        base =
+          records.find(
+            (r) => fallbackCategory && r.category.toLowerCase() === fallbackCategory.toLowerCase()
+          ) ||
+          records.find(
+            (r) => fallbackDomain && (r.domain || '').toLowerCase() === fallbackDomain.toLowerCase()
+          ) ||
+          records[0];
+      }
+      if (!base) return null;
+      return typeof startTime === 'number' && startTime >= 0
+        ? { ...base, startTime: Math.floor(startTime) }
+        : base;
+    };
+
+    const matches: VaultSearchItem[] = [];
+
+    for (const doc of Object.values(notesMap)) {
+      for (const bm of doc.bookmarks || []) {
+        const textMatch = (bm.text || '').toLowerCase().includes(q);
+        const codeMatch = (bm.codeSnippet || '').toLowerCase().includes(q);
+        if (textMatch || codeMatch) {
+          const rec = resolveRecordForVault(
+            doc.videoId,
+            doc.videoTitle,
+            doc.channel,
+            'Developer Notes',
+            'Timestamp Bookmark',
+            bm.timestamp
+          );
+          if (rec) {
+            matches.push({
+              id: `vault-bm-${doc.videoId}-${bm.id}`,
+              kind: 'bookmark',
+              title: bm.text || 'Timestamped note',
+              subtitle: `${doc.videoTitle || doc.videoId} · ${doc.channel || 'Video Note'}`,
+              codeSnippet: bm.codeSnippet,
+              formattedTime: bm.formattedTime,
+              badge: bm.codeSnippet ? 'Code Note' : 'Timestamp Note',
+              record: rec,
+            });
+          }
+        }
+      }
+
+      if (doc.content && doc.content.trim().toLowerCase().includes(q)) {
+        const contentClean = doc.content.trim();
+        const hitIdx = contentClean.toLowerCase().indexOf(q);
+        const start = Math.max(0, hitIdx - 32);
+        const snippet =
+          (start > 0 ? '...' : '') +
+          contentClean.slice(start, start + 110).replace(/\s+/g, ' ') +
+          (start + 110 < contentClean.length ? '...' : '');
+        const rec = resolveRecordForVault(
+          doc.videoId,
+          doc.videoTitle,
+          doc.channel,
+          'Developer Notes',
+          'Scratchpad Note'
+        );
+        if (rec) {
+          matches.push({
+            id: `vault-note-${doc.videoId}`,
+            kind: 'note',
+            title: doc.videoTitle || `Notes (${doc.videoId})`,
+            subtitle: snippet,
+            badge: 'Study Note',
+            record: rec,
+          });
+        }
+      }
+    }
+
+    for (const fc of flashcards) {
+      if (fc.front.toLowerCase().includes(q) || fc.back.toLowerCase().includes(q)) {
+        const rec = resolveRecordForVault(
+          fc.videoId,
+          fc.videoTitle || fc.category,
+          'Flashcards Vault',
+          fc.domain,
+          fc.category
+        );
+        if (rec) {
+          matches.push({
+            id: `vault-fc-${fc.id}`,
+            kind: 'flashcard',
+            title: fc.front,
+            subtitle: fc.back,
+            badge: `Flashcard · ${fc.domain}`,
+            record: rec,
+          });
+        }
+      }
+    }
+
+    return matches.slice(0, 6);
+  }, [query, directVideoId, notesMap, flashcards, records]);
+
   // Deduplicate live YouTube results against local catalog results by videoId
   const dedupedLiveResults = useMemo(() => {
     if (liveResults.length === 0) return [];
@@ -233,10 +418,14 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
     return unique;
   }, [liveResults, results]);
 
-  // Unified list of playable records across BOTH local results and live YouTube results
+  // Unified list of playable records across local results, vault items, and live YouTube results
   const navItems = useMemo(() => {
-    return [...results.map((r) => r.record), ...dedupedLiveResults];
-  }, [results, dedupedLiveResults]);
+    return [
+      ...results.map((r) => r.record),
+      ...vaultResults.map((v) => v.record),
+      ...dedupedLiveResults,
+    ];
+  }, [results, vaultResults, dedupedLiveResults]);
 
   const activeIndex = navItems.length > 0 ? Math.min(selectedIndex, navItems.length - 1) : 0;
 
@@ -370,16 +559,13 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
     void executeLiveSearch(searchText);
   };
 
-  // Unified keyboard navigation across local results + live YouTube results
+  // Unified keyboard navigation across local results + vault + live YouTube results
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       if (navItems.length > 0) {
         const target = navItems[activeIndex] || navItems[0];
-        if (onPlayInModal) {
-          onPlayInModal(target);
-        }
-        setIsOpen(false);
+        playVideoRecord(target);
       } else if (query.trim()) {
         handleLiveYouTubeSearch(query);
       }
@@ -406,10 +592,7 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
         ref={(el) => {
           itemRefs.current[navIdx] = el;
         }}
-        onClick={() => {
-          if (onPlayInModal) onPlayInModal(item);
-          setIsOpen(false);
-        }}
+        onClick={() => playVideoRecord(item)}
         onMouseEnter={() => setSelectedIndex(navIdx)}
         className={`flex items-center justify-between gap-2.5 p-2 rounded-md cursor-pointer transition-colors border ${
           isSelected
@@ -448,12 +631,11 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
             </h4>
           </div>
         </div>
-        {onPlayInModal && (
+        {canPlay && (
           <button
             onClick={(e) => {
               e.stopPropagation();
-              onPlayInModal(item);
-              setIsOpen(false);
+              playVideoRecord(item);
             }}
             className="px-2.5 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-[11px] font-medium shrink-0 inline-flex items-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
             title="Watch with zero ads in portal modal"
@@ -519,8 +701,7 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
             <button
               onClick={() => {
                 if (navItems.length > 0) {
-                  if (onPlayInModal) onPlayInModal(navItems[activeIndex] || navItems[0]);
-                  setIsOpen(false);
+                  playVideoRecord(navItems[activeIndex] || navItems[0]);
                 } else {
                   handleLiveYouTubeSearch(query);
                 }
@@ -611,9 +792,9 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
             </div>
           )}
 
-          {/* Results List (Local Catalog + Debounced Live YouTube Results) */}
-          <div className="max-h-84 overflow-y-auto p-1.5 space-y-0.5 bg-white dark:bg-[#18181C]">
-            {results.length === 0 && dedupedLiveResults.length === 0 ? (
+          {/* Results List (Local Catalog + Notes & Flashcards Vault + Debounced Live YouTube Results) */}
+          <div className="max-h-96 overflow-y-auto p-1.5 space-y-0.5 bg-white dark:bg-[#18181C]">
+            {results.length === 0 && vaultResults.length === 0 && dedupedLiveResults.length === 0 ? (
               <div className="p-4 text-center text-zinc-500 dark:text-zinc-400">
                 {isSearchingLive ? (
                   <div className="py-3 flex items-center justify-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
@@ -656,12 +837,7 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                       ref={(el) => {
                         itemRefs.current[index] = el;
                       }}
-                      onClick={() => {
-                        if (onPlayInModal) {
-                          onPlayInModal(res.record);
-                        }
-                        setIsOpen(false);
-                      }}
+                      onClick={() => playVideoRecord(res.record)}
                       onMouseEnter={() => setSelectedIndex(index)}
                       className={`flex items-center justify-between p-2 rounded-md transition-colors cursor-pointer ${
                         isDirect
@@ -714,12 +890,11 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
 
                       {/* Action Button: 100% Ad-Free Modal Player */}
                       <div className="flex items-center gap-1.5 shrink-0">
-                        {onPlayInModal && (
+                        {canPlay && (
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              onPlayInModal(res.record);
-                              setIsOpen(false);
+                              playVideoRecord(res.record);
                             }}
                             className="px-2.5 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
                             title="Watch with zero ads in portal modal"
@@ -732,6 +907,86 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                     </div>
                   );
                 })}
+
+                {vaultResults.length > 0 && (
+                  <div className={results.length > 0 ? 'pt-1.5 mt-1.5 border-t border-zinc-200 dark:border-white/[0.08] space-y-0.5' : 'space-y-0.5'}>
+                    <div className="px-2 pb-0.5 flex items-center justify-between text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
+                      <span className="inline-flex items-center gap-1.5">
+                        <FileText size={12} strokeWidth={1.75} className="text-[#0D99FF]" />
+                        <span>Notes &amp; Flashcards Vault</span>
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400">{vaultResults.length}</span>
+                    </div>
+                    {vaultResults.map((item, vaultIdx) => {
+                      const navIdx = results.length + vaultIdx;
+                      const isSelected = navIdx === activeIndex;
+                      return (
+                        <div
+                          key={item.id}
+                          ref={(el) => {
+                            itemRefs.current[navIdx] = el;
+                          }}
+                          onClick={() => playVideoRecord(item.record)}
+                          onMouseEnter={() => setSelectedIndex(navIdx)}
+                          className={`flex items-center justify-between gap-2.5 p-2 rounded-md cursor-pointer transition-colors border ${
+                            isSelected
+                              ? 'bg-zinc-100 dark:bg-[#202026] border-zinc-200 dark:border-white/[0.08]'
+                              : 'border-transparent hover:bg-zinc-50 dark:hover:bg-[#202026]/70'
+                          }`}
+                        >
+                          <div className="flex items-start gap-2.5 min-w-0 pr-2">
+                            <div className="w-8 h-8 rounded-md bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] flex items-center justify-center text-[#0D99FF] shrink-0 mt-0.5">
+                              {item.codeSnippet ? (
+                                <Code2 size={14} strokeWidth={1.75} />
+                              ) : item.kind === 'flashcard' ? (
+                                <Layers size={14} strokeWidth={1.75} />
+                              ) : (
+                                <FileText size={14} strokeWidth={1.75} />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                                <span className="text-[10px] font-medium px-1.5 py-0.2 rounded bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-white/[0.08] shrink-0">
+                                  {item.badge}
+                                </span>
+                                {item.formattedTime && (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded bg-[#0D99FF]/10 text-[#0D99FF] border border-[#0D99FF]/25 shrink-0">
+                                    <Clock size={9} strokeWidth={1.75} />
+                                    {item.formattedTime}
+                                  </span>
+                                )}
+                              </div>
+                              <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate leading-snug">
+                                {item.title}
+                              </h4>
+                              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                                {item.subtitle}
+                              </p>
+                              {item.codeSnippet && (
+                                <pre className="mt-1 px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#141417] border border-zinc-200 dark:border-white/[0.08] text-[10px] font-mono text-zinc-700 dark:text-zinc-300 truncate max-w-xs sm:max-w-sm">
+                                  {item.codeSnippet}
+                                </pre>
+                              )}
+                            </div>
+                          </div>
+                          {canPlay && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                playVideoRecord(item.record);
+                              }}
+                              className="px-2.5 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-[11px] font-medium shrink-0 inline-flex items-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
+                              title={item.formattedTime ? `Jump to ${item.formattedTime} in modal` : 'Play related video in modal'}
+                            >
+                              <Play size={10} fill="currentColor" />
+                              <span>{item.formattedTime ? `Jump ${item.formattedTime}` : 'Open'}</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
 
                 {isSearchingLive && dedupedLiveResults.length === 0 && (
                   <div className="px-2 py-2 flex items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400 border-t border-zinc-200 dark:border-white/[0.08] mt-1">
@@ -749,7 +1004,9 @@ export function GlobalSearch({ records, onPlayInModal, onOpenCreator }: GlobalSe
                       </span>
                       {isSearchingLive && <Loader2 size={11} className="animate-spin text-[#0D99FF]" />}
                     </div>
-                    {dedupedLiveResults.map((item, liveIdx) => renderLiveResultRow(item, results.length + liveIdx))}
+                    {dedupedLiveResults.map((item, liveIdx) =>
+                      renderLiveResultRow(item, results.length + vaultResults.length + liveIdx)
+                    )}
                   </div>
                 )}
               </>
