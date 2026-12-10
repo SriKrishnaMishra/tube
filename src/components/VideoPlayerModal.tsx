@@ -32,6 +32,9 @@ import {
   Repeat,
   Pin,
   Radio,
+  ChevronDown,
+  Link2,
+  ExternalLink,
 } from 'lucide-react';
 import { ContentRecord } from '../types';
 import {
@@ -82,6 +85,12 @@ import {
   syncStudyRoomPlayback,
   CoWatchSyncEvent,
 } from '../utils/communityFeedStore';
+import { recordWatchActivity } from '../utils/habitTracker';
+import {
+  copyShareUrl,
+  buildWhatsAppShareUrl,
+  buildXShareUrl,
+} from '../utils/shareLink';
 
 interface VideoPlayerModalProps {
   record: ContentRecord | null;
@@ -121,6 +130,9 @@ export function VideoPlayerModal({
   const [aspectRatio, setAspectRatio] = useState<'16:9' | '9:16'>('16:9');
   const [activeTab, setActiveTab] = useState<'related' | 'notes' | 'transcript' | 'discussions' | 'ai-summary'>('related');
   const [copied, setCopied] = useState(false);
+  const [shareMenuOpen, setShareMenuOpen] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  const shareMenuRef = useRef<HTMLDivElement | null>(null);
   const [customInput, setCustomInput] = useState('');
   const [inputError, setInputError] = useState<string | null>(null);
 
@@ -495,11 +507,24 @@ export function VideoPlayerModal({
           duration,
           currentTime,
         });
+        recordWatchActivity(6);
       }
     }, 6000);
 
     return () => clearInterval(interval);
   }, [activeRecord, currentTime, duration]);
+
+  // Close Share dropdown on outside click
+  useEffect(() => {
+    if (!shareMenuOpen) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (shareMenuRef.current && !shareMenuRef.current.contains(e.target as Node)) {
+        setShareMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [shareMenuOpen]);
 
   // Save on modal close or unmount
   const saveCurrentProgress = useCallback(() => {
@@ -1228,24 +1253,121 @@ export function VideoPlayerModal({
               <span className="hidden lg:inline">Mini</span>
             </button>
 
-            <button
-              onClick={async () => {
-                const shareUrl =
-                  typeof window !== 'undefined'
-                    ? `${window.location.origin}/?v=${activeRecord.videoId}`
-                    : youtubeUrl;
-                try {
-                  await navigator.clipboard.writeText(shareUrl);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 2000);
-                } catch {}
-              }}
-              className="p-1.5 rounded-md bg-zinc-100 dark:bg-[#202026] hover:bg-zinc-200 dark:hover:bg-[#2A2A32] text-zinc-700 dark:text-zinc-200 text-[11px] font-medium transition-colors border border-zinc-200 dark:border-white/[0.08] flex items-center gap-1 cursor-pointer"
-              title="Copy DevTube in-portal video link"
-            >
-              {copied ? <Check size={12} className="text-[#10B981]" /> : <Share2 size={12} />}
-              <span className="hidden sm:inline">{copied ? 'Copied' : 'Share'}</span>
-            </button>
+            <div className="relative" ref={shareMenuRef}>
+              <button
+                type="button"
+                onClick={() => setShareMenuOpen((v) => !v)}
+                aria-expanded={shareMenuOpen}
+                aria-haspopup="menu"
+                className="p-1.5 rounded-md bg-zinc-100 dark:bg-[#202026] hover:bg-zinc-200 dark:hover:bg-[#2A2A32] text-zinc-700 dark:text-zinc-200 text-[11px] font-medium transition-colors border border-zinc-200 dark:border-white/[0.08] flex items-center gap-1 cursor-pointer"
+                title="Share DevTube in-portal video link"
+              >
+                {copied ? <Check size={12} className="text-[#10B981]" /> : <Share2 size={12} />}
+                <span className="hidden sm:inline">{copied ? shareFeedback || 'Copied' : 'Share'}</span>
+                <ChevronDown size={11} className="opacity-70" />
+              </button>
+
+              {shareMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Share options"
+                  className="absolute right-0 top-full mt-1.5 w-60 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] shadow-sm p-1 z-50 space-y-0.5"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={async () => {
+                      const res = await copyShareUrl(activeRecord.videoId);
+                      if (res) {
+                        setCopied(true);
+                        setShareFeedback('Copied');
+                        setTimeout(() => {
+                          setCopied(false);
+                          setShareFeedback(null);
+                        }, 2000);
+                      }
+                      setShareMenuOpen(false);
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#202026] flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Link2 size={13} className="text-[#0D99FF]" />
+                      <span>Copy Link</span>
+                    </span>
+                    <span className="text-[10px] font-mono text-zinc-400">?v=</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={async () => {
+                      const ts = Math.max(5, Math.floor(currentTime));
+                      const res = await copyShareUrl(activeRecord.videoId, ts);
+                      if (res) {
+                        setCopied(true);
+                        setShareFeedback(`Copied @ ${formatDuration(ts)}`);
+                        setTimeout(() => {
+                          setCopied(false);
+                          setShareFeedback(null);
+                        }, 2200);
+                      }
+                      setShareMenuOpen(false);
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#202026] flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Clock size={13} className="text-[#0D99FF]" />
+                      <span>Copy at Timestamp</span>
+                    </span>
+                    <span className="text-[10px] font-mono text-zinc-400">
+                      &amp;t={Math.max(5, Math.floor(currentTime))}
+                    </span>
+                  </button>
+
+                  <div className="my-1 border-t border-zinc-200 dark:border-white/[0.08]" />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      const ts = currentTime >= 5 ? Math.floor(currentTime) : undefined;
+                      window.open(
+                        buildWhatsAppShareUrl(activeRecord, ts),
+                        '_blank',
+                        'noopener,noreferrer'
+                      );
+                      setShareMenuOpen(false);
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#202026] flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <ExternalLink size={13} className="text-[#10B981]" />
+                      <span>Share to WhatsApp</span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      const ts = currentTime >= 5 ? Math.floor(currentTime) : undefined;
+                      window.open(
+                        buildXShareUrl(activeRecord, ts),
+                        '_blank',
+                        'noopener,noreferrer'
+                      );
+                      setShareMenuOpen(false);
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#202026] flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <ExternalLink size={13} className="text-zinc-500 dark:text-zinc-400" />
+                      <span>Share to X</span>
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
 
             <button
               onClick={handleClose}

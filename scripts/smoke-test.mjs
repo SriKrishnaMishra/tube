@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import handler from '../netlify/functions/api.mjs';
 import worker from '../cloudflare/worker.js';
+import ogVideoHandler from '../netlify/edge-functions/og-video.js';
+import { injectVideoMetaIntoHtml } from '../shared/agentCatalog.mjs';
 
 test('Netlify API health endpoint returns online', async () => {
   const res = await handler(new Request('https://tubec.netlify.app/api/health'));
@@ -496,4 +498,119 @@ test('Netlify /api/video/summarize grounds fallback summary and flashcards in tr
   assert.equal(data.flashcards[0].timestamp, 0);
   assert.equal(data.flashcards[1].timestamp, 640);
   assert.match(data.flashcards[1].front, /Building the Value Object/);
+});
+
+test('Netlify & Cloudflare /api/taxonomy, /api/agent/discover, and /api/agent/recommend return VideoObject payloads', async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('<html></html>', { status: 200 });
+  try {
+    const targets = [
+      (req) => handler(req),
+      (req) => worker.fetch(req, {}, {}),
+    ];
+    for (const invoke of targets) {
+      const taxRes = await invoke(new Request('https://tubec.netlify.app/api/taxonomy'));
+      assert.equal(taxRes.status, 200);
+      const taxData = await taxRes.json();
+      assert.equal(taxData.success, true);
+      assert.equal(taxData.totalDomains, 8);
+      assert.equal(taxData.totalCategories, 57);
+      assert.ok(Array.isArray(taxData.domains) && taxData.domains.length === 8);
+
+      const discRes = await invoke(
+        new Request('https://tubec.netlify.app/api/agent/discover?q=langchain&t=90&limit=4')
+      );
+      assert.equal(discRes.status, 200);
+      const discData = await discRes.json();
+      assert.equal(discData.success, true);
+      assert.equal(discData.engine, 'devtube-agent-discover');
+      assert.ok(discData.total >= 1 && Array.isArray(discData.results));
+      const firstDisc = discData.results[0];
+      assert.ok(firstDisc.adFreePortalUrl.includes('?v='));
+      assert.ok(firstDisc.watchUrl.includes('?v='));
+      assert.ok(firstDisc.watchUrl.includes('&t=90'));
+      assert.equal(firstDisc.jsonLd['@type'], 'VideoObject');
+
+      const recRes = await invoke(
+        new Request('https://tubec.netlify.app/api/agent/recommend?role=ai+engineer&goal=llm&level=beginner&limit=4')
+      );
+      assert.equal(recRes.status, 200);
+      const recData = await recRes.json();
+      assert.equal(recData.success, true);
+      assert.equal(recData.engine, 'devtube-agent-recommender');
+      assert.ok(recData.total >= 1 && Array.isArray(recData.recommendations));
+      const firstRec = recData.recommendations[0];
+      assert.ok(firstRec.adFreePortalUrl.includes('?v='));
+      assert.ok(firstRec.watchUrl.includes('?v='));
+      assert.equal(firstRec.jsonLd['@type'], 'VideoObject');
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('Netlify & Cloudflare /sitemap.xml include /llms.txt and /?v= video entries', async () => {
+  const targets = [
+    (req) => handler(req),
+    (req) => worker.fetch(req, {}, {}),
+  ];
+  for (const invoke of targets) {
+    const res = await invoke(new Request('https://tubec.netlify.app/sitemap.xml'));
+    assert.equal(res.status, 200);
+    const xml = await res.text();
+    assert.match(xml, /https:\/\/tubec\.netlify\.app\/llms\.txt/);
+    assert.match(xml, /https:\/\/tubec\.netlify\.app\/\?v=/);
+  }
+});
+
+test('Dynamic OG + VideoObject JSON-LD injection works via injectVideoMetaIntoHtml, Cloudflare Worker, and Netlify Edge Function', async () => {
+  const baseHtml = '<!doctype html><html><head><title>DevTube</title></head><body><div id="root"></div></body></html>';
+  const injected = injectVideoMetaIntoHtml(baseHtml, {
+    videoId: 'VMj-3S1tku0',
+    title: 'Building micrograd',
+    author: 'Andrej Karpathy',
+    origin: 'https://tubec.netlify.app',
+    startSeconds: 45,
+  });
+  assert.match(injected, /<title>Building micrograd — DevTube Ad-Free<\/title>/);
+  assert.match(injected, /property="og:image" content="https:\/\/i\.ytimg\.com\/vi\/VMj-3S1tku0\/hqdefault\.jpg"/);
+  assert.match(injected, /<script type="application\/ld\+json">.*"@type":"VideoObject".*<\/script>/);
+
+  // Cloudflare Worker section 10 HTML injection
+  const mockEnv = {
+    ASSETS: {
+      fetch: async () =>
+        new Response(baseHtml, {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+    },
+  };
+  const cfRes = await worker.fetch(
+    new Request('https://tubec.netlify.app/?v=VMj-3S1tku0&t=120'),
+    mockEnv,
+    {}
+  );
+  assert.equal(cfRes.status, 200);
+  const cfHtml = await cfRes.text();
+  assert.match(cfHtml, /<title>The spelled-out intro to neural networks and backpropagation: building micrograd — DevTube Ad-Free<\/title>/);
+  assert.match(cfHtml, /og:image.*VMj-3S1tku0\/hqdefault\.jpg/);
+  assert.match(cfHtml, /"@type":"VideoObject"/);
+
+  // Netlify Edge Function og-video injection
+  const edgeRes = await ogVideoHandler(
+    new Request('https://tubec.netlify.app/watch?v=VMj-3S1tku0&t=30'),
+    {
+      next: async () =>
+        new Response(baseHtml, {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+    }
+  );
+  assert.equal(edgeRes.status, 200);
+  const edgeHtml = await edgeRes.text();
+  assert.match(edgeHtml, /<title>The spelled-out intro to neural networks and backpropagation: building micrograd — DevTube Ad-Free<\/title>/);
+  assert.match(edgeHtml, /og:image.*VMj-3S1tku0\/hqdefault\.jpg/);
+  assert.match(edgeHtml, /"@type":"VideoObject"/);
 });

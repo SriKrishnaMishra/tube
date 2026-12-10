@@ -227,9 +227,15 @@ export default function App() {
     deepLinkHandledRef.current = true;
 
     // Check if it's already in loaded catalog
+    const resolvedStartTime =
+      extractYouTubeStartTime(targetQuery) ??
+      extractYouTubeStartTime(window.location.search) ??
+      undefined;
     const existing = records.find((r) => r.videoId === extractedId);
     if (existing) {
-      setActiveModalVideo(existing);
+      setActiveModalVideo(
+        resolvedStartTime !== undefined ? { ...existing, startTime: resolvedStartTime } : existing
+      );
       return;
     }
 
@@ -245,7 +251,7 @@ export default function App() {
       duration: 600,
       timestamp: Date.now(),
       source: 'search',
-      startTime: extractYouTubeStartTime(targetQuery) ?? undefined,
+      startTime: resolvedStartTime,
       isPremiumLink: isYouTubePremiumOrMusicUrl(targetQuery),
       thumbnailUrl: `https://i.ytimg.com/vi/${extractedId}/mqdefault.jpg`,
       url: `https://www.youtube.com/watch?v=${extractedId}`,
@@ -271,9 +277,15 @@ export default function App() {
     const url = new URL(window.location.href);
     if (activeModalVideo) {
       url.searchParams.set('v', activeModalVideo.videoId);
+      if (typeof activeModalVideo.startTime === 'number' && activeModalVideo.startTime > 0) {
+        url.searchParams.set('t', String(Math.floor(activeModalVideo.startTime)));
+      } else {
+        url.searchParams.delete('t');
+      }
       window.history.replaceState({}, '', url.toString());
-    } else if (url.searchParams.has('v') || url.searchParams.has('url')) {
+    } else if (url.searchParams.has('v') || url.searchParams.has('url') || url.searchParams.has('t')) {
       url.searchParams.delete('v');
+      url.searchParams.delete('t');
       url.searchParams.delete('url');
       url.searchParams.delete('video');
       url.searchParams.delete('play');
@@ -345,6 +357,7 @@ export default function App() {
             onDeleteRecord={handleDeleteRecord}
             onRestoreRecord={handleRestoreRecord}
             onReloadCatalog={loadAllCatalogRecords}
+            onOpenFlashcards={() => setActiveTab('flashcards')}
           />
         );
       case 'landing':

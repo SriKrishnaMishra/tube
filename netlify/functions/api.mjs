@@ -4,6 +4,12 @@
  */
 
 import { collectLiveChannelUploads, parseYouTubeAtomXml } from '../../shared/youtubeLiveFeed.mjs';
+import {
+  AGENT_DOMAINS,
+  filterVerifiedAgentCatalog,
+  buildAgentVideoItem,
+  buildSitemapXml,
+} from '../../shared/agentCatalog.mjs';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -293,16 +299,7 @@ export default async function handler(request) {
   const url = new URL(request.url);
   // Dynamic SEO Sitemap for Netlify
   if (url.pathname === '/sitemap.xml' || url.pathname.endsWith('/sitemap.xml')) {
-    const today = new Date().toISOString().split('T')[0];
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>${url.origin}/</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>daily</changefreq>
-    <priority>1.0</priority>
-  </url>
-</urlset>`;
+    const xml = buildSitemapXml(url.origin);
     return new Response(xml, {
       status: 200,
       headers: {
@@ -577,6 +574,107 @@ export default async function handler(request) {
       200,
       matches.length > 0 ? 'public, s-maxage=900, stale-while-revalidate=1800' : undefined
     );
+  }
+
+  // 3c2. Developer Taxonomy (8 Domains / 57 Categories) (/api/taxonomy)
+  if (apiPath === '/api/taxonomy' && request.method === 'GET') {
+    return jsonResponse(
+      {
+        success: true,
+        totalDomains: 8,
+        totalCategories: 57,
+        domains: AGENT_DOMAINS,
+      },
+      200,
+      'public, s-maxage=3600, stale-while-revalidate=7200'
+    );
+  }
+
+  // 3c3. AI-Agent Discovery Gateway (/api/agent/discover)
+  if (apiPath === '/api/agent/discover' && request.method === 'GET') {
+    const q = (url.searchParams.get('q') || '').trim();
+    const domain = (url.searchParams.get('domain') || '').trim();
+    const level = (url.searchParams.get('level') || '').trim();
+    const lang = (url.searchParams.get('lang') || '').trim();
+    const limit = Math.min(25, Math.max(1, Number(url.searchParams.get('limit')) || 8));
+    const startSec = Math.max(0, Math.floor(Number(url.searchParams.get('t')) || 0));
+    const includeTranscript =
+      url.searchParams.get('includeTranscript') === '1' ||
+      url.searchParams.get('includeTranscript') === 'true';
+
+    const combined = [...filterVerifiedAgentCatalog({ q, domain, level, lang, limit })];
+    if (q && combined.length < limit) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2200);
+      try {
+        const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&sp=EgIQAQ%253D%253D`;
+        const sRes = await fetch(searchUrl, {
+          signal: controller.signal,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36',
+            'Accept-Language': 'en-US,en;q=0.9',
+            Cookie: 'SOCS=CAI',
+          },
+        });
+        if (sRes.ok) {
+          const html = await sRes.text();
+          const liveMatches = extractYouTubeVideosFromHtml(html, {
+            limit: limit - combined.length,
+            excludeIds: combined.map((v) => v.videoId),
+            idPrefix: 'yt-agent',
+            defaultCategory: 'Live YouTube Search',
+          });
+          combined.push(...liveMatches);
+        }
+      } catch {} finally {
+        clearTimeout(timer);
+      }
+    }
+
+    const results = combined.slice(0, limit).map((item) => {
+      const mapped = buildAgentVideoItem(item, url.origin, startSec);
+      if (includeTranscript) {
+        mapped.transcriptUrl = `${url.origin}/api/youtube/transcript?v=${encodeURIComponent(mapped.videoId)}`;
+      }
+      return mapped;
+    });
+
+    return jsonResponse({
+      success: true,
+      engine: 'devtube-agent-discover',
+      query: q,
+      domain,
+      level,
+      lang,
+      startSeconds: startSec,
+      total: results.length,
+      results,
+    });
+  }
+
+  // 3c4. AI-Agent Curriculum Recommender (/api/agent/recommend)
+  if (apiPath === '/api/agent/recommend' && request.method === 'GET') {
+    const role = (url.searchParams.get('role') || '').trim();
+    const goal = (url.searchParams.get('goal') || '').trim();
+    const level = (url.searchParams.get('level') || '').trim();
+    const limit = Math.min(12, Math.max(1, Number(url.searchParams.get('limit')) || 6));
+    const combinedQuery = [role, goal].filter(Boolean).join(' ').trim();
+
+    let matched = filterVerifiedAgentCatalog({ q: combinedQuery, level, limit });
+    if (matched.length === 0 && combinedQuery) {
+      matched = filterVerifiedAgentCatalog({ level, limit });
+    }
+    const recommendations = matched.map((item) => buildAgentVideoItem(item, url.origin, 0));
+
+    return jsonResponse({
+      success: true,
+      engine: 'devtube-agent-recommender',
+      role,
+      goal,
+      level,
+      total: recommendations.length,
+      recommendations,
+    });
   }
 
   // 3d. YouTube Channel & @handle Full Catalog Sync (/api/channel/resolve?q=@handle)

@@ -13,6 +13,7 @@ import {
   ListPlus,
   Check,
   FileText,
+  Share2,
 } from 'lucide-react';
 import { ContentRecord, DateFilterState } from '../types';
 import { DOMAINS, getCategoriesByDomain } from '../taxonomy';
@@ -28,6 +29,7 @@ import { getWatchProgress, formatDuration } from '../utils/watchHistory';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 import { getAllNotes } from '../utils/devNotes';
 import { addToStudyQueue, getStudyQueue, STUDY_QUEUE_UPDATED_EVENT } from '../utils/studyQueue';
+import { shareVideoWithNativeOrCopy } from '../utils/shareLink';
 
 interface ContentBrowserProps {
   records: ContentRecord[];
@@ -83,6 +85,7 @@ export function ContentBrowser({
   const [queuedVideoIds, setQueuedVideoIds] = useState<Set<string>>(
     () => new Set(getStudyQueue().items.map((it) => it.videoId))
   );
+  const [copiedVideoId, setCopiedVideoId] = useState<string | null>(null);
 
   useEffect(() => {
     const bumpStatus = () => setStatusVersion((v) => v + 1);
@@ -1015,6 +1018,30 @@ export function ContentBrowser({
                       >
                         {isQueued ? <Check size={11} /> : <ListPlus size={11} />}
                         <span>{isQueued ? 'Queued' : '+ Queue'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          const res = await shareVideoWithNativeOrCopy(record);
+                          if (res === 'copied' || res === 'shared') {
+                            setCopiedVideoId(record.videoId);
+                            setTimeout(
+                              () => setCopiedVideoId((cur) => (cur === record.videoId ? null : cur)),
+                              1800
+                            );
+                          }
+                        }}
+                        className={`min-h-[28px] px-2 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 border transition-colors cursor-pointer ${
+                          copiedVideoId === record.videoId
+                            ? 'bg-[#10B981]/10 text-[#10B981] border-[#10B981]/25'
+                            : 'bg-zinc-100 dark:bg-[#202026] hover:border-[#0D99FF]/50 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.08]'
+                        }`}
+                        title="Share ad-free DevTube link"
+                      >
+                        {copiedVideoId === record.videoId ? <Check size={11} /> : <Share2 size={11} />}
+                        <span>{copiedVideoId === record.videoId ? 'Copied' : 'Share'}</span>
                       </button>
 
                       <button

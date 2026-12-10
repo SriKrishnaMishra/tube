@@ -753,6 +753,191 @@ def api_search_videos(q: str = "", limit: int = 12):
     return {"query": q, "total": len(top), "matches": top}
 
 
+def _build_agent_video_item(
+    video: dict[str, Any],
+    origin: str = "https://tubec.netlify.app",
+    start_seconds: int = 0,
+) -> dict[str, Any]:
+    """Convert a catalog or search video item into a structured VideoObject payload for AI agents."""
+    import urllib.parse
+
+    clean_origin = str(origin or "https://tubec.netlify.app").rstrip("/")
+    vid = str(video.get("videoId") or video.get("id") or "").strip()
+    start = max(0, int(start_seconds or 0))
+    watch_url = f"{clean_origin}/?v={urllib.parse.quote(vid)}" + (f"&t={start}" if start > 0 else "")
+    title = str(video.get("title") or f"Developer Video ({vid})").strip()
+    channel = str(video.get("channel") or "YouTube Creator").strip()
+    domain = str(video.get("domain") or _infer_search_domain(title)).strip()
+    category = str(video.get("category") or domain or "Developer Masterclass").strip()
+    thumb_url = video.get("thumbnailUrl") or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+    return {
+        "videoId": vid,
+        "title": title,
+        "channel": channel,
+        "domain": domain,
+        "category": category,
+        "level": str(video.get("level") or "all-levels"),
+        "language": str(video.get("language") or "English"),
+        "durationSeconds": int(video.get("duration") or 600),
+        "watchUrl": watch_url,
+        "adFreePortalUrl": watch_url,
+        "embedUrl": f"https://www.youtube-nocookie.com/embed/{vid}?autoplay=1&rel=0",
+        "thumbnailUrl": thumb_url,
+        "jsonLd": {
+            "@context": "https://schema.org",
+            "@type": "VideoObject",
+            "name": title,
+            "description": (
+                f'Watch "{title}" by {channel} completely ad-free with speech transcripts, '
+                "chapters, and study notes on DevTube."
+            ),
+            "thumbnailUrl": [thumb_url],
+            "embedUrl": f"https://www.youtube-nocookie.com/embed/{vid}",
+            "url": watch_url,
+            "publisher": {
+                "@type": "Organization",
+                "name": "DevTube",
+                "url": clean_origin,
+            },
+        },
+    }
+
+
+def _filter_agent_catalog(
+    q: str = "",
+    domain: str = "",
+    level: str = "",
+    lang: str = "",
+    limit: int = 10,
+) -> list[dict[str, Any]]:
+    """Filter and score KNOWN_SERVER_CATALOG items by query, domain, level, and language."""
+    terms = [t for t in str(q or "").lower().split() if t]
+    dom_lower = str(domain or "").strip().lower()
+    lvl_lower = str(level or "").strip().lower()
+    lang_lower = str(lang or "").strip().lower()
+
+    scored: list[tuple[int, dict[str, Any]]] = []
+    for item in KNOWN_SERVER_CATALOG:
+        haystack = " ".join([
+            str(item.get("title") or ""),
+            str(item.get("channel") or ""),
+            str(item.get("domain") or ""),
+            str(item.get("category") or ""),
+            " ".join(item.get("tags") or []),
+        ]).lower()
+        score = 10 if not terms else 0
+        for term in terms:
+            aliases = _SEARCH_ALIASES.get(term, [term])
+            if any(a in haystack for a in aliases):
+                score += 30
+        if dom_lower and dom_lower not in str(item.get("domain") or "").lower():
+            score -= 25
+        item_level = str(item.get("level") or "").lower()
+        if lvl_lower and lvl_lower != "all" and item_level and item_level != lvl_lower:
+            score -= 10
+        item_lang = str(item.get("language") or "english").lower()
+        if lang_lower and lang_lower != "all" and item_lang != lang_lower:
+            score -= 10
+        if score > 0:
+            scored.append((score, item))
+
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    safe_limit = max(1, min(25, int(limit or 10)))
+    return [entry[1] for entry in scored[:safe_limit]]
+
+
+@app.get("/api/agent/discover")
+def api_agent_discover(
+    request: Request,
+    q: str = "",
+    domain: str = "",
+    level: str = "",
+    lang: str = "",
+    limit: int = 8,
+    t: int = 0,
+    includeTranscript: int = 0,
+):
+    """AI-Agent Discovery Gateway returning ad-free deep links and schema.org VideoObject metadata."""
+    import urllib.parse
+    import urllib.request
+
+    safe_limit = max(1, min(25, int(limit or 8)))
+    start_sec = max(0, int(t or 0))
+    origin = str(request.base_url).rstrip("/")
+    clean_q = q.strip()
+
+    combined = list(_filter_agent_catalog(q=clean_q, domain=domain, level=level, lang=lang, limit=safe_limit))
+    if clean_q and len(combined) < safe_limit:
+        existing_vids = {str(v.get("videoId") or v.get("id")) for v in combined}
+        try:
+            search_url = f"https://www.youtube.com/results?search_query={urllib.parse.quote(clean_q)}&sp=EgIQAQ%253D%253D"
+            req = urllib.request.Request(
+                search_url,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
+                    "Accept-Language": "en-US,en;q=0.9",
+                    "Cookie": "SOCS=CAI",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=2.5) as r:
+                html = r.read().decode("utf-8", errors="ignore")
+            live_matches = _extract_yt_search_matches_from_html(
+                html,
+                safe_limit - len(combined),
+                existing_vids,
+                id_prefix="yt-agent",
+            )
+            combined.extend(live_matches)
+        except Exception:
+            pass
+
+    results = []
+    for item in combined[:safe_limit]:
+        mapped = _build_agent_video_item(item, origin, start_sec)
+        if includeTranscript:
+            mapped["transcriptUrl"] = f"{origin}/api/youtube/transcript?v={urllib.parse.quote(mapped['videoId'])}"
+        results.append(mapped)
+
+    return {
+        "success": True,
+        "engine": "devtube-agent-discover",
+        "query": clean_q,
+        "domain": domain.strip(),
+        "level": level.strip(),
+        "lang": lang.strip(),
+        "startSeconds": start_sec,
+        "total": len(results),
+        "results": results,
+    }
+
+
+@app.get("/api/agent/recommend")
+def api_agent_recommend(
+    request: Request,
+    role: str = "",
+    goal: str = "",
+    level: str = "",
+    limit: int = 6,
+):
+    """AI-Agent Curriculum Recommender returning structured watch paths for a developer role & goal."""
+    safe_limit = max(1, min(12, int(limit or 6)))
+    origin = str(request.base_url).rstrip("/")
+    combined_query = " ".join(p for p in [role.strip(), goal.strip()] if p)
+    matched = _filter_agent_catalog(q=combined_query, level=level, limit=safe_limit)
+    if not matched and combined_query:
+        matched = _filter_agent_catalog(level=level, limit=safe_limit)
+    recommendations = [_build_agent_video_item(item, origin, 0) for item in matched]
+    return {
+        "success": True,
+        "engine": "devtube-agent-recommender",
+        "role": role.strip(),
+        "goal": goal.strip(),
+        "level": level.strip(),
+        "total": len(recommendations),
+        "recommendations": recommendations,
+    }
+
+
 @app.get("/api/channel/resolve")
 def api_resolve_youtube_channel(q: str = "", handle: str = ""):
     """Fetches real creator metadata, authentic avatar, and up to 24 newest uploads for any YouTube @handle or channel name."""

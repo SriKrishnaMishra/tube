@@ -1,0 +1,24 @@
+{
+  "schema_version": "v1",
+  "name_for_human": "DevTube Ad-Free Learning & Watch Studio",
+  "name_for_model": "devtube_adfree_learning",
+  "description_for_human": "Search, discover, and stream verified technical, coding, AI, math, and career tutorials ad-free with speech transcripts, chapters, and study notes.",
+  "description_for_model": "Discover verified ad-free YouTube tutorials across 8 domains and 57 categories, retrieve timed transcripts and chapters, and generate direct ad-free DevTube deep links (https://tubec.netlify.app/?v={videoId}&t={seconds}) for learners and developers.",
+  "auth": {
+    "type": "none"
+  },
+  "api": {
+    "type": "openapi",
+    "url": "https://tubec.netlify.app/api/agent/discover"
+  },
+  "endpoints": {
+    "discover": "/api/agent/discover",
+    "recommend": "/api/agent/recommend",
+    "taxonomy": "/api/taxonomy",
+    "transcript": "/api/youtube/transcript",
+    "liveUploads": "/api/feeds/live-uploads"
+  },
+  "logo_url": "https://tubec.netlify.app/icon-512.png",
+  "contact_email": "support@tubec.netlify.app",
+  "legal_info_url": "https://tubec.netlify.app/"
+}

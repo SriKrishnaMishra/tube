@@ -1,5 +1,13 @@
 User-agent: *
 Allow: /
-Disallow: /api/
+Allow: /llms.txt
+Allow: /.well-known/ai-plugin.json
+Allow: /api/agent/
+Allow: /api/taxonomy
+Allow: /api/search
+Allow: /api/feeds/live-uploads
+Disallow: /api/custom-videos
+Disallow: /api/sync/
+Disallow: /api/notifications/
 
 Sitemap: https://tubec.netlify.app/sitemap.xml

@@ -28,6 +28,8 @@ import {
   Globe2,
   Zap,
   Languages,
+  Bookmark,
+  ListPlus,
 } from 'lucide-react';
 import { ContentRecord, TrackedChannel, ChannelPlaylist } from '../types';
 import { getAffinityCategories } from '../taxonomy';
@@ -47,7 +49,20 @@ import {
 } from '../utils/watchHistory';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 import { saveCustomVideo, PLAYLISTS_UPDATED_EVENT } from '../utils/customVideoStorage';
-import { setStudyQueue } from '../utils/studyQueue';
+import {
+  addToStudyQueue,
+  getStudyQueue,
+  setStudyQueue,
+  STUDY_QUEUE_UPDATED_EVENT,
+} from '../utils/studyQueue';
+import {
+  getWatchLaterIds,
+  toggleWatchLaterId,
+  HABIT_UPDATED_EVENT,
+} from '../utils/habitTracker';
+import { shareVideoWithNativeOrCopy } from '../utils/shareLink';
+import { DailyHabitStrip } from './DailyHabitStrip';
+import { QuickStartOnboardingBar } from './QuickStartOnboardingBar';
 import { RegionalHubBanner } from './RegionalHubBanner';
 import {
   getFollowedChannelIds,
@@ -86,6 +101,7 @@ interface ChannelHubProps {
   onDeleteRecord?: (id: string) => void;
   onRestoreRecord?: (id: string) => void;
   onReloadCatalog?: () => void;
+  onOpenFlashcards?: () => void;
 }
 
 // 100% Real, authentic Google CDN (yt3.googleusercontent.com) avatar URLs for creators
@@ -253,6 +269,7 @@ export function ChannelHub({
   onDeleteRecord,
   onRestoreRecord,
   onReloadCatalog,
+  onOpenFlashcards,
 }: ChannelHubProps) {
   // 1. Channels with automatic avatar migration to real YouTube profile images
   const [channels, setChannels] = useState<TrackedChannel[]>(() => {
@@ -327,12 +344,29 @@ export function ChannelHub({
   const [showAllGrid, setShowAllGrid] = useState(false);
   const [selectedDomainFilter, setSelectedDomainFilter] = useState<string>('All');
   const [followedChannelIds, setFollowedChannelIds] = useState<string[]>(() => getFollowedChannelIds());
+  const [queuedVideoIds, setQueuedVideoIds] = useState<Set<string>>(
+    () => new Set(getStudyQueue().items.map((it) => it.videoId))
+  );
+  const [watchLaterIds, setWatchLaterIds] = useState<Set<string>>(
+    () => new Set(getWatchLaterIds())
+  );
+  const [copiedVideoId, setCopiedVideoId] = useState<string | null>(null);
   const { history: watchHistory, clear: clearWatchHistory } = useWatchHistory();
 
   useEffect(() => {
     const syncFollowed = () => setFollowedChannelIds(getFollowedChannelIds());
+    const syncQueue = () =>
+      setQueuedVideoIds(new Set(getStudyQueue().items.map((it) => it.videoId)));
+    const syncWatchLater = () => setWatchLaterIds(new Set(getWatchLaterIds()));
+
     window.addEventListener(SOCIAL_UPDATED_EVENT, syncFollowed);
-    return () => window.removeEventListener(SOCIAL_UPDATED_EVENT, syncFollowed);
+    window.addEventListener(STUDY_QUEUE_UPDATED_EVENT, syncQueue);
+    window.addEventListener(HABIT_UPDATED_EVENT, syncWatchLater);
+    return () => {
+      window.removeEventListener(SOCIAL_UPDATED_EVENT, syncFollowed);
+      window.removeEventListener(STUDY_QUEUE_UPDATED_EVENT, syncQueue);
+      window.removeEventListener(HABIT_UPDATED_EVENT, syncWatchLater);
+    };
   }, []);
 
   // Deleted videos state
@@ -1334,6 +1368,9 @@ export function ChannelHub({
 
     const watchProgress = getWatchProgress(vid.videoId);
     const isResumable = watchProgress && watchProgress.currentTime > 5 && !watchProgress.completed;
+    const isQueued = queuedVideoIds.has(vid.videoId);
+    const isWatchLater = watchLaterIds.has(vid.videoId);
+    const isCopied = copiedVideoId === vid.videoId;
 
     return (
       <div
@@ -1415,12 +1452,73 @@ export function ChannelHub({
         </div>
 
         {/* Minimal Bottom Bar */}
-        <div className="px-3 py-2 border-t border-zinc-100 dark:border-white/[0.06] flex items-center justify-between text-[11px]">
-          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+        <div className="px-3 py-2 border-t border-zinc-100 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#10B981]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] inline-block" />
             Ad-Free
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                const res = addToStudyQueue(playTarget);
+                setQueuedVideoIds(new Set(res.state.items.map((it) => it.videoId)));
+              }}
+              className={`px-1.5 py-0.5 rounded-md border text-[10px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                isQueued
+                  ? 'bg-[#10B981]/10 text-[#10B981] border-[#10B981]/25'
+                  : 'bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50'
+              }`}
+              title={isQueued ? 'Already in Study Queue' : 'Add to Study Queue'}
+            >
+              {isQueued ? <Check size={10} /> : <ListPlus size={10} />}
+              <span>{isQueued ? 'Queued' : '+ Queue'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                const res = toggleWatchLaterId(vid.videoId);
+                setWatchLaterIds(new Set(res.ids));
+              }}
+              aria-pressed={isWatchLater}
+              className={`px-1.5 py-0.5 rounded-md border text-[10px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                isWatchLater
+                  ? 'bg-[#0D99FF]/10 text-[#0D99FF] border-[#0D99FF]/30'
+                  : 'bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50'
+              }`}
+              title={isWatchLater ? 'Remove from Watch Later' : 'Save to Watch Later'}
+            >
+              <Bookmark size={10} fill={isWatchLater ? 'currentColor' : 'none'} />
+              <span className="hidden sm:inline">{isWatchLater ? 'Saved' : 'Later'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={async (e) => {
+                e.stopPropagation();
+                const res = await shareVideoWithNativeOrCopy(playTarget);
+                if (res === 'copied' || res === 'shared') {
+                  setCopiedVideoId(vid.videoId);
+                  setTimeout(
+                    () => setCopiedVideoId((cur) => (cur === vid.videoId ? null : cur)),
+                    1800
+                  );
+                }
+              }}
+              className={`px-1.5 py-0.5 rounded-md border text-[10px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                isCopied
+                  ? 'bg-[#10B981]/10 text-[#10B981] border-[#10B981]/25'
+                  : 'bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50'
+              }`}
+              title="Share ad-free DevTube link"
+            >
+              {isCopied ? <Check size={10} /> : <Share2 size={10} />}
+              <span className="hidden sm:inline">{isCopied ? 'Copied' : 'Share'}</span>
+            </button>
+
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -1684,6 +1782,14 @@ export function ChannelHub({
         </div>
       )}
 
+      {/* Daily Study Habit Strip & 10-Second Onboarding Bar (Top of ChannelHub above Domain Pills) */}
+      <DailyHabitStrip
+        records={records}
+        onPlayInModal={onPlayInModal}
+        onOpenFlashcards={onOpenFlashcards}
+      />
+      <QuickStartOnboardingBar records={records} onPlayInModal={onPlayInModal} />
+
       {/* Domain Filter Pills */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
         {domainFilters.map((dom) => (
@@ -1702,10 +1808,7 @@ export function ChannelHub({
         ))}
       </div>
 
-      {/* Regional Tech Hubs (Compact Single-Strip Bar / Collapsible Drawer) */}
-      <RegionalHubBanner onPlayInModal={onPlayInModal} />
-
-      {/* Continue Watching / In-Progress Videos Shelf */}
+      {/* Continue Watching / In-Progress Videos Shelf (Promoted Above Creator Spotlight/Rail) */}
       {watchHistory.length > 0 && (
         <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] space-y-2.5">
           <div className="flex items-center justify-between">
@@ -1772,6 +1875,9 @@ export function ChannelHub({
           </div>
         </div>
       )}
+
+      {/* Global & Regional Language Hubs (Compact Single-Strip Bar / Collapsible Drawer) */}
+      <RegionalHubBanner onPlayInModal={onPlayInModal} />
 
       {/* Empty Search Fallback */}
       {filteredChannels.length === 0 && creatorSearchQuery.trim() && (

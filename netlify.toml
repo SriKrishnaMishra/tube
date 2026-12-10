@@ -6,6 +6,15 @@
 [build.environment]
   NODE_VERSION = "20"
 
+# Dynamic OpenGraph & VideoObject JSON-LD injection for shared video URLs (?v=...)
+[[edge_functions]]
+  path = "/"
+  function = "og-video"
+
+[[edge_functions]]
+  path = "/watch"
+  function = "og-video"
+
 # Route sitemap.xml and all API calls to the serverless Netlify Function
 [[redirects]]
   from = "/sitemap.xml"
