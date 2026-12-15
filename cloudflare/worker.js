@@ -7,7 +7,7 @@
  * - Broadcasts instant reload & pasted YouTube video links across Web, Cloudflare, and Android APK.
  */
 
-import { collectLiveChannelUploads, parseYouTubeAtomXml } from "../shared/youtubeLiveFeed.mjs";
+import { collectLiveChannelUploads, parseYouTubeAtomXml, fetchVideoDurationsMap, parseDurationAny, buildRankedRecommendationsBatch } from "../shared/youtubeLiveFeed.mjs";
 import {
   AGENT_DOMAINS,
   VERIFIED_AGENT_VIDEOS,
@@ -28,7 +28,8 @@ let recentApiEvents = [];
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With, If-None-Match",
+  "Access-Control-Expose-Headers": "ETag",
 };
 
 const NO_CACHE_HEADERS = {
@@ -61,6 +62,9 @@ function broadcastSseEvent(eventName, dataObj) {
 }
 
 function emitEdgeApiEvent(method, path, status, summary, notifyTitle, notifyMessage, notifyType = "info") {
+  if (path === "/api/notifications/broadcast") {
+    return null;
+  }
   const evt = {
     id: `edge_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     method,
@@ -115,13 +119,7 @@ async function resolveEdgeVersion(env, origin) {
 const VALID_YT_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 
 function parseYtDuration(s) {
-  if (!s) return 600;
-  const cleaned = String(s).trim();
-  if (!/\d/.test(cleaned)) return 600;
-  const p = cleaned.split(":").map((part) => Number(part.trim())).filter((n) => !Number.isNaN(n));
-  if (p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2];
-  if (p.length === 2) return p[0] * 60 + p[1];
-  return p[0] || 600;
+  return parseDurationAny(s);
 }
 
 function parseYtViews(s) {
@@ -645,7 +643,7 @@ export default {
                 videoId: vidId,
                 title: (titM ? titM[1] : `Video (${vidId})`).trim(),
                 channel: (authM ? authM[1] : playlistAuthor).trim(),
-                duration: 720,
+                duration: 0,
                 url: `https://www.youtube.com/watch?v=${vidId}`,
                 thumbnailUrl: `https://i.ytimg.com/vi/${vidId}/mqdefault.jpg`,
               });
@@ -1089,6 +1087,16 @@ export default {
       });
     }
 
+    if (url.pathname === "/api/videos/durations") {
+      const rawIds = (url.searchParams.get("ids") || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 60);
+      const durations = await fetchVideoDurationsMap(rawIds, {
+        youtubeApiKey: env.YOUTUBE_API_KEY || "",
+      });
+      return new Response(JSON.stringify({ success: true, total: Object.keys(durations).length, durations }), {
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+      });
+    }
+
     // 8f. Real-Time Channel Live Uploads Feed (/api/feeds/live-uploads)
     if (url.pathname === "/api/feeds/live-uploads") {
       const handlesParam = url.searchParams.get("handles") || url.searchParams.get("channels") || "";
@@ -1100,9 +1108,35 @@ export default {
         force,
         cacheMap: liveFeedCache,
         channelIdCache: liveChannelIdCache,
+        youtubeApiKey: env.YOUTUBE_API_KEY || "",
       });
       return new Response(JSON.stringify(feedData), {
         headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+      });
+    }
+
+    // 8f-bis. Ranked Recommendations Feed with ETag / If-None-Match & deterministic rec:${batchHash}
+    if (url.pathname === "/api/recommendations/ranked") {
+      const domain = url.searchParams.get("domain") || "";
+      const limit = parseInt(url.searchParams.get("limit") || "24", 10) || 24;
+      const strictTechOnly = url.searchParams.get("strictTechOnly") !== "0";
+      const feedData = await collectLiveChannelUploads({
+        limit: Math.max(limit, 24),
+        cacheMap: liveFeedCache,
+        channelIdCache: liveChannelIdCache,
+        youtubeApiKey: env.YOUTUBE_API_KEY || "",
+      });
+      const pool = [...edgeCustomVideos, ...(feedData.uploads || [])];
+      const batch = buildRankedRecommendationsBatch(pool, { domain, strictTechOnly, limit });
+      const ifNoneMatch = (request.headers.get("If-None-Match") || "").trim();
+      if (ifNoneMatch && ifNoneMatch === batch.etag) {
+        return new Response(null, {
+          status: 304,
+          headers: { ...CORS_HEADERS, ETag: batch.etag },
+        });
+      }
+      return new Response(JSON.stringify(batch), {
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json", ETag: batch.etag },
       });
     }
 
@@ -1145,6 +1179,10 @@ export default {
               "video"
             );
           }
+        }
+        if (ingested.length > 0) {
+          const recBatch = buildRankedRecommendationsBatch(ingested, { strictTechOnly: true, limit: 24 });
+          broadcastSseEvent("recommendations_updated", recBatch);
         }
         return new Response(JSON.stringify({ success: true, ingested: ingested.length, entries }), {
           headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
@@ -1190,6 +1228,96 @@ export default {
         status: 404,
         headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
       });
+    }
+
+    if (url.pathname === "/api/rooms/sync") {
+      if (request.method === "GET") {
+        const roomId = (url.searchParams.get("roomId") || "").trim();
+        let state = null;
+        if (roomId && env.PUSH_SUBSCRIPTIONS) {
+          const raw = await env.PUSH_SUBSCRIPTIONS.get(`room_${roomId}`);
+          if (raw) state = JSON.parse(raw);
+        }
+        return new Response(JSON.stringify({ success: Boolean(state), serverTime: Date.now(), room: state }), {
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+        });
+      }
+      if (request.method === "POST") {
+        try {
+          const body = await request.json();
+          const roomId = String(body.roomId || "").trim();
+          if (!roomId) {
+            return new Response(JSON.stringify({ success: false, error: "Missing roomId" }), {
+              status: 400,
+              headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+            });
+          }
+          const nowMs = Date.now();
+          let cur = null;
+          if (env.PUSH_SUBSCRIPTIONS) {
+            const raw = await env.PUSH_SUBSCRIPTIONS.get(`room_${roomId}`);
+            if (raw) cur = JSON.parse(raw);
+          }
+          const incomingSeq = Number(body.sequence || 0);
+          if (cur && incomingSeq > 0 && incomingSeq < Number(cur.sequence || 0)) {
+            return new Response(JSON.stringify({ success: true, ignoredStale: true, serverTime: nowMs, room: cur }), {
+              headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+            });
+          }
+          const nextSeq = Math.max(incomingSeq, cur ? Number(cur.sequence || 0) + 1 : 1);
+          const state = {
+            roomId,
+            videoId: String(body.videoId || "").trim(),
+            hostId: String(body.hostId || "host").trim(),
+            playbackState: String(body.playbackState || "PLAYING").toUpperCase() === "PAUSED" ? "PAUSED" : "PLAYING",
+            anchorPositionSec: Math.max(0, Number(body.anchorPositionSec || 0)),
+            anchorServerTimestampMs: nowMs,
+            playbackRate: Math.max(0.5, Math.min(2.5, Number(body.playbackRate || 1.0))),
+            activeParticipants: Math.max(1, Number(body.activeParticipants || 1)),
+            sequence: nextSeq,
+          };
+          if (env.PUSH_SUBSCRIPTIONS) {
+            await env.PUSH_SUBSCRIPTIONS.put(`room_${roomId}`, JSON.stringify(state), { expirationTtl: 86400 });
+          }
+          broadcastSseEvent("room_sync", state);
+          return new Response(JSON.stringify({ success: true, serverTime: nowMs, room: state }), {
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+          });
+        } catch (err) {
+          return new Response(JSON.stringify({ success: false, error: err.message }), {
+            status: 400,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+          });
+        }
+      }
+    }
+
+    if (url.pathname === "/api/push/register-token" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const token = String(body.token || "").trim();
+        if (!token) {
+          return new Response(JSON.stringify({ success: false, error: "Missing FCM token" }), {
+            status: 400,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+          });
+        }
+        if (env.PUSH_SUBSCRIPTIONS) {
+          await env.PUSH_SUBSCRIPTIONS.put(
+            `fcm_${token.slice(0, 32)}`,
+            JSON.stringify({ token, deviceId: body.deviceId || "", platform: body.platform || "android", updatedAt: Date.now() }),
+            { expirationTtl: 30 * 24 * 3600 }
+          );
+        }
+        return new Response(JSON.stringify({ success: true, registered: true }), {
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ success: false, error: err.message }), {
+          status: 400,
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+        });
+      }
     }
 
     if (url.pathname === "/push/subscribe" && request.method === "POST") {

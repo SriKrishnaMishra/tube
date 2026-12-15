@@ -4,6 +4,7 @@ import handler from '../netlify/functions/api.mjs';
 import worker from '../cloudflare/worker.js';
 import ogVideoHandler from '../netlify/edge-functions/og-video.js';
 import { injectVideoMetaIntoHtml } from '../shared/agentCatalog.mjs';
+import { parseIso8601Duration, parseDurationAny, isDeveloperFeedItem, inferFeedDomain, parseYouTubeAtomXml, isShortFeedVideo, resolveChannelUploadsPlaylistId } from '../shared/youtubeLiveFeed.mjs';
 
 test('Netlify API health endpoint returns online', async () => {
   const res = await handler(new Request('https://tubec.netlify.app/api/health'));
@@ -613,4 +614,377 @@ test('Dynamic OG + VideoObject JSON-LD injection works via injectVideoMetaIntoHt
   assert.match(edgeHtml, /<title>The spelled-out intro to neural networks and backpropagation: building micrograd — DevTube Ad-Free<\/title>/);
   assert.match(edgeHtml, /og:image.*VMj-3S1tku0\/hqdefault\.jpg/);
   assert.match(edgeHtml, /"@type":"VideoObject"/);
+});
+
+test('ISO 8601 duration parsing, developer topic gate, and weighted taxonomy inference stay accurate', () => {
+  assert.equal(parseIso8601Duration('PT1H4M34S'), 3874);
+  assert.equal(parseIso8601Duration('PT12M5S'), 725);
+  assert.equal(parseIso8601Duration('PT45S'), 45);
+  assert.equal(parseDurationAny('1:04:34'), 3874);
+  assert.equal(parseDurationAny('14:32'), 872);
+
+  // CrashCourse strictly gated to CS & AI
+  assert.equal(isDeveloperFeedItem('CrashCourse US Government #11', 'CrashCourse'), false);
+  assert.equal(isDeveloperFeedItem('Artificial Intelligence #1: What Is AI?', 'CrashCourse'), true);
+  assert.equal(isDeveloperFeedItem('Early Computing: Crash Course Computer Science #1', 'CrashCourse'), true);
+
+  // Weighted taxonomy avoids false substring matches
+  assert.equal(inferFeedDomain('What is Harness Engineering?', 'Fireship'), 'Cloud & DevOps');
+  assert.equal(inferFeedDomain('Open AI Skydive Demo', 'AI Explained'), 'AI & Machine Learning');
+  assert.equal(inferFeedDomain('Power BI Full Course 2027 With AI', 'Simplilearn'), 'Security & Data');
+  assert.equal(inferFeedDomain('MIS Analyst Roadmap 2027 | 7 Steps to Become an MIS Analyst', 'Simplilearn'), 'Security & Data');
+  assert.equal(inferFeedDomain('AI Powered Business Analytics with Excel Full Course 2027', 'Simplilearn'), 'Security & Data');
+
+  // Casual livestreams blocked and <=60s Shorts isolated
+  assert.equal(isDeveloperFeedItem('Lets Catch Up | Live Streaming', 'Piyush Garg'), false);
+  assert.equal(isDeveloperFeedItem('I AM GAME DEV - WE MAKE UNREAL GAME', 'The PrimeTime'), false);
+  assert.equal(isShortFeedVideo({ duration: 24, title: 'JavaScript Promises in 24s' }), true);
+  assert.equal(isShortFeedVideo({ duration: 920, title: 'Next.js Server Actions Deep Dive' }), false);
+  assert.equal(resolveChannelUploadsPlaylistId('UC8butISFwT-Wl7EV0hUK0BQ'), 'UU8butISFwT-Wl7EV0hUK0BQ');
+
+  // Atom XML parser no longer defaults missing durations to 720s
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">
+  <title>Test Dev</title>
+  <entry>
+    <yt:videoId>abc123XYZ89</yt:videoId>
+    <title>Production Kubernetes Deep Dive</title>
+    <published>2026-12-01T10:00:00Z</published>
+    <author><name>TechWorld with Nana</name></author>
+  </entry>
+</feed>`;
+  const parsed = parseYouTubeAtomXml(xml);
+  assert.equal(parsed.length, 1);
+  assert.notEqual(parsed[0].duration, 720);
+  assert.equal(parsed[0].duration, 0);
+});
+
+test('/api/recommendations/ranked returns deterministic rec:batchHash eventId and honors If-None-Match 304', async () => {
+  const sampleRss = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+  <yt:channelId>UC_x5XG1OV2P6uZZ5FSM9Ttw</yt:channelId>
+  <author><name>Krish Naik</name></author>
+  <entry>
+    <yt:videoId>etagVid1234</yt:videoId>
+    <yt:channelId>UC_x5XG1OV2P6uZZ5FSM9Ttw</yt:channelId>
+    <title>Transformers &amp; Attention Mechanism From Scratch</title>
+    <published>2026-12-10T10:00:00+00:00</published>
+  </entry>
+</feed>`;
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('feeds/videos.xml')) {
+      return new Response(sampleRss, { status: 200, headers: { 'Content-Type': 'application/xml' } });
+    }
+    return new Response('<html></html>', { status: 404 });
+  };
+
+  try {
+    for (const invoke of [(req) => handler(req), (req) => worker.fetch(req, {}, {})]) {
+      const res1 = await invoke(new Request('https://tubec.netlify.app/api/recommendations/ranked?limit=10'));
+      assert.equal(res1.status, 200);
+      const etag = res1.headers.get('etag');
+      assert.ok(etag && etag.startsWith('"'));
+      const data = await res1.json();
+      assert.equal(data.success, true);
+      assert.match(data.eventId, /^rec:[0-9a-f]{8}$/);
+      assert.equal(typeof data.publishedAt, 'number');
+
+      const res304 = await invoke(
+        new Request('https://tubec.netlify.app/api/recommendations/ranked?limit=10', {
+          headers: { 'If-None-Match': etag },
+        })
+      );
+      assert.equal(res304.status, 304);
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('Real-time YouTube ingest, strict-tech classifier, 5-factor ranker, Watch Mix packer & recStream deduplication', async () => {
+  const esbuild = await import('esbuild');
+  const os = await import('node:os');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'devtube-rec-test-'));
+  const entryCode = `
+    export * from ${JSON.stringify(path.resolve('src/services/youtube/ingest.ts'))};
+    export * from ${JSON.stringify(path.resolve('src/services/recommendations/classifier.ts'))};
+    export * from ${JSON.stringify(path.resolve('src/services/recommendations/ranker.ts'))};
+    export * from ${JSON.stringify(path.resolve('src/services/realtime/recStream.ts'))};
+  `;
+  const entryPath = path.join(tmpDir, 'entry.ts');
+  const outPath = path.join(tmpDir, 'bundle.mjs');
+  fs.writeFileSync(entryPath, entryCode, 'utf8');
+
+  try {
+    await esbuild.build({
+      entryPoints: [entryPath],
+      bundle: true,
+      format: 'esm',
+      platform: 'browser',
+      outfile: outPath,
+      logLevel: 'silent',
+    });
+    const mod = await import(pathToFileURL(outPath).href);
+
+    // 1. Ingest: UU... derivation, ISO-8601 parsing, clock formatting & missing-duration flagging
+    assert.equal(mod.resolveUploadsPlaylistId('UC8butISFwT-Wl7EV0hUK0BQ'), 'UU8butISFwT-Wl7EV0hUK0BQ');
+    assert.equal(mod.parseIsoDurationSeconds('PT11M50S'), 710);
+    assert.equal(mod.parseIsoDurationSeconds('PT1H20M0S'), 4800);
+    assert.equal(mod.parseIsoDurationSeconds('PT5H3M20S'), 18200);
+    assert.equal(mod.formatClockDuration(710), '11:50');
+    assert.equal(mod.formatClockDuration(4800), '1:20:00');
+    assert.equal(mod.formatClockDuration(18200), '5:03:20');
+
+    const normalizedZero = mod.normalizeIngestedVideo({
+      id: 'live-zeroDur1234',
+      videoId: 'zeroDur1234',
+      title: 'LangChain & RAG Architecture',
+      channel: 'Krish Naik',
+      duration: 720, // legacy 12:00 placeholder on live- item must be scrubbed
+    });
+    assert.equal(normalizedZero.durationSeconds, 0);
+    assert.equal(normalizedZero.needsDurationHydration, true);
+
+    // ETag / If-None-Match caching on batch metadata hydration (up to 50 IDs)
+    let callCount = 0;
+    const mockFetch = async (_url, init = {}) => {
+      callCount += 1;
+      if (init.headers && init.headers['If-None-Match'] === '"etag-batch-1"') {
+        return new Response(null, { status: 304 });
+      }
+      return new Response(
+        JSON.stringify({
+          etag: '"etag-batch-1"',
+          items: [
+            {
+              id: 'zeroDur1234',
+              snippet: { title: 'LangChain & RAG Architecture', channelTitle: 'Krish Naik', tags: ['rag', 'llm'] },
+              contentDetails: { duration: 'PT18M45S' },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"etag-batch-1"' } }
+      );
+    };
+    const tracker = new mod.QuotaTracker(1000);
+    const hydrated1 = await mod.hydrateVideoMetadataBatch(['zeroDur1234'], {
+      youtubeApiKey: 'test-key',
+      fetchImpl: mockFetch,
+      quotaTracker: tracker,
+    });
+    assert.equal(hydrated1.zeroDur1234.durationSeconds, 1125);
+    assert.equal(tracker.getSnapshot().usedUnits, 1);
+
+    const hydrated2 = await mod.hydrateVideoMetadataBatch(['zeroDur1234'], {
+      youtubeApiKey: 'test-key',
+      fetchImpl: mockFetch,
+      quotaTracker: tracker,
+    });
+    assert.equal(hydrated2.zeroDur1234.durationSeconds, 1125);
+    assert.equal(callCount, 2);
+
+    // 2. Next Up ranking: accurate topic/series reasons + Strict Tech Only gating
+    const anchor = {
+      id: 'c1',
+      videoId: 'nlpLect0001',
+      title: 'NLP & Transformers Lecture #1: Tokenization',
+      channel: 'Andrej Karpathy',
+      domain: 'AI & Machine Learning',
+      category: 'NLP & Transformers',
+      subcategoryId: 3,
+      duration: 1500,
+      timestamp: Date.now() - 3600_000,
+      source: 'search',
+      tags: ['nlp', 'transformers', 'llm'],
+    };
+    const candidates = [
+      {
+        id: 'c2',
+        videoId: 'nlpLect0002',
+        title: 'NLP & Transformers Lecture #2: Self-Attention & GPT',
+        channel: 'Andrej Karpathy',
+        domain: 'AI & Machine Learning',
+        category: 'NLP & Transformers',
+        subcategoryId: 3,
+        duration: 1800,
+        timestamp: Date.now() - 1800_000,
+        source: 'search',
+        tags: ['nlp', 'transformers', 'llm'],
+      },
+      {
+        id: 'live-chat1',
+        videoId: 'casualLiv01',
+        title: 'Lets Catch Up | Live Streaming',
+        channel: 'Piyush Garg',
+        domain: 'Cloud & DevOps',
+        category: 'DevOps',
+        duration: 3600,
+        timestamp: Date.now(),
+        source: 'search',
+        tags: ['live'],
+      },
+      {
+        id: 'short-1',
+        videoId: 'shortVid001',
+        title: 'Python Tips #shorts',
+        channel: 'Fireship',
+        domain: 'Programming Languages',
+        category: 'Python',
+        duration: 45,
+        timestamp: Date.now(),
+        source: 'search',
+        tags: ['shorts'],
+      },
+    ];
+    const nextUpStrict = mod.rankVideoToVideoRecommendations({
+      anchor,
+      candidates,
+      strictTechOnly: true,
+      limit: 10,
+    });
+    assert.equal(nextUpStrict[0].videoId, 'nlpLect0002');
+    assert.match(nextUpStrict[0].reason, /Next Episode \(#2\)/);
+    assert.equal(nextUpStrict.some((r) => r.videoId === 'casualLiv01'), false);
+    assert.equal(nextUpStrict.some((r) => r.videoId === 'shortVid001'), false);
+
+    // 3. Today's Watch Mix: excludes 0-duration items, never invents 12:00 fallback, respects daily goal
+    const mixPool = [
+      ...candidates.filter((c) => c.videoId === 'nlpLect0002'),
+      {
+        id: 'live-nodur',
+        videoId: 'missingDur1',
+        title: 'RAG Evaluation Pipeline',
+        channel: 'Krish Naik',
+        domain: 'AI & Machine Learning',
+        category: 'Generative AI & LLMs',
+        duration: 0,
+        timestamp: Date.now(),
+        source: 'search',
+        tags: ['rag', 'llm'],
+      },
+      {
+        id: 'mix-a',
+        videoId: 'mixVid00001',
+        title: 'Building FastAPI Microservices with Docker',
+        channel: 'Piyush Garg',
+        domain: 'Cloud & DevOps',
+        category: 'Docker Containerization',
+        duration: 900, // 15m
+        timestamp: Date.now() - 7200_000,
+        source: 'search',
+        tags: ['docker', 'fastapi'],
+      },
+      {
+        id: 'mix-b',
+        videoId: 'mixVid00002',
+        title: 'PostgreSQL Indexing & Query Plans',
+        channel: 'Hussein Nasser',
+        domain: 'Security & Data',
+        category: 'SQL',
+        duration: 720, // curated non-live real 12m video
+        timestamp: Date.now() - 14400_000,
+        source: 'search',
+        tags: ['postgres', 'sql'],
+      },
+    ];
+    const mixResult = mod.packDailyWatchMix({
+      records: mixPool,
+      dailyGoalMinutes: 45,
+      strictTechOnly: true,
+      watchHistory: [],
+    });
+    assert.ok(mixResult.missingDurationIds.includes('missingDur1'));
+    assert.equal(mixResult.items.some((i) => i.record.videoId === 'missingDur1'), false);
+    assert.ok(mixResult.totalSeconds > 0);
+    assert.ok(mixResult.totalSeconds <= Math.round(45 * 60 * 1.15));
+
+    // 4. recStream: deterministic eventId + reconnect deduplication + smooth merge
+    const buf = new mod.SeenEventRingBuffer(50);
+    const pub1 = mod.publishRecommendationBatch([mixPool[0], mixPool[2]], {
+      source: 'sse',
+      seenBuffer: buf,
+    });
+    const pubDup = mod.publishRecommendationBatch([mixPool[2], mixPool[0]], {
+      source: 'sse',
+      seenBuffer: buf,
+    });
+    assert.equal(pub1.emitted, true);
+    assert.match(pub1.event.eventId, /^rec:[0-9a-f]{8}$/);
+    assert.equal(pubDup.emitted, false);
+    assert.equal(pubDup.event.eventId, pub1.event.eventId);
+
+    const merged = mod.mergeRecommendationCandidates([mixPool[0]], [mixPool[2]]);
+    assert.equal(merged.length, 2);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Netlify & Cloudflare /api/rooms/sync enforces monotonic sequence and /api/push/register-token stores FCM tokens', async () => {
+  const targets = [
+    (req) => handler(req),
+    (req) => worker.fetch(req, {}, {}),
+  ];
+  for (const invoke of targets) {
+    const postRes = await invoke(
+      new Request('https://tubec.netlify.app/api/rooms/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomId: 'room-transformers-blr',
+          videoId: 'wjZofJX0v4M',
+          hostId: 'host_ananya',
+          playbackState: 'PLAYING',
+          anchorPositionSec: 342.5,
+          playbackRate: 1.25,
+          activeParticipants: 14,
+          sequence: 10,
+        }),
+      })
+    );
+    assert.equal(postRes.status, 200);
+    const postData = await postRes.json();
+    assert.equal(postData.success, true);
+    assert.equal(postData.room.sequence, 10);
+    assert.equal(postData.room.playbackRate, 1.25);
+
+    const fcmRes = await invoke(
+      new Request('https://tubec.netlify.app/api/push/register-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: 'fcm_test_token_123456',
+          deviceId: 'dev_pixel8',
+          platform: 'android',
+        }),
+      })
+    );
+    assert.equal(fcmRes.status, 200);
+    const fcmData = await fcmRes.json();
+    assert.equal(fcmData.success, true);
+  }
+
+  // Monotonic sequence guard on Netlify stateful memory map
+  const staleRes = await handler(
+    new Request('https://tubec.netlify.app/api/rooms/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        roomId: 'room-transformers-blr',
+        videoId: 'wjZofJX0v4M',
+        anchorPositionSec: 12,
+        sequence: 5,
+      }),
+    })
+  );
+  assert.equal(staleRes.status, 200);
+  const staleData = await staleRes.json();
+  assert.equal(staleData.ignoredStale, true);
+  assert.equal(staleData.room.sequence, 10);
 });

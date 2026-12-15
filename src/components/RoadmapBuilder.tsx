@@ -243,7 +243,7 @@ export function RoadmapBuilder({ records, onPlayInModal }: RoadmapBuilderProps) 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-white/[0.08]">
         <div>
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/20">
+            <div className="w-8 h-8 rounded-lg bg-[#0D99FF]/10 border border-[#0D99FF]/25 flex items-center justify-center text-[#0D99FF]">
               <Map size={18} />
             </div>
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight">Curriculum Roadmaps</h2>

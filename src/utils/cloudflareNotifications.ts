@@ -11,19 +11,60 @@ import {
   MOBILE_ALERT_DISPATCHED_EVENT,
   MobileAlertPayload,
 } from './liveSync';
+import { SeenEventRingBuffer } from '../services/realtime/recStream';
+
+const SEEN_NOTIF_BUFFER = new SeenEventRingBuffer(200, 'devtube_seen_notif_events_v1');
+
+function isInternalTelemetryNotification(notif: Partial<AppNotification>): boolean {
+  const hay = `${notif.title || ''} ${notif.message || ''}`;
+  return (
+    /\b(POST|GET|PUT|DELETE|PATCH)\s+\/api\//i.test(hay) ||
+    /Workspace files changed/i.test(hay) ||
+    /Live API Activity/i.test(hay) ||
+    /Live API Change Synced/i.test(hay) ||
+    /Live Website Code Changed/i.test(hay) ||
+    /Catalog Synced via Cloudflare/i.test(hay)
+  );
+}
+
+function buildNotificationEventKey(notif: Partial<AppNotification>): string {
+  if (notif.eventKey) return notif.eventKey;
+  const titleNorm = String(notif.title || '').replace(/^[^a-zA-Z0-9]+/, '').trim().toLowerCase();
+  const msgNorm = String(notif.message || '').trim().toLowerCase().slice(0, 100);
+  return `${titleNorm}::${msgNorm}`;
+}
 
 export function useCloudflareNotifications() {
   const [notifications, setNotifications] = useState<AppNotification[]>(() => {
     try {
       const saved = localStorage.getItem('rectracker_notifications');
-      return saved ? JSON.parse(saved) : [];
+      const parsed: AppNotification[] = saved ? JSON.parse(saved) : [];
+      if (!Array.isArray(parsed)) return [];
+      // Filter stale internal telemetry logs & deduplicate stored items on boot
+      const byKey = new Map<string, AppNotification>();
+      for (const item of parsed) {
+        if (!item || isInternalTelemetryNotification(item)) continue;
+        const key = buildNotificationEventKey(item);
+        const existing = byKey.get(key);
+        if (!existing) {
+          byKey.set(key, { ...item, eventKey: key, repeatCount: item.repeatCount || 1 });
+        } else {
+          existing.repeatCount = (existing.repeatCount || 1) + (item.repeatCount || 1);
+          if (item.timestamp > existing.timestamp) {
+            existing.timestamp = item.timestamp;
+          }
+        }
+      }
+      return Array.from(byKey.values()).slice(0, 50);
     } catch {
       return [];
     }
   });
 
   const [activeToast, setActiveToast] = useState<AppNotification | null>(null);
-  const [isConnected, setIsConnected] = useState(false);
+  const [isConnected, setIsConnected] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
   const [pushPermission, setPushPermission] = useState<NotificationPermission>(() => {
     if (typeof window !== 'undefined' && 'Notification' in window) {
       return Notification.permission;
@@ -100,26 +141,33 @@ export function useCloudflareNotifications() {
     }
   };
 
-  // Dispatch an incoming notification to state, toast, and native OS
+  // Dispatch an incoming notification to state, deduplicated by persistent eventId & semantic eventKey
   const handleIncomingNotification = useCallback((notif: AppNotification) => {
-    setNotifications((prev) => [notif, ...prev.filter((n) => n.id !== notif.id)].slice(0, 50));
-    setActiveToast(notif);
+    if (isInternalTelemetryNotification(notif)) return;
+    const key = buildNotificationEventKey(notif);
+    const dedupeToken = notif.id ? `${notif.id}::${key}` : key;
+    const isFreshEvent = SEEN_NOTIF_BUFFER.markIfNew(dedupeToken);
+    let wasDuplicateUpdate = !isFreshEvent;
 
-    // Audio chime effect (gentle pleasant tone)
-    try {
-      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(587.33, audioCtx.currentTime); // D5
-      osc.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.15); // A5
-      gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.35);
-    } catch (_) {}
+    setNotifications((prev) => {
+      const idx = prev.findIndex((n) => n.id === notif.id || buildNotificationEventKey(n) === key);
+      if (idx >= 0) {
+        wasDuplicateUpdate = true;
+        const existing = prev[idx];
+        const updated: AppNotification = {
+          ...existing,
+          ...notif,
+          eventKey: key,
+          repeatCount: isFreshEvent ? (existing.repeatCount || 1) + 1 : existing.repeatCount || 1,
+          timestamp: Math.max(existing.timestamp || 0, notif.timestamp || Date.now()),
+        };
+        return [updated, ...prev.filter((_, i) => i !== idx)].slice(0, 50);
+      }
+      return [{ ...notif, eventKey: key, repeatCount: 1 }, ...prev].slice(0, 50);
+    });
+
+    if (wasDuplicateUpdate) return;
+    setActiveToast(notif);
 
     // Show native OS notification if allowed
     showNativeNotification(notif);
@@ -162,14 +210,20 @@ export function useCloudflareNotifications() {
     let retryCount = 0;
     let isDisposed = false;
 
+    const checkPollHealthNow = async () => {
+      try {
+        const res = await fetch(resolveSyncApiUrl('/api/events/recent?limit=4'), { cache: 'no-store' });
+        if (res.ok && !isDisposed) setIsConnected(true);
+      } catch {}
+    };
+
     const startServerlessPolling = () => {
-      if (pollInterval || isDisposed) return;
+      if (isDisposed) return;
+      void checkPollHealthNow();
+      if (pollInterval) return;
       pollInterval = setInterval(async () => {
         if (isDisposed || (typeof document !== 'undefined' && document.visibilityState !== 'visible')) return;
-        try {
-          const res = await fetch(resolveSyncApiUrl('/api/events/recent?limit=8'), { cache: 'no-store' });
-          if (res.ok) setIsConnected(true);
-        } catch {}
+        await checkPollHealthNow();
       }, 22000);
     };
 
@@ -200,7 +254,17 @@ export function useCloudflareNotifications() {
           setIsConnected(true);
         };
 
+        es.addEventListener('connected', () => {
+          retryCount = 0;
+          setIsConnected(true);
+        });
+
+        es.addEventListener('ping', () => {
+          setIsConnected(true);
+        });
+
         es.addEventListener('notification', (e: MessageEvent) => {
+          setIsConnected(true);
           try {
             const data: AppNotification = JSON.parse(e.data);
             handleIncomingNotification(data);
@@ -210,18 +274,24 @@ export function useCloudflareNotifications() {
         });
 
         es.onerror = () => {
-          setIsConnected(false);
           es.close();
-          if (!isDisposed && retryCount < 3) {
+          if (isDisposed) return;
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            setIsConnected(false);
+            return;
+          }
+          void checkPollHealthNow();
+          if (retryCount < 3) {
             retryCount += 1;
-            const delay = retryCount === 1 ? 5000 : retryCount === 2 ? 15000 : 45000;
+            const jitter = Math.floor(Math.random() * 1200);
+            const delay = (retryCount === 1 ? 4000 : retryCount === 2 ? 12000 : 28000) + jitter;
             retryTimeout = setTimeout(connect, delay);
           } else {
             startServerlessPolling();
           }
         };
-      } catch (e) {
-        setIsConnected(false);
+      } catch {
+        startServerlessPolling();
         if (!isDisposed && retryCount < 3) {
           retryCount += 1;
           retryTimeout = setTimeout(connect, 10000);

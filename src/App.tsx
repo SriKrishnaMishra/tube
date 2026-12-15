@@ -8,6 +8,7 @@ import { ThemeSelector } from './components/ThemeSelector';
 import { NotificationCenter } from './components/NotificationCenter';
 import { GlobalSearch } from './components/GlobalSearch';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { importPortableSyncToken } from './utils/cloudSync';
 
 // Route & modal code splitting: cuts initial bundle size significantly for faster web & APK loads
@@ -19,7 +20,6 @@ const AIRecommendations = lazy(() => import('./components/AIRecommendations').th
 const RoadmapBuilder = lazy(() => import('./components/RoadmapBuilder').then((m) => ({ default: m.RoadmapBuilder })));
 const FlashcardsView = lazy(() => import('./components/FlashcardsView').then((m) => ({ default: m.FlashcardsView })));
 const CommunityFeedView = lazy(() => import('./components/CommunityFeedView').then((m) => ({ default: m.CommunityFeedView })));
-const VideoPlayerModal = lazy(() => import('./components/VideoPlayerModal').then((m) => ({ default: m.VideoPlayerModal })));
 const PasteLinkModal = lazy(() => import('./components/PasteLinkModal').then((m) => ({ default: m.PasteLinkModal })));
 const LiveSyncModal = lazy(() => import('./components/LiveSyncModal').then((m) => ({ default: m.LiveSyncModal })));
 
@@ -65,6 +65,44 @@ export default function App() {
   const [isPasteModalOpen, setIsPasteModalOpen] = useState(false);
   const [isLiveSyncModalOpen, setIsLiveSyncModalOpen] = useState(false);
   const [focusedCreator, setFocusedCreator] = useState<string | null>(null);
+  const [studioHandle, setStudioHandle] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const match = window.location.pathname.match(/^\/studio\/([^/?#]+)/i);
+    return match ? decodeURIComponent(match[1]) : null;
+  });
+
+  const navigateStudio = useCallback((handleOrSlug: string | null) => {
+    if (typeof window === 'undefined') return;
+    if (handleOrSlug && handleOrSlug.trim()) {
+      const clean = handleOrSlug.trim();
+      const targetPath = `/studio/${encodeURIComponent(clean).replace(/%40/g, '@')}`;
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({ studioHandle: clean }, '', targetPath + window.location.search);
+      }
+      setStudioHandle(clean);
+      setActiveTab('channels');
+    } else {
+      if (window.location.pathname.startsWith('/studio/')) {
+        window.history.pushState({ studioHandle: null }, '', '/' + window.location.search);
+      }
+      setStudioHandle(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      const match = window.location.pathname.match(/^\/studio\/([^/?#]+)/i);
+      if (match) {
+        setStudioHandle(decodeURIComponent(match[1]));
+        setActiveTab('channels');
+      } else {
+        setStudioHandle(null);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
   const liveSync = useLiveSync();
   const [deletedVideoIds, setDeletedVideoIds] = useState<string[]>(() => {
     try {
@@ -127,17 +165,6 @@ export default function App() {
     const combined = [...custom, ...uniqueLive, ...catalog.filter((c) => !seenIds.has(c.videoId))];
     setRecords(combined);
 
-    // Dispatch real-time Cloudflare notification alert
-    fetch('/api/notifications/broadcast', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: '⚡ Catalog Synced via Cloudflare',
-        message: `${catalog.length}+ masterclasses refreshed with fresh today & weekly content!`,
-        type: 'success',
-      }),
-    }).catch(() => {});
-
     fetch('/api/apify/items')
       .then((res) => res.json())
       .then((data) => {
@@ -181,11 +208,11 @@ export default function App() {
     return () => window.removeEventListener(CUSTOM_VIDEOS_UPDATED_EVENT, handleCustomVideosUpdated);
   }, []);
 
-  // Auto-merge ?profileSync= cross-device token & ?room= Co-Watch Study Room deep link
+  // Auto-merge ?profileSync= cross-device token, ?room= / devtube://room/<id> Co-Watch deep link & devtube://watch
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get('room')) {
+    if (params.get('room') || window.location.pathname.startsWith('/room/')) {
       setActiveTab('community');
     }
     const syncToken = params.get('profileSync');
@@ -198,7 +225,24 @@ export default function App() {
         loadAllCatalogRecords();
       } catch {}
     }
-  }, [loadAllCatalogRecords]);
+
+    const onNativeDeepLink = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ url?: string; roomId?: string; videoId?: string; t?: number }>).detail;
+      if (!detail) return;
+      if (detail.roomId) {
+        setActiveTab('community');
+      } else if (detail.videoId) {
+        const match = records.find((r) => r.videoId === detail.videoId);
+        if (match) {
+          setActiveModalVideo(
+            typeof detail.t === 'number' ? { ...match, startTime: detail.t } : match
+          );
+        }
+      }
+    };
+    window.addEventListener('devtube-native-deeplink', onNativeDeepLink);
+    return () => window.removeEventListener('devtube-native-deeplink', onNativeDeepLink);
+  }, [loadAllCatalogRecords, records]);
 
   const deepLinkHandledRef = useRef(false);
 
@@ -248,7 +292,7 @@ export default function App() {
       domain: 'AI & Machine Learning',
       category: 'Direct URL Stream',
       subcategoryId: 1,
-      duration: 600,
+      duration: 0,
       timestamp: Date.now(),
       source: 'search',
       startTime: resolvedStartTime,
@@ -273,7 +317,7 @@ export default function App() {
 
   // Sync active modal video to browser URL query parameter without full-page reload
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !deepLinkHandledRef.current) return;
     const url = new URL(window.location.href);
     if (activeModalVideo) {
       url.searchParams.set('v', activeModalVideo.videoId);
@@ -292,7 +336,7 @@ export default function App() {
       const cleanPath = url.pathname + (url.search ? url.search : '');
       window.history.replaceState({}, '', cleanPath);
     }
-  }, [activeModalVideo]);
+  }, [activeModalVideo, records.length]);
 
   useEffect(() => {
     if (records.length > 0) {
@@ -354,10 +398,16 @@ export default function App() {
             onPlayInModal={(rec) => setActiveModalVideo(rec)}
             focusedCreator={focusedCreator}
             onClearFocusedCreator={() => setFocusedCreator(null)}
+            studioHandle={studioHandle}
+            onNavigateStudio={navigateStudio}
             onDeleteRecord={handleDeleteRecord}
             onRestoreRecord={handleRestoreRecord}
             onReloadCatalog={loadAllCatalogRecords}
             onOpenFlashcards={() => setActiveTab('flashcards')}
+            isSyncingLiveChannels={liveChannelSync.isSyncingLiveChannels}
+            channelsTrackedCount={liveChannelSync.channelsTrackedCount}
+            lastLiveSyncAt={liveChannelSync.lastLiveSyncAt}
+            onRefreshLiveChannels={liveChannelSync.refreshLiveChannels}
           />
         );
       case 'landing':
@@ -392,6 +442,7 @@ export default function App() {
             onRestoreRecord={handleRestoreRecord}
             isSyncingLiveChannels={liveChannelSync.isSyncingLiveChannels}
             liveUploadsCount={liveChannelSync.liveUploadsCount}
+            channelsTrackedCount={liveChannelSync.channelsTrackedCount}
             lastLiveSyncAt={liveChannelSync.lastLiveSyncAt}
             onRefreshLiveChannels={liveChannelSync.refreshLiveChannels}
           />
@@ -467,10 +518,15 @@ export default function App() {
 
           {/* Sidebar */}
           <div className={`fixed lg:static inset-y-0 left-0 z-50 transform transition-transform duration-200 lg:transform-none ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
-            <Sidebar
+              <Sidebar
               activeTab={activeTab}
               onTabChange={(tab: TabId) => {
                 setActiveTab(tab);
+                if (tab !== 'channels') {
+                  navigateStudio(null);
+                } else if (studioHandle) {
+                  navigateStudio(null);
+                }
                 setSidebarOpen(false);
               }}
               theme={theme}
@@ -516,7 +572,7 @@ export default function App() {
                   onPlayInModal={(rec) => setActiveModalVideo(rec)}
                   onOpenCreator={(creatorName) => {
                     setFocusedCreator(creatorName);
-                    setActiveTab('channels');
+                    navigateStudio(creatorName);
                   }}
                 />
               </div>
@@ -597,14 +653,12 @@ export default function App() {
 
       {/* Embedded Real-time Video Player Modal with Related Videos shelf */}
       {activeModalVideo && (
-        <Suspense fallback={null}>
-          <VideoPlayerModal
-            record={activeModalVideo}
-            onClose={() => setActiveModalVideo(null)}
-            allRecords={filteredRecords}
-            onSelectVideo={(rec) => setActiveModalVideo(rec)}
-          />
-        </Suspense>
+        <VideoPlayerModal
+          record={activeModalVideo}
+          onClose={() => setActiveModalVideo(null)}
+          allRecords={filteredRecords}
+          onSelectVideo={(rec) => setActiveModalVideo(rec)}
+        />
       )}
 
       {/* Universal YouTube & YouTube Premium Link Paster Modal */}
@@ -646,14 +700,25 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* Floating Auto-Reload Live Update Banner */}
+      {/* Bottom-Right Release / Sync Toast with 5s auto-dismiss & permanent build ignore */}
       {liveSync.updateBanner && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100001] px-3.5 py-2 rounded-lg bg-[#18181C] border border-white/[0.12] text-zinc-100 text-xs font-medium shadow-md flex items-center gap-2 animate-in slide-in-from-top-3 duration-200">
-          <RotateCcw size={13} strokeWidth={1.75} className="text-[#10B981] animate-spin shrink-0" />
-          <span>{liveSync.updateBanner}</span>
+        <div className="fixed bottom-16 right-4 lg:bottom-5 z-[100001] max-w-sm px-3.5 py-2.5 rounded-lg bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-white/[0.12] text-zinc-900 dark:text-zinc-100 text-xs shadow-md flex items-center gap-2.5">
+          <RotateCcw size={13} strokeWidth={1.75} className="text-[#0D99FF] shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium truncate">{liveSync.updateBanner}</p>
+            <button
+              type="button"
+              onClick={() => liveSync.dismissUpdateBanner(true)}
+              className="text-[10px] text-zinc-500 dark:text-zinc-400 hover:text-[#0D99FF] underline cursor-pointer mt-0.5"
+            >
+              Don&apos;t show again for this build
+            </button>
+          </div>
           <button
-            onClick={liveSync.dismissUpdateBanner}
-            className="text-zinc-400 hover:text-white ml-1 cursor-pointer"
+            type="button"
+            onClick={() => liveSync.dismissUpdateBanner(false)}
+            className="text-zinc-400 hover:text-zinc-700 dark:hover:text-white p-1 cursor-pointer shrink-0"
+            aria-label="Dismiss notification"
           >
             ✕
           </button>

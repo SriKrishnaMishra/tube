@@ -36,7 +36,8 @@ export function getStoredCustomVideos(): ContentRecord[] {
     }
 
     if (!Array.isArray(items)) return [];
-    return items;
+    // Scrub unverified 720s (12:00) placeholder durations cleanly so backfill replaces them
+    return items.map((it) => (it?.duration === 720 ? { ...it, duration: 0 } : it));
   } catch (err) {
     console.warn('[customVideoStorage] Failed to read custom videos:', err);
     return [];
@@ -59,10 +60,16 @@ export function mergeSyncedCustomVideos(remoteVideos: ContentRecord[]): boolean 
   for (const r of remoteVideos) {
     if (!r?.videoId) continue;
     const existing = byVideoId.get(r.videoId);
-    if (!existing || (r.timestamp || 0) > (existing.timestamp || 0)) {
+    const hasBetterDuration =
+      Boolean(r.duration && r.duration > 0) &&
+      (!existing?.duration || existing.duration === 720 || existing.duration === 600) &&
+      r.duration !== existing?.duration;
+    if (!existing || (r.timestamp || 0) > (existing.timestamp || 0) || hasBetterDuration) {
       byVideoId.set(r.videoId, {
+        ...existing,
         ...r,
-        thumbnailUrl: r.thumbnailUrl || getVideoThumbnail(r.videoId),
+        duration: r.duration && r.duration > 0 ? r.duration : existing?.duration,
+        thumbnailUrl: r.thumbnailUrl || existing?.thumbnailUrl || getVideoThumbnail(r.videoId),
       });
       changed = true;
     }
@@ -106,7 +113,7 @@ export function saveCustomVideo(
     subcategoryId: input.subcategoryId || 1,
     url: input.url || `https://www.youtube.com/watch?v=${cleanId}`,
     thumbnailUrl: getVideoThumbnail(cleanId),
-    duration: input.duration || 600,
+    duration: input.duration || 0,
     timestamp: input.timestamp || Date.now(),
     source: 'search',
     tags: input.tags || ['custom', 'youtube-link'],
@@ -163,6 +170,31 @@ export function deleteStoredCustomVideo(idOrVideoId: string): void {
       method: 'DELETE',
     }).catch(() => {});
   }
+}
+
+/**
+ * Backfills verified durations onto any locally cached custom videos (replacing 12:00 / 720s placeholders).
+ */
+export function patchStoredCustomVideoDurations(durationMap: Record<string, number>): boolean {
+  if (typeof window === 'undefined' || !durationMap) return false;
+  const current = getStoredCustomVideos();
+  let changed = false;
+  const updated = current.map((item) => {
+    const resolved = durationMap[item.videoId];
+    if (resolved && resolved > 0 && item.duration !== resolved) {
+      changed = true;
+      return { ...item, duration: resolved };
+    }
+    return item;
+  });
+  if (changed) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent(CUSTOM_VIDEOS_UPDATED_EVENT));
+    } catch {}
+  }
+  return changed;
 }
 
 /**

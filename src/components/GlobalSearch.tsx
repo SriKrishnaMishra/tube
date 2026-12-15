@@ -260,7 +260,7 @@ export function GlobalSearch({ records, onPlayInModal, onSelectVideo, onOpenCrea
       subcategoryId: knownMatch?.subcategoryId || 1,
       timestamp: knownMatch?.timestamp || Date.now(),
       source: 'search',
-      duration: knownMatch?.duration || 720,
+      duration: knownMatch?.duration || 0,
       tags: knownMatch?.tags || ['youtube', 'direct-stream'],
     };
 
@@ -608,11 +608,11 @@ export function GlobalSearch({ records, onPlayInModal, onSelectVideo, onOpenCrea
               className="w-full h-full object-cover"
               onError={(e) => handleThumbnailError(e, item.videoId)}
             />
-            {item.duration && (
+            {item.duration && item.duration > 0 ? (
               <span className="absolute bottom-0.5 right-0.5 px-1 py-0.2 rounded bg-black/80 text-[8px] font-mono text-white">
                 {formatDuration(item.duration)}
               </span>
-            )}
+            ) : null}
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 mb-0.5">

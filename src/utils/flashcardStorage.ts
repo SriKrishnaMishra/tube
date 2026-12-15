@@ -10,6 +10,7 @@ export interface StudyFlashcard {
   category: string;
   videoId?: string;
   videoTitle?: string;
+  timestamp?: number;
   status: 'new' | 'learning' | 'mastered';
   reviews: number;
   lastReviewedAt?: number;
@@ -128,6 +129,7 @@ export function addFlashcard(input: {
   category?: string;
   videoId?: string;
   videoTitle?: string;
+  timestamp?: number;
 }): StudyFlashcard {
   const cards = getFlashcards();
   const card: StudyFlashcard = {
@@ -138,6 +140,7 @@ export function addFlashcard(input: {
     category: input.category || 'Core Engineering',
     videoId: input.videoId,
     videoTitle: input.videoTitle,
+    timestamp: typeof input.timestamp === 'number' && input.timestamp >= 0 ? Math.floor(input.timestamp) : undefined,
     status: 'new',
     reviews: 0,
     nextReviewAt: Date.now(),
@@ -145,6 +148,47 @@ export function addFlashcard(input: {
   };
   saveFlashcards([card, ...cards]);
   return card;
+}
+
+export function addTranscriptFlashcardsBatch(
+  items: Array<{ front: string; back: string; timestamp?: number }>,
+  meta: { videoId: string; videoTitle: string; domain?: string; category?: string }
+): { addedCount: number; cards: StudyFlashcard[] } {
+  const existing = getFlashcards();
+  const seenKeys = new Set(
+    existing
+      .filter((c) => c.videoId === meta.videoId)
+      .map((c) => c.front.trim().toLowerCase())
+  );
+
+  const created: StudyFlashcard[] = [];
+  const now = Date.now();
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const front = (it.front || '').trim();
+    const back = (it.back || '').trim();
+    if (!front || !back || seenKeys.has(front.toLowerCase())) continue;
+    seenKeys.add(front.toLowerCase());
+    created.push({
+      id: `fc-${now}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+      front,
+      back,
+      domain: meta.domain || FLASHCARD_DOMAINS[0],
+      category: meta.category || 'Core Engineering',
+      videoId: meta.videoId,
+      videoTitle: meta.videoTitle,
+      timestamp: typeof it.timestamp === 'number' && it.timestamp >= 0 ? Math.floor(it.timestamp) : 0,
+      status: 'new',
+      reviews: 0,
+      nextReviewAt: now,
+      createdAt: now,
+    });
+  }
+
+  if (created.length > 0) {
+    saveFlashcards([...created, ...existing]);
+  }
+  return { addedCount: created.length, cards: created };
 }
 
 export function getStudyStreak(): StudyStreakState {

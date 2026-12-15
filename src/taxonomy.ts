@@ -588,7 +588,7 @@ export const SUBCATEGORIES: SubCategory[] = [
     domainId: 'emerging-tech',
     domainName: 'Emerging Tech',
     description: 'Ultra-reliable low latency communications (URLLC), WebRTC streaming, network slicing, and real-time multiplayer backends.',
-    keywords: ['5g', 'realtime', 'webrtc', 'low latency', 'streaming', 'networking'],
+    keywords: ['5g', 'webrtc', 'urllc', 'network slicing', 'multiplayer networking', 'low latency'],
     affinityCategoryIds: [47, 49, 37, 28],
   },
   {
@@ -749,69 +749,190 @@ export function resolveDomainName(domainIdOrName?: string): string | undefined {
 }
 
 const TAXONOMY_HINT_BOOSTS: Array<{ pattern: RegExp; subcategoryId: number; boost: number }> = [
-  { pattern: /\b(claude code|cursor|windsurf|agentic|langchain|langgraph|rag|llm|gpt|gemini|openai|ollama|prompt engineering)\b/i, subcategoryId: 5, boost: 12 },
-  { pattern: /\b(neural network|transformer|attention|backprop|pytorch|tensorflow|deep learning|micrograd|makemore)\b/i, subcategoryId: 2, boost: 11 },
-  { pattern: /\b(machine learning|scikit|regression|classification|statistics|statquest|gradient descent|random forest)\b/i, subcategoryId: 1, boost: 11 },
-  { pattern: /\b(nlp|bert|tokenizer|hugging\s?face|word vectors)\b/i, subcategoryId: 3, boost: 11 },
-  { pattern: /\b(opencv|computer vision|yolo|object detection)\b/i, subcategoryId: 4, boost: 11 },
-  { pattern: /\b(mlops|mlflow|dvc|vllm|model serving|model deployment)\b/i, subcategoryId: 8, boost: 11 },
-  { pattern: /\b(kubernetes|k8s|docker|helm|argocd|container)\b/i, subcategoryId: 30, boost: 12 },
-  { pattern: /\b(terraform|opentofu|pulumi|infrastructure as code|iac)\b/i, subcategoryId: 33, boost: 12 },
-  { pattern: /\b(github actions|gitlab ci|ci\/cd|jenkins|continuous delivery|gitops)\b/i, subcategoryId: 32, boost: 11 },
-  { pattern: /\b(aws|azure|gcp|google cloud|cloud practitioner|solutions architect)\b/i, subcategoryId: 29, boost: 11 },
-  { pattern: /\b(system design|distributed|kafka|microservices|sharding|load balancer|caching|url shortener|design twitter|cqrs)\b/i, subcategoryId: 37, boost: 11 },
-  { pattern: /\b(react\.?js|next\.?js|vue|svelte|tailwind|html|css|frontend)\b/i, subcategoryId: 17, boost: 11 },
-  { pattern: /\b(node\.?js|express|fastapi|django|spring boot|nestjs|backend)\b/i, subcategoryId: 18, boost: 11 },
-  { pattern: /\b(graphql|rest\s*api|grpc|postman|swagger|openapi)\b/i, subcategoryId: 21, boost: 11 },
-  { pattern: /\b(postgres|postgresql|mysql|sql|mongodb|redis|vector db|pinecone|data engineering|pyspark|airflow|dbt|etl)\b/i, subcategoryId: 43, boost: 11 },
-  { pattern: /\b(cybersecurity|security|sso|oauth|jwt|hashing|encryption|ethical hacking|pentest)\b/i, subcategoryId: 39, boost: 11 },
-  { pattern: /\b(python|cs50.*python)\b/i, subcategoryId: 9, boost: 9 },
-  { pattern: /\b(javascript|typescript|ecmascript|async\s+await)\b/i, subcategoryId: 10, boost: 9 },
-  { pattern: /\b(golang|go\s+programming|goroutine)\b/i, subcategoryId: 11, boost: 10 },
-  { pattern: /\b(rust|rustlang|cargo|borrow checker)\b/i, subcategoryId: 12, boost: 10 },
-  { pattern: /\b(c\+\+|cpp|c programming)\b/i, subcategoryId: 15, boost: 10 },
-  { pattern: /\b(java\b|jvm|jdk)\b/i, subcategoryId: 14, boost: 9 },
-  { pattern: /\b(react native|expo)\b/i, subcategoryId: 24, boost: 11 },
-  { pattern: /\b(flutter|dart)\b/i, subcategoryId: 25, boost: 11 },
-  { pattern: /\b(jetpack compose|android studio|kotlin)\b/i, subcategoryId: 26, boost: 10 },
-  { pattern: /\b(swiftui|swift|ios)\b/i, subcategoryId: 27, boost: 10 },
-  { pattern: /\b(dsa|data structures|algorithms|leetcode|blind 75|dynamic programming|big o|sliding window|sorting)\b/i, subcategoryId: 9, boost: 8 },
-  { pattern: /\b(figma|ui\/ux|design system)\b/i, subcategoryId: 53, boost: 11 },
-  { pattern: /\b(git|github|open source|clean code|refactor)\b/i, subcategoryId: 57, boost: 9 },
+  { pattern: /\b(claude code|cursor|windsurf|agentic|langchain|langgraph|rag|llm|gpt|gemini|open\s*ai|anthropic|ollama|prompt engineering|mcp server|ai agent)\b/i, subcategoryId: 5, boost: 14 },
+  { pattern: /\b(neural network|transformer|attention|backprop|pytorch|tensorflow|deep learning|micrograd|makemore)\b/i, subcategoryId: 2, boost: 13 },
+  { pattern: /\b(machine learning|scikit|regression|classification|statistics|statquest|gradient descent|random forest)\b/i, subcategoryId: 1, boost: 12 },
+  { pattern: /\b(nlp|bert|tokenizer|hugging\s?face|word vectors)\b/i, subcategoryId: 3, boost: 12 },
+  { pattern: /\b(opencv|computer vision|yolo|object detection)\b/i, subcategoryId: 4, boost: 12 },
+  { pattern: /\b(mlops|mlflow|dvc|vllm|model serving|model deployment)\b/i, subcategoryId: 8, boost: 12 },
+  { pattern: /\b(kubernetes|k8s|docker|helm|argocd|container)\b/i, subcategoryId: 30, boost: 13 },
+  { pattern: /\b(terraform|opentofu|pulumi|infrastructure as code|iac)\b/i, subcategoryId: 33, boost: 13 },
+  { pattern: /\b(github actions|gitlab ci|ci\/cd|jenkins|continuous delivery|gitops|harness)\b/i, subcategoryId: 32, boost: 12 },
+  { pattern: /\b(aws|azure|gcp|google cloud|cloud practitioner|solutions architect)\b/i, subcategoryId: 29, boost: 12 },
+  { pattern: /\b(system design|distributed|kafka|microservices|sharding|load balancer|caching|url shortener|design twitter|cqrs)\b/i, subcategoryId: 37, boost: 12 },
+  { pattern: /\b(react\.?js|next\.?js|vue|svelte|tailwind|html|css|frontend)\b/i, subcategoryId: 17, boost: 12 },
+  { pattern: /\b(node\.?js|express|fastapi|django|spring boot|nestjs|backend)\b/i, subcategoryId: 18, boost: 12 },
+  { pattern: /\b(graphql|rest\s*api|grpc|postman|swagger|openapi)\b/i, subcategoryId: 21, boost: 12 },
+  { pattern: /\b(postgres|postgresql|mysql|sql|mongodb|redis|vector db|pinecone|data engineering|pyspark|airflow|dbt|etl|power\s*bi|tableau|business\s*intelligence|data\s*analytics|data\s*analyst|business\s*analytics|mis\s*analyst|excel|spreadsheet|power\s*query|snowflake|bigquery)\b/i, subcategoryId: 43, boost: 16 },
+  { pattern: /\b(cybersecurity|security|sso|oauth|jwt|hashing|encryption|ethical hacking|pentest)\b/i, subcategoryId: 39, boost: 12 },
+  { pattern: /\b(python|cs50.*python)\b/i, subcategoryId: 9, boost: 10 },
+  { pattern: /\b(javascript|typescript|ecmascript|async\s+await)\b/i, subcategoryId: 10, boost: 10 },
+  { pattern: /\b(golang|go\s+programming|goroutine)\b/i, subcategoryId: 11, boost: 11 },
+  { pattern: /\b(rust|rustlang|cargo|borrow checker)\b/i, subcategoryId: 12, boost: 11 },
+  { pattern: /\b(c\+\+|cpp|c programming)\b/i, subcategoryId: 15, boost: 11 },
+  { pattern: /\b(java\b|jvm|jdk)\b/i, subcategoryId: 14, boost: 10 },
+  { pattern: /\b(react native|expo)\b/i, subcategoryId: 24, boost: 12 },
+  { pattern: /\b(flutter|dart)\b/i, subcategoryId: 25, boost: 12 },
+  { pattern: /\b(jetpack compose|android studio|kotlin)\b/i, subcategoryId: 26, boost: 11 },
+  { pattern: /\b(swiftui|swift|ios)\b/i, subcategoryId: 27, boost: 11 },
+  { pattern: /\b(dsa|data structures|algorithms|leetcode|blind 75|dynamic programming|big o|sliding window|sorting)\b/i, subcategoryId: 9, boost: 9 },
+  { pattern: /\b(figma|ui\/ux|design system)\b/i, subcategoryId: 53, boost: 12 },
+  { pattern: /\b(git|github|open source|clean code|refactor)\b/i, subcategoryId: 57, boost: 10 },
 ];
 
+export const CHANNEL_DOMAIN_PRIORS: Array<{
+  pattern: RegExp;
+  domainId: string;
+  domainName: string;
+  subcategoryId: number;
+}> = [
+  { pattern: /krish\s*naik|karpathy|sam\s*witteveen|cole\s*medin|dave\s*ebbelaar|deeplearning|statquest|3blue1brown|two\s*minute\s*papers|yannic|ai\s*explained|sentdex|nicholas\s*renotte|codebasics|prompt\s*engineering/i, domainId: 'ai-ml', domainName: 'AI & Machine Learning', subcategoryId: 5 },
+  { pattern: /piyush\s*garg|bytebytego|hussein\s*nasser|hnasr|techworld|nana|networkchuck|jeff\s*geerling|stephane\s*maarek|continuous\s*delivery|dave\s*farley|gkcs|gaurav\s*sen|ibm\s*technology/i, domainId: 'cloud-devops', domainName: 'Cloud & DevOps', subcategoryId: 30 },
+  { pattern: /primeagen|primetime|theprimetimeagen|ddd\s*europe|neetcode|take\s*u\s*forward|striver|kunal\s*kushwaha/i, domainId: 'ux-practice', domainName: 'UX & Practice', subcategoryId: 57 },
+  { pattern: /kevin\s*powell|web\s*dev\s*simplified|t3\.gg|theo|traversy|net\s*ninja|javascript\s*mastery|designcourse|codevolution|lama\s*dev|developedbyed|ania\s*kubow|florin\s*pop|academind|fireship/i, domainId: 'web-dev', domainName: 'Web Development', subcategoryId: 17 },
+  { pattern: /chai\s*aur\s*code|hitesh\s*choudhary|codewithharry|freecodecamp|programming\s*with\s*mosh|bro\s*code|apna\s*college|telusko|coding\s*train/i, domainId: 'languages', domainName: 'Programming Languages', subcategoryId: 10 },
+  { pattern: /computerphile|simplilearn|alex\s*the\s*analyst|luke\s*barousse|guy\s*in\s*a\s*cube/i, domainId: 'security-data', domainName: 'Security & Data', subcategoryId: 43 },
+];
+
+function escapeRegexLiteral(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesKeywordBoundary(text: string, kw: string): boolean {
+  if (!text || !kw) return false;
+  const rx = new RegExp(`(?:^|[^a-z0-9])${escapeRegexLiteral(kw.toLowerCase())}(?:$|[^a-z0-9])`, 'i');
+  return rx.test(text);
+}
+
+export function resolveChannelDomainPrior(
+  channel = ''
+): { subcategoryId: number; categoryName: string; domainId: string; domainName: string } | null {
+  if (!channel) return null;
+  for (const prior of CHANNEL_DOMAIN_PRIORS) {
+    if (prior.pattern.test(channel)) {
+      const sub = getCategoryById(prior.subcategoryId) || SUBCATEGORIES[0];
+      return {
+        subcategoryId: sub.id,
+        categoryName: sub.name,
+        domainId: prior.domainId,
+        domainName: prior.domainName,
+      };
+    }
+  }
+  return null;
+}
+
+const NON_DEV_EXCLUSION_PATTERNS: RegExp[] = [
+  /\b(us\s+government|world\s+history|american\s+history|european\s+history|civics|constitution|supreme\s+court|congress|presidential\s+election|senate|federalism|colonialism)\b/i,
+  /\b(biology|anatomy|physiology|organic\s+chemistry|botany|zoology|ecology|astronomy|mythology|theology|philosophy\s+#\d+|psychology\s+#\d+|sociology|literature)\b/i,
+  /\b(crashcourse|crash\s+course)\s+(us\s+government|government|politics|history|biology|chemistry|physics|astronomy|economics|philosophy|sociology|psychology|literature|theater|film|geography|ecology|anatomy)/i,
+  /\b(lets\s+catch\s+up|let'?s\s+catch\s+up|live\s+streaming|i\s+am\s+game\s+dev|we\s+make\s+unreal\s+game|chill\s+stream|gaming\s+stream|q\s*&\s*a\s+stream)\b/i,
+];
+
+const DEV_ALLOWLIST_RE =
+  /\b(ai|ml|llm|gpt|claude|gemini|open\s*ai|langchain|langgraph|rag|agent|agentic|neural|transformer|deep\s*learning|machine\s*learning|computer\s*science|programming|software|developer|coding|code|algorithm|data\s*structure|leetcode|dsa|python|javascript|typescript|rust|golang|java|c\+\+|kotlin|swift|react|next\.?js|vue|svelte|node\.?js|fastapi|django|spring|html|css|tailwind|api|graphql|grpc|docker|kubernetes|k8s|terraform|devops|sre|ci\/cd|github|git|linux|cloud|aws|azure|gcp|database|sql|postgres|mysql|mongodb|redis|kafka|spark|power\s*bi|tableau|data\s*analytics|business\s*analytics|mis\s*analyst|excel|cybersecurity|cryptography|oauth|jwt|sso|system\s*design|distributed|microservice|backend|frontend|fullstack|full-stack|mobile|flutter|react\s*native|ios|android|webassembly|wasm|figma|ui\/ux|open\s*source|terminal|cli|bash|vim|neovim|harness|testing|qa|compiler|operating\s*system)\b/i;
+
 /**
- * Infers the best matching SubCategory & Domain from video title, channel, and tags.
+ * Returns true if the video belongs in DevTube's developer-focused curated feeds.
+ * Restricts general-ed channels (e.g. CrashCourse) strictly to Computer Science & AI topics.
+ */
+export function isDeveloperContent(
+  title: string,
+  channel = '',
+  tags: string[] = [],
+  description = ''
+): boolean {
+  const titleText = (title || '').trim();
+  if (!titleText) return false;
+  const combined = `${titleText} ${description}`.toLowerCase();
+  const chanLower = (channel || '').toLowerCase();
+
+  // CrashCourse uploads many non-CS series (US Government, History, Biology, Economics).
+  // Strictly allow only Computer Science / AI / Engineering CrashCourse episodes.
+  if (chanLower.includes('crashcourse') || chanLower.includes('crash course')) {
+    return /\b(computer\s*science|artificial\s*intelligence|\bai\b|programming|machine\s*learning|neural|algorithm|software|operating\s*system|natural\s*language|computer\s*vision|cybersecurity|data\s*structures)\b/i.test(
+      `${titleText} ${tags.join(' ')}`
+    );
+  }
+
+  const hasNonDevTopic = NON_DEV_EXCLUSION_PATTERNS.some((rx) => rx.test(combined));
+  if (hasNonDevTopic && !DEV_ALLOWLIST_RE.test(titleText)) {
+    return false;
+  }
+
+  // If channel is a known developer creator prior, trust it unless excluded above
+  if (resolveChannelDomainPrior(channel)) {
+    return true;
+  }
+
+  // For unknown channels, require at least one developer-domain signal in title/description/tags
+  const full = `${combined} ${tags.join(' ')}`;
+  return DEV_ALLOWLIST_RE.test(full);
+}
+
+const CONFIDENCE_THRESHOLD = 9;
+
+/**
+ * Weighted taxonomy classifier using title (3.0x), description (1.5x), tags (1.2x),
+ * and channel domain priors, with a confidence threshold to prevent noisy sub-tag drift.
  */
 export function inferTaxonomyMatch(
   title: string,
   channel = '',
-  tags: string[] = []
-): { subcategoryId: number; categoryName: string; domainId: string; domainName: string } {
-  const text = `${title} ${channel} ${tags.join(' ')}`.toLowerCase();
+  tags: string[] = [],
+  description = ''
+): { subcategoryId: number; categoryName: string; domainId: string; domainName: string; confidence: number } {
+  const titleText = (title || '').toLowerCase();
+  const descText = (description || '').toLowerCase();
+  const tagsText = tags.join(' ').toLowerCase();
+  const channelPrior = resolveChannelDomainPrior(channel);
+
   const scores = new Map<number, number>();
+  let titleMatchedAny = false;
+
+  const addScore = (subId: number, delta: number) => {
+    scores.set(subId, (scores.get(subId) || 0) + delta);
+  };
 
   for (const rule of TAXONOMY_HINT_BOOSTS) {
-    if (rule.pattern.test(text)) {
-      scores.set(rule.subcategoryId, (scores.get(rule.subcategoryId) || 0) + rule.boost);
+    if (rule.pattern.test(titleText)) {
+      addScore(rule.subcategoryId, rule.boost * 1.5);
+      titleMatchedAny = true;
+    } else if (descText && rule.pattern.test(descText)) {
+      addScore(rule.subcategoryId, rule.boost * 0.8);
+    } else if (tagsText && rule.pattern.test(tagsText)) {
+      addScore(rule.subcategoryId, rule.boost * 0.6);
     }
   }
 
   for (const sub of SUBCATEGORIES) {
-    let pts = scores.get(sub.id) || 0;
+    let pts = 0;
     for (const kw of sub.keywords) {
       const k = kw.toLowerCase();
-      if (k.length <= 2) {
-        const rx = new RegExp(`(^|[^a-z0-9])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`, 'i');
-        if (rx.test(text)) pts += 4;
-      } else if (text.includes(k)) {
-        pts += k.includes(' ') ? 6 : 4;
+      if (matchesKeywordBoundary(titleText, k)) {
+        pts += k.includes(' ') ? 9 : 6;
+        titleMatchedAny = true;
+      } else if (descText && matchesKeywordBoundary(descText, k)) {
+        pts += k.includes(' ') ? 4.5 : 3;
+      } else if (tagsText && matchesKeywordBoundary(tagsText, k)) {
+        pts += k.includes(' ') ? 3.5 : 2;
       }
     }
-    if (pts > 0) scores.set(sub.id, pts);
+    if (pts > 0) addScore(sub.id, pts);
   }
 
-  let bestId = 5;
+  // Apply channel domain prior weighting
+  if (channelPrior) {
+    addScore(channelPrior.subcategoryId, 5);
+    for (const [subId, sc] of scores.entries()) {
+      const sub = getCategoryById(subId);
+      if (sub && sub.domainId === channelPrior.domainId) {
+        scores.set(subId, sc + 2.5);
+      }
+    }
+  }
+
+  let bestId = channelPrior?.subcategoryId || 57;
   let bestScore = -1;
   for (const [id, sc] of scores.entries()) {
     if (sc > bestScore) {
@@ -819,12 +940,32 @@ export function inferTaxonomyMatch(
       bestId = id;
     }
   }
+
+  // Confidence gate: if no strong title match and below threshold, default to creator's primary domain
+  if ((!titleMatchedAny && bestScore < CONFIDENCE_THRESHOLD) || bestScore < 6) {
+    if (channelPrior) {
+      return {
+        ...channelPrior,
+        confidence: Math.max(0, Math.round(bestScore)),
+      };
+    }
+    const fallbackSub = getCategoryById(57) || SUBCATEGORIES[0];
+    return {
+      subcategoryId: fallbackSub.id,
+      categoryName: fallbackSub.name,
+      domainId: fallbackSub.domainId,
+      domainName: fallbackSub.domainName,
+      confidence: Math.max(0, Math.round(bestScore)),
+    };
+  }
+
   const matched = getCategoryById(bestId) || SUBCATEGORIES[0];
   return {
     subcategoryId: matched.id,
     categoryName: matched.name,
     domainId: matched.domainId,
     domainName: matched.domainName,
+    confidence: Math.round(bestScore),
   };
 }
 

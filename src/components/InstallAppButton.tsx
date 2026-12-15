@@ -19,6 +19,7 @@ import {
   Radio,
   Share2,
 } from 'lucide-react';
+import { buildSyncSnapshot } from '../utils/cloudSync';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -59,6 +60,7 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
   const [cloudflareUrl, setCloudflareUrl] = useState<string>('');
   const [productionUrl, setProductionUrl] = useState<string>('');
   const [urlMode, setUrlMode] = useState<'apk' | 'cloudflare' | 'local'>('apk');
+  const [includeProgressSnapshot, setIncludeProgressSnapshot] = useState<boolean>(true);
   const [customUrl, setCustomUrl] = useState<string>('');
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
@@ -91,7 +93,7 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
 
   const APK_RELEASE_URL = 'https://github.com/SriKrishnaMishra/tube/releases/latest/download/DevTube.apk';
 
-  // Determine active mobile URL
+  // Determine active mobile URL (with optional compressed state snapshot for seamless QR phone sync)
   const activeBaseUrl =
     urlMode === 'apk'
       ? APK_RELEASE_URL
@@ -103,7 +105,39 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
           : `http://${detectedIp}:${port}`)
       : `http://${detectedIp}:${port}`;
 
-  const mobileUrl = customUrl.trim() || activeBaseUrl;
+  const mobileSyncUrl = (() => {
+    if (customUrl.trim()) return customUrl.trim();
+    if (urlMode === 'apk' || !includeProgressSnapshot || typeof window === 'undefined') {
+      return activeBaseUrl;
+    }
+    try {
+      const snap = buildSyncSnapshot();
+      const compact = {
+        version: snap.version,
+        exportedAt: snap.exportedAt,
+        customVideos: snap.customVideos.slice(0, 6),
+        trackedPlaylists: {},
+        watchHistory: snap.watchHistory.slice(0, 12),
+        roadmaps: snap.roadmaps.slice(0, 4),
+        flashcards: snap.flashcards.slice(0, 16),
+        studyStreak: snap.studyStreak,
+        theme: snap.theme,
+      };
+      const bytes = new TextEncoder().encode(JSON.stringify(compact));
+      let binary = '';
+      bytes.forEach((b) => {
+        binary += String.fromCharCode(b);
+      });
+      const token = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      if (token.length <= 2200) {
+        const sep = activeBaseUrl.includes('?') ? '&' : '?';
+        return `${activeBaseUrl}${sep}profileSync=${token}`;
+      }
+    } catch {}
+    return activeBaseUrl;
+  })();
+
+  const mobileUrl = mobileSyncUrl;
 
   // Generate high-resolution, perfectly square QR code lazily only when modal is open
   useEffect(() => {
@@ -354,6 +388,19 @@ export function InstallAppButton({ className = '', variant = 'sidebar' }: Instal
                       <span className="truncate">Wi-Fi</span>
                     </button>
                   </div>
+
+                  {/* Snapshot Transfer Toggle (Web / Local Wi-Fi) */}
+                  {urlMode !== 'apk' && (
+                    <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-white/10 bg-black/35 text-[11px] text-gray-300 cursor-pointer">
+                      <span>Include Watch History, Streak &amp; Cards in QR</span>
+                      <input
+                        type="checkbox"
+                        checked={includeProgressSnapshot}
+                        onChange={(e) => setIncludeProgressSnapshot(e.target.checked)}
+                        className="accent-[#0D99FF] cursor-pointer"
+                      />
+                    </label>
+                  )}
 
                   {/* Clean, Non-Overflowing QR Code Card */}
                   <div className="p-3 sm:p-4 rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.04] to-black/40 flex flex-col items-center text-center w-full overflow-hidden">

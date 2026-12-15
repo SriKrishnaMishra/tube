@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import { TabId, ThemeMode } from '../types';
 import { InstallAppButton } from './InstallAppButton';
+import { getStudyRooms } from '../utils/communityFeedStore';
 import {
   LayoutDashboard,
   Settings,
@@ -47,6 +49,13 @@ const navGroups: NavGroup[] = [
 
 export function Sidebar({ activeTab, onTabChange, theme }: SidebarProps) {
   const isDark = theme !== 'light';
+  const [liveRoomsCount, setLiveRoomsCount] = useState<number>(() => getStudyRooms().length);
+
+  useEffect(() => {
+    const refreshRooms = () => setLiveRoomsCount(getStudyRooms().length);
+    window.addEventListener('devtube-community-updated', refreshRooms);
+    return () => window.removeEventListener('devtube-community-updated', refreshRooms);
+  }, []);
 
   return (
     <aside
@@ -113,7 +122,13 @@ export function Sidebar({ activeTab, onTabChange, theme }: SidebarProps) {
                           : 'text-zinc-500'
                       }`}
                     />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate flex-1 text-left">{item.label}</span>
+                    {item.id === 'community' && liveRoomsCount > 0 && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#10B981]/12 text-[#10B981] text-[10px] font-mono shrink-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
+                        {liveRoomsCount} live
+                      </span>
+                    )}
                   </button>
                 );
               })}

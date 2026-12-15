@@ -29,6 +29,18 @@ export interface StudyRoom {
   lastActiveAt?: number;
 }
 
+export interface CoWatchRoomState {
+  roomId: string;
+  videoId: string;
+  hostId: string;
+  playbackState: 'PLAYING' | 'PAUSED';
+  anchorPositionSec: number;
+  anchorServerTimestampMs: number;
+  playbackRate: number;
+  activeParticipants: number;
+  sequence: number;
+}
+
 export type CoWatchSyncEvent =
   | {
       type: 'room-created';
@@ -51,6 +63,8 @@ export type CoWatchSyncEvent =
       videoId: string;
       state: 'play' | 'pause' | 'seek';
       currentTime?: number;
+      playbackRate?: number;
+      sequence?: number;
       senderName?: string;
       senderId: string;
       timestamp: number;
@@ -212,19 +226,81 @@ export function broadcastCoWatchEvent(
   }
 }
 
-export function subscribeCoWatchSync(onEvent: (event: CoWatchSyncEvent) => void): () => void {
+export function computeExpectedRoomPosition(
+  room: CoWatchRoomState,
+  clockOffsetMs = 0,
+  nowMs = Date.now()
+): number {
+  if (room.playbackState !== 'PLAYING') {
+    return Math.max(0, room.anchorPositionSec);
+  }
+  const elapsedSec = Math.max(0, (nowMs + clockOffsetMs - room.anchorServerTimestampMs) / 1000);
+  return Math.max(0, room.anchorPositionSec + elapsedSec * (room.playbackRate || 1));
+}
+
+export async function fetchAuthoritativeRoomState(
+  roomId: string
+): Promise<{ room: CoWatchRoomState; clockOffsetMs: number } | null> {
+  if (!roomId || typeof fetch === 'undefined') return null;
+  try {
+    const reqSent = Date.now();
+    const res = await fetch(`/api/rooms/sync?roomId=${encodeURIComponent(roomId)}`, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data?.success || !data?.room) return null;
+    const resRecv = Date.now();
+    const rttHalf = Math.round((resRecv - reqSent) / 2);
+    const clockOffsetMs = Number(data.serverTime || resRecv) - (resRecv - rttHalf);
+    return { room: data.room as CoWatchRoomState, clockOffsetMs };
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeCoWatchSync(
+  onEvent: (event: CoWatchSyncEvent) => void,
+  activeRoomId?: string
+): () => void {
   if (typeof window === 'undefined') return () => {};
 
   const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(COWATCH_BROADCAST_CHANNEL) : null;
+  let lastSeq = 0;
 
   const handleMessage = (msg: MessageEvent<CoWatchSyncEvent>) => {
     const data = msg.data;
     if (!data || data.senderId === TAB_SENDER_ID) return;
+    if (data.type === 'room-playback' && data.sequence && data.sequence > lastSeq) {
+      lastSeq = data.sequence;
+    }
     onEvent(data);
   };
 
   if (channel) {
     channel.addEventListener('message', handleMessage);
+  }
+
+  // Cross-device server sync poller when inside a live Co-Watch room
+  let roomPollTimer: ReturnType<typeof setInterval> | null = null;
+  if (activeRoomId) {
+    roomPollTimer = setInterval(async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const syncData = await fetchAuthoritativeRoomState(activeRoomId);
+      if (!syncData || syncData.room.sequence <= lastSeq || syncData.room.hostId === TAB_SENDER_ID) return;
+      lastSeq = syncData.room.sequence;
+      const expectedSec = computeExpectedRoomPosition(syncData.room, syncData.clockOffsetMs);
+      onEvent({
+        type: 'room-playback',
+        roomId: syncData.room.roomId,
+        videoId: syncData.room.videoId,
+        state: syncData.room.playbackState === 'PAUSED' ? 'pause' : 'play',
+        currentTime: expectedSec,
+        playbackRate: syncData.room.playbackRate,
+        sequence: syncData.room.sequence,
+        senderName: syncData.room.hostId,
+        senderId: syncData.room.hostId,
+        timestamp: syncData.room.anchorServerTimestampMs,
+      });
+    }, 3000);
   }
 
   const handleStorage = (e: StorageEvent) => {
@@ -235,6 +311,7 @@ export function subscribeCoWatchSync(onEvent: (event: CoWatchSyncEvent) => void)
   window.addEventListener('storage', handleStorage);
 
   return () => {
+    if (roomPollTimer) clearInterval(roomPollTimer);
     if (channel) {
       channel.removeEventListener('message', handleMessage);
       try {
@@ -431,21 +508,42 @@ export function leaveStudyRoom(roomId: string, participantName?: string): StudyR
   return matched;
 }
 
+let roomSequenceCounter = 1;
+
 export function syncStudyRoomPlayback(
   roomId: string,
   videoId: string,
   state: 'play' | 'pause' | 'seek',
   currentTime?: number,
-  senderName?: string
+  senderName?: string,
+  playbackRate = 1.0
 ): void {
+  const sequence = ++roomSequenceCounter;
   broadcastCoWatchEvent({
     type: 'room-playback',
     roomId,
     videoId,
     state,
     currentTime,
+    playbackRate,
+    sequence,
     senderName,
   });
+  if (typeof fetch !== 'undefined') {
+    fetch('/api/rooms/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        roomId,
+        videoId,
+        hostId: TAB_SENDER_ID,
+        playbackState: state === 'pause' ? 'PAUSED' : 'PLAYING',
+        anchorPositionSec: Math.max(0, Number(currentTime || 0)),
+        playbackRate,
+        sequence,
+      }),
+    }).catch(() => {});
+  }
 }
 
 export function buildStudyRoomShareUrl(roomId: string): string {

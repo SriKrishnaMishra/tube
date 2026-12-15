@@ -3,7 +3,13 @@ import { ContentRecord } from '../types';
 import { DEFAULT_CURATED_CHANNELS } from '../components/curatedChannels';
 import { getFollowedChannelIds, SOCIAL_UPDATED_EVENT } from './socialStore';
 import { fetchLiveChannelUploads } from '../universalYouTubeSearch';
+import { hydrateVideoMetadataBatch } from '../services/youtube/ingest';
+import { publishRecommendationBatch } from '../services/realtime/recStream';
 import { dispatchMobileAlert } from './liveSync';
+import { inferTaxonomyMatch, isDeveloperContent } from '../taxonomy';
+import { isCasualLivestream } from './roleTracks';
+import { getStoredCustomVideos, patchStoredCustomVideoDurations } from './customVideoStorage';
+import { getWatchHistory, patchWatchHistoryDurations } from './watchHistory';
 
 const LIVE_UPLOADS_STORAGE_KEY = 'devtube_live_channel_uploads_v1';
 const SEEN_UPLOADS_STORAGE_KEY = 'devtube_seen_channel_uploads_v1';
@@ -44,7 +50,11 @@ export function getTrackedLiveChannelHandles(): string[] {
     if (h) followedHandles.push(h);
   }
 
-  return Array.from(new Set([...followedHandles, ...PRIORITY_HANDLES])).slice(0, 16);
+  const allCuratedHandles = DEFAULT_CURATED_CHANNELS.map((ch) => ch.handle).filter(
+    (h): h is string => Boolean(h && h.trim() && h.toLowerCase() !== '@crashcourse')
+  );
+
+  return Array.from(new Set([...followedHandles, ...PRIORITY_HANDLES, ...allCuratedHandles]));
 }
 
 export function getCachedLiveChannelUploads(): ContentRecord[] {
@@ -52,7 +62,24 @@ export function getCachedLiveChannelUploads(): ContentRecord[] {
   try {
     const raw = localStorage.getItem(LIVE_UPLOADS_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (r) =>
+          isDeveloperContent(String(r?.title || ''), String(r?.channel || ''), Array.isArray(r?.tags) ? r.tags : []) &&
+          !isCasualLivestream({ title: String(r?.title || '') })
+      )
+      .map((r) => {
+        const tax = inferTaxonomyMatch(String(r.title || ''), String(r.channel || ''), Array.isArray(r.tags) ? r.tags : []);
+        const rawDur = Number(r?.duration || 0);
+        return {
+          ...r,
+          duration: rawDur === 720 ? 0 : rawDur,
+          domain: tax.domainName,
+          category: tax.categoryName,
+          subcategoryId: tax.subcategoryId,
+        };
+      });
   } catch {
     return [];
   }
@@ -63,16 +90,80 @@ function saveCachedLiveChannelUploads(uploads: ContentRecord[]): void {
   try {
     const existing = getCachedLiveChannelUploads();
     const byVid = new Map<string, ContentRecord>();
-    for (const item of [...uploads, ...existing]) {
-      if (item?.videoId && !byVid.has(item.videoId)) {
-        byVid.set(item.videoId, item);
-      }
+    for (const item of existing) {
+      if (item?.videoId) byVid.set(item.videoId, item);
+    }
+    for (const item of uploads) {
+      if (!item?.videoId) continue;
+      if (!isDeveloperContent(item.title, item.channel, item.tags)) continue;
+      const prev = byVid.get(item.videoId);
+      const resolvedDuration =
+        item.duration && item.duration > 0
+          ? item.duration
+          : prev?.duration && prev.duration !== 720 && prev.duration !== 600
+          ? prev.duration
+          : 0;
+      byVid.set(item.videoId, {
+        ...prev,
+        ...item,
+        duration: resolvedDuration,
+      });
     }
     const sorted = Array.from(byVid.values())
       .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
-      .slice(0, 48);
+      .slice(0, 160);
     localStorage.setItem(LIVE_UPLOADS_STORAGE_KEY, JSON.stringify(sorted));
   } catch {}
+}
+
+async function backfillCachedDurations(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  const cachedLive = getCachedLiveChannelUploads();
+  const customVids = getStoredCustomVideos();
+  const history = getWatchHistory();
+
+  const candidateIds = new Set<string>();
+  const needsBackfill = (dur?: number) => !dur || dur <= 0 || dur === 720 || dur === 600;
+
+  for (const r of cachedLive) {
+    if (r.videoId && needsBackfill(r.duration)) candidateIds.add(r.videoId);
+  }
+  for (const r of customVids) {
+    if (r.videoId && needsBackfill(r.duration)) candidateIds.add(r.videoId);
+  }
+  for (const h of history) {
+    if (h.videoId && needsBackfill(h.duration)) candidateIds.add(h.videoId);
+  }
+
+  if (candidateIds.size === 0) return false;
+  const allIds = Array.from(candidateIds).slice(0, 150);
+  const metaMap = await hydrateVideoMetadataBatch(allIds);
+  const durationMap: Record<string, number> = {};
+  for (const [vid, meta] of Object.entries(metaMap)) {
+    if (meta.durationSeconds > 0) {
+      durationMap[vid] = meta.durationSeconds;
+    }
+  }
+  if (Object.keys(durationMap).length === 0) return false;
+
+  let liveChanged = false;
+  const patchedLive = cachedLive.map((item) => {
+    const resolved = durationMap[item.videoId];
+    if (resolved && resolved > 0 && item.duration !== resolved) {
+      liveChanged = true;
+      return { ...item, duration: resolved };
+    }
+    return item;
+  });
+  if (liveChanged) {
+    try {
+      localStorage.setItem(LIVE_UPLOADS_STORAGE_KEY, JSON.stringify(patchedLive));
+    } catch {}
+  }
+
+  const customChanged = patchStoredCustomVideoDurations(durationMap);
+  const historyChanged = patchWatchHistoryDurations(durationMap);
+  return liveChanged || customChanged || historyChanged;
 }
 
 function readSeenState(): SeenUploadsState {
@@ -112,7 +203,13 @@ async function notifyForNewUploads(uploads: ContentRecord[]): Promise<void> {
   const now = Date.now();
   const state = readSeenState();
   const seenSet = new Set(state.seenIds);
-  const unseen = uploads.filter((u) => u.videoId && !seenSet.has(u.videoId));
+  const unseen = uploads.filter(
+    (u) =>
+      u.videoId &&
+      !seenSet.has(u.videoId) &&
+      isDeveloperContent(u.title, u.channel, u.tags) &&
+      !isCasualLivestream(u)
+  );
 
   if (unseen.length === 0) {
     writeSeenState({ initialized: true, seenIds: state.seenIds, lastCheckedAt: now });
@@ -166,13 +263,22 @@ export function useLiveChannelWatcher(onUploadsReady: (uploads: ContentRecord[])
 
     try {
       const handles = getTrackedLiveChannelHandles();
-      const result = await fetchLiveChannelUploads(handles, { limit: 30, force });
+      const result = await fetchLiveChannelUploads(handles, { limit: 140, force });
       if (result.uploads.length > 0) {
         saveCachedLiveChannelUploads(result.uploads);
+        await backfillCachedDurations();
         const merged = getCachedLiveChannelUploads();
         setLiveUploadsCount(merged.length);
         onUploadsReadyRef.current(merged);
+        publishRecommendationBatch(merged, { source: 'live-uploads' });
         await notifyForNewUploads(result.uploads);
+      } else if (force) {
+        const backfilled = await backfillCachedDurations();
+        if (backfilled) {
+          const merged = getCachedLiveChannelUploads();
+          setLiveUploadsCount(merged.length);
+          onUploadsReadyRef.current(merged);
+        }
       }
       setLastLiveSyncAt(result.fetchedAt || Date.now());
     } finally {
@@ -187,6 +293,15 @@ export function useLiveChannelWatcher(onUploadsReady: (uploads: ContentRecord[])
       setLiveUploadsCount(cached.length);
       onUploadsReadyRef.current(cached);
     }
+
+    // Backfill any cached 720s/600s/0s durations automatically on mount even before full sync finishes
+    void backfillCachedDurations().then((didPatch) => {
+      if (didPatch) {
+        const merged = getCachedLiveChannelUploads();
+        setLiveUploadsCount(merged.length);
+        onUploadsReadyRef.current(merged);
+      }
+    });
 
     void syncLiveChannels(false);
 
@@ -220,6 +335,7 @@ export function useLiveChannelWatcher(onUploadsReady: (uploads: ContentRecord[])
     isSyncingLiveChannels,
     lastLiveSyncAt,
     liveUploadsCount,
+    channelsTrackedCount: getTrackedLiveChannelHandles().length,
     refreshLiveChannels: () => syncLiveChannels(true),
   };
 }

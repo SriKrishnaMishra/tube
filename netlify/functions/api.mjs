@@ -3,7 +3,7 @@
  * Handles /api/* routes seamlessly on Netlify deployments so zero 404 errors occur.
  */
 
-import { collectLiveChannelUploads, parseYouTubeAtomXml } from '../../shared/youtubeLiveFeed.mjs';
+import { collectLiveChannelUploads, parseYouTubeAtomXml, fetchVideoDurationsMap, parseDurationAny, buildRankedRecommendationsBatch } from '../../shared/youtubeLiveFeed.mjs';
 import {
   AGENT_DOMAINS,
   filterVerifiedAgentCatalog,
@@ -14,7 +14,8 @@ import {
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With, If-None-Match',
+  'Access-Control-Expose-Headers': 'ETag',
   'Content-Type': 'application/json',
   'Cache-Control': 'no-store, no-cache, must-revalidate',
 };
@@ -132,13 +133,7 @@ async function sseSnapshotResponse(streamPath, origin) {
 const VALID_YT_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 
 function parseYtDuration(s) {
-  if (!s) return 600;
-  const cleaned = String(s).trim();
-  if (!/\d/.test(cleaned)) return 600;
-  const p = cleaned.split(':').map((part) => Number(part.trim())).filter((n) => !Number.isNaN(n));
-  if (p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2];
-  if (p.length === 2) return p[0] * 60 + p[1];
-  return p[0] || 600;
+  return parseDurationAny(s);
 }
 
 function parseYtViews(s) {
@@ -418,7 +413,7 @@ export default async function handler(request) {
               videoId: vidId,
               title: (titM ? titM[1] : `Video (${vidId})`).replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim(),
               channel: (authM ? authM[1] : playlistAuthor).trim(),
-              duration: 720,
+              duration: 0,
               url: `https://www.youtube.com/watch?v=${vidId}`,
               thumbnailUrl: `https://i.ytimg.com/vi/${vidId}/mqdefault.jpg`,
             });
@@ -1393,6 +1388,68 @@ export default async function handler(request) {
     }
   }
 
+  if (apiPath === '/api/rooms/sync') {
+    if (request.method === 'GET') {
+      const roomId = (url.searchParams.get('roomId') || '').trim();
+      const state = roomId ? memorySyncProfiles.get(`room_${roomId}`) || null : null;
+      return jsonResponse({ success: Boolean(state), serverTime: Date.now(), room: state });
+    }
+    if (request.method === 'POST') {
+      try {
+        const body = await request.json();
+        const roomId = String(body.roomId || '').trim();
+        if (!roomId) return jsonResponse({ success: false, error: 'Missing roomId' }, 400);
+        const nowMs = Date.now();
+        const cur = memorySyncProfiles.get(`room_${roomId}`);
+        const incomingSeq = Number(body.sequence || 0);
+        if (cur && incomingSeq > 0 && incomingSeq < Number(cur.sequence || 0)) {
+          return jsonResponse({ success: true, ignoredStale: true, serverTime: nowMs, room: cur });
+        }
+        const nextSeq = Math.max(incomingSeq, cur ? Number(cur.sequence || 0) + 1 : 1);
+        const state = {
+          roomId,
+          videoId: String(body.videoId || '').trim(),
+          hostId: String(body.hostId || 'host').trim(),
+          playbackState: String(body.playbackState || 'PLAYING').toUpperCase() === 'PAUSED' ? 'PAUSED' : 'PLAYING',
+          anchorPositionSec: Math.max(0, Number(body.anchorPositionSec || 0)),
+          anchorServerTimestampMs: nowMs,
+          playbackRate: Math.max(0.5, Math.min(2.5, Number(body.playbackRate || 1.0))),
+          activeParticipants: Math.max(1, Number(body.activeParticipants || 1)),
+          sequence: nextSeq,
+        };
+        memorySyncProfiles.set(`room_${roomId}`, state);
+        return jsonResponse({ success: true, serverTime: nowMs, room: state });
+      } catch (e) {
+        return jsonResponse({ success: false, error: e.message }, 400);
+      }
+    }
+  }
+
+  if (apiPath === '/api/push/register-token' && request.method === 'POST') {
+    try {
+      const body = await request.json();
+      const token = String(body.token || '').trim();
+      if (!token) return jsonResponse({ success: false, error: 'Missing FCM token' }, 400);
+      memorySyncProfiles.set(`fcm_${token.slice(0, 32)}`, {
+        token,
+        deviceId: String(body.deviceId || ''),
+        platform: String(body.platform || 'android'),
+        updatedAt: Date.now(),
+      });
+      return jsonResponse({ success: true, registered: true });
+    } catch (e) {
+      return jsonResponse({ success: false, error: e.message }, 400);
+    }
+  }
+
+  if (apiPath === '/api/videos/durations') {
+    const rawIds = (url.searchParams.get('ids') || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 60);
+    const durations = await fetchVideoDurationsMap(rawIds, {
+      youtubeApiKey: process.env.YOUTUBE_API_KEY || '',
+    });
+    return jsonResponse({ success: true, total: Object.keys(durations).length, durations });
+  }
+
   // 8d. Real-Time Channel Live Uploads Feed & WebSub Webhook
   if (apiPath === '/api/feeds/live-uploads') {
     const handlesParam = url.searchParams.get('handles') || url.searchParams.get('channels') || '';
@@ -1404,8 +1461,29 @@ export default async function handler(request) {
       force,
       cacheMap: liveFeedCache,
       channelIdCache: liveChannelIdCache,
+      youtubeApiKey: process.env.YOUTUBE_API_KEY || '',
     });
     return jsonResponse(feedData);
+  }
+  if (apiPath === '/api/recommendations/ranked') {
+    const domain = url.searchParams.get('domain') || '';
+    const limit = parseInt(url.searchParams.get('limit') || '24', 10) || 24;
+    const strictTechOnly = url.searchParams.get('strictTechOnly') !== '0';
+    const feedData = await collectLiveChannelUploads({
+      limit: Math.max(limit, 24),
+      cacheMap: liveFeedCache,
+      channelIdCache: liveChannelIdCache,
+      youtubeApiKey: process.env.YOUTUBE_API_KEY || '',
+    });
+    const pool = [...memoryCustomVideos, ...(feedData.uploads || [])];
+    const batch = buildRankedRecommendationsBatch(pool, { domain, strictTechOnly, limit });
+    const ifNoneMatch = (request.headers.get('If-None-Match') || '').trim();
+    if (ifNoneMatch && ifNoneMatch === batch.etag) {
+      return new Response(null, { status: 304, headers: { ...CORS_HEADERS, ETag: batch.etag } });
+    }
+    return new Response(JSON.stringify(batch), {
+      headers: { ...CORS_HEADERS, 'Content-Type': 'application/json', ETag: batch.etag },
+    });
   }
   if (apiPath === '/api/webhooks/youtube') {
     if (request.method === 'GET') {

@@ -218,6 +218,74 @@ export function toggleStepCompletion(roadmapId: string, stepId: string): boolean
 }
 
 /**
+ * Quick-adds a video to the best-matching domain roadmap (or first available roadmap) if not already present.
+ */
+export function quickAddVideoToRoadmap(record: ContentRecord): {
+  added: boolean;
+  alreadyExists: boolean;
+  roadmapTitle: string;
+} {
+  const roadmaps = getCustomRoadmaps();
+  const domainLower = String(record.domain || '').toLowerCase();
+  const target =
+    roadmaps.find((r) => r.domain.toLowerCase() === domainLower) ||
+    roadmaps.find((r) =>
+      domainLower && r.domain.toLowerCase().includes(domainLower.split('&')[0].trim())
+    ) ||
+    roadmaps[0];
+
+  if (!target) {
+    const created = createRoadmap({
+      title: `${record.domain || 'Developer'} Study Track`,
+      description: 'Auto-created from quick-add video card',
+      domain: record.domain || 'Software Engineering Practice',
+      targetRole: 'Software Engineer',
+    });
+    addStepToRoadmap(created.id, record);
+    return { added: true, alreadyExists: false, roadmapTitle: created.title };
+  }
+
+  if (target.steps.some((s) => s.videoId === record.videoId)) {
+    return { added: false, alreadyExists: true, roadmapTitle: target.title };
+  }
+
+  addStepToRoadmap(target.id, record);
+  return { added: true, alreadyExists: false, roadmapTitle: target.title };
+}
+
+/**
+ * Marks any matching roadmap step completed for a given videoId (used by End-of-Video Knowledge Checks).
+ */
+export function markRoadmapStepCompletedByVideoId(videoId: string): {
+  updated: boolean;
+  roadmapTitle?: string;
+  stepTitle?: string;
+} {
+  if (!videoId) return { updated: false };
+  const roadmaps = getCustomRoadmaps();
+  let updated = false;
+  let roadmapTitle: string | undefined;
+  let stepTitle: string | undefined;
+
+  for (const rm of roadmaps) {
+    for (const step of rm.steps) {
+      if (step.videoId === videoId && !step.completed) {
+        step.completed = true;
+        rm.updatedAt = Date.now();
+        updated = true;
+        roadmapTitle = rm.title;
+        stepTitle = step.title;
+      }
+    }
+  }
+
+  if (updated) {
+    saveCustomRoadmaps(roadmaps);
+  }
+  return { updated, roadmapTitle, stepTitle };
+}
+
+/**
  * Delete a step from a roadmap
  */
 export function deleteStepFromRoadmap(roadmapId: string, stepId: string): void {

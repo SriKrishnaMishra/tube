@@ -192,9 +192,9 @@ export function NotificationCenter({ onOpenVideo }: NotificationCenterProps) {
 
       {/* Notification Dropdown Panel */}
       {isOpen && (
-        <div className="fixed sm:absolute left-2 sm:left-auto right-2 sm:right-0 mt-2 max-w-[calc(100vw-16px)] sm:w-96 rounded-2xl border border-white/15 bg-[#0f111a] shadow-2xl z-[9999] overflow-hidden text-gray-200 animate-in fade-in slide-in-from-top-2 duration-150">
+        <div className="fixed sm:absolute left-2 sm:left-auto right-2 sm:right-0 mt-2 max-w-[calc(100vw-16px)] sm:w-96 rounded-lg border border-white/[0.12] bg-[#141417] shadow-lg z-[9999] overflow-hidden text-zinc-200">
           {/* Header */}
-          <div className="p-3.5 border-b border-white/10 bg-slate-900/80 flex items-center justify-between">
+          <div className="p-3 border-b border-white/[0.08] bg-[#18181C] flex items-center justify-between">
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 rounded-lg bg-orange-500/20 text-orange-400 flex items-center justify-center border border-orange-500/30">
                 <Radio size={14} />
@@ -237,7 +237,7 @@ export function NotificationCenter({ onOpenVideo }: NotificationCenterProps) {
           </div>
 
           {/* Mobile / Native Push & SW Alert Controls */}
-          <div className="p-2.5 bg-gradient-to-r from-indigo-950/60 to-purple-950/60 border-b border-white/10 space-y-1.5 text-xs">
+          <div className="p-2.5 bg-[#18181C] border-b border-white/[0.08] space-y-1.5 text-xs">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[11px] text-indigo-200 min-w-0">
                 <Smartphone size={13} className="text-indigo-400 shrink-0" />
@@ -453,7 +453,14 @@ export function NotificationCenter({ onOpenVideo }: NotificationCenterProps) {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-1 mb-0.5">
-                      <span className="text-xs font-bold text-white truncate">{item.title}</span>
+                      <span className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
+                        <span className="truncate">{item.title}</span>
+                        {item.repeatCount && item.repeatCount > 1 && (
+                          <span className="px-1 py-0.2 rounded bg-[#0D99FF]/20 text-[#0D99FF] text-[9px] font-mono shrink-0">
+                            ×{item.repeatCount}
+                          </span>
+                        )}
+                      </span>
                       <span className="text-[10px] text-gray-500 shrink-0">
                         {new Date(item.timestamp).toLocaleTimeString([], {
                           hour: '2-digit',

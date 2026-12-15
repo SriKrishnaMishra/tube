@@ -8,11 +8,11 @@ const BUILD_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(
 const BUILD_TIME = Date.now();
 
 const RELEASE_ANNOUNCEMENT = {
-  id: `rel-2.6.0-${BUILD_ID}`,
-  version: "2.6.0",
-  title: "DevTube v2.6: Live Up-Next, Topic Engine & Verified Catalog",
+  id: "rel-2.7.0",
+  version: "2.7.0",
+  title: "DevTube v2.7: Verified Durations, Clean Domains & Chapter Slices",
   message:
-    "All 453 videos verified with real creators, live YouTube Up-Next syncing in-portal, multi-stage topic recommendations, and APK update alerts.",
+    "Batch-hydrated durations, smart non-dev filtering, interactive 20m chapter slices, and 1-click transcript flashcards.",
   pushedAt: BUILD_TIME,
 };
 

@@ -3,7 +3,12 @@ import { TAXONOMY_VIDEOS } from './taxonomyVideos';
 import { KNOWN_VIDEO_CATALOG } from './store';
 import { RealtimeSearchEngine } from './searchEngine';
 import { resolveSyncApiUrl } from './utils/liveSync';
-import { inferTaxonomyMatch, resolveDomainName } from './taxonomy';
+import { inferTaxonomyMatch, isDeveloperContent, resolveDomainName } from './taxonomy';
+import {
+  hydrateVideoMetadataBatch,
+  parseAnyDurationSeconds,
+  parseIsoDurationSeconds,
+} from './services/youtube/ingest';
 
 // Fast public search endpoints with rapid failover
 const FAST_SEARCH_MIRRORS = [
@@ -209,7 +214,7 @@ export async function fetchYouTubePlaylistVideos(
     domain,
     category: playlistTitle,
     subcategoryId: 1,
-    duration: Number(v.duration) || 600,
+    duration: Number(v.duration) === 720 ? 0 : Number(v.duration) || 0,
     timestamp: now - idx * 60000,
     source: 'search',
     url: `https://www.youtube.com/watch?v=${v.videoId}`,
@@ -220,6 +225,16 @@ export async function fetchYouTubePlaylistVideos(
     likes: 8500,
     tags: [author.toLowerCase(), 'playlist', playlistId],
   }));
+
+  const missingDurs = records.filter((r) => !r.duration || r.duration <= 0).map((r) => r.videoId);
+  if (missingDurs.length > 0) {
+    const durMap = await fetchVideoDurationsBatch(missingDurs);
+    for (const r of records) {
+      if ((!r.duration || r.duration <= 0) && durMap[r.videoId]) {
+        r.duration = durMap[r.videoId];
+      }
+    }
+  }
 
   return {
     success: Boolean(data.success && records.length > 0),
@@ -264,7 +279,7 @@ export async function fetchYouTubeChannelVideos(
     domain,
     category: 'Channel Uploads',
     subcategoryId: 1,
-    duration: Number(v.duration) || 600,
+    duration: Number(v.duration) === 720 ? 0 : Number(v.duration) || 0,
     timestamp: now - idx * 3600000,
     source: 'search',
     url: `https://www.youtube.com/watch?v=${v.videoId}`,
@@ -357,9 +372,31 @@ function createLinkedSignal(timeoutMs: number, externalSignal?: AbortSignal): {
   };
 }
 
+export function parseIso8601Duration(iso?: string | null): number {
+  return parseIsoDurationSeconds(iso);
+}
+
+export function parseDurationSeconds(input?: number | string | null): number {
+  return parseAnyDurationSeconds(input);
+}
+
+export async function fetchVideoDurationsBatch(
+  videoIds: string[],
+  signal?: AbortSignal
+): Promise<Record<string, number>> {
+  const metaMap = await hydrateVideoMetadataBatch(videoIds, { signal });
+  const durations: Record<string, number> = {};
+  for (const [vid, meta] of Object.entries(metaMap)) {
+    if (meta.durationSeconds > 0) {
+      durations[vid] = meta.durationSeconds;
+    }
+  }
+  return durations;
+}
+
 function normalizeExternalVideos(
   items: any[],
-  opts: { idPrefix: string; defaultCategory: string; defaultDomain?: string; fallbackTag?: string }
+  opts: { idPrefix: string; defaultCategory: string; defaultDomain?: string; fallbackTag?: string; filterNonDev?: boolean }
 ): ContentRecord[] {
   const seen = new Set<string>();
   const normalized: ContentRecord[] = [];
@@ -372,8 +409,16 @@ function normalizeExternalVideos(
     const title = String(it.title || '').trim();
     if (!title) continue;
     const channel = String(it.channel || '').trim() || 'YouTube Creator';
-    const tags = Array.isArray(it.tags) && it.tags.length > 0 ? it.tags : [opts.fallbackTag || 'youtube'];
-    const inferred = inferTaxonomyMatch(title, channel, tags);
+    const description = typeof it.description === 'string' ? it.description : '';
+    const baseTags = Array.isArray(it.tags) && it.tags.length > 0 ? [...it.tags] : [];
+    if (opts.fallbackTag && !baseTags.includes(opts.fallbackTag)) {
+      baseTags.unshift(opts.fallbackTag);
+    }
+    const tags = baseTags.length > 0 ? baseTags : ['youtube'];
+    if (opts.filterNonDev && !isDeveloperContent(title, channel, tags, description)) {
+      continue;
+    }
+    const inferred = inferTaxonomyMatch(title, channel, tags, description);
     const rawCat = typeof it.category === 'string' ? it.category.trim() : '';
     const isGenericCat =
       !rawCat ||
@@ -388,6 +433,9 @@ function normalizeExternalVideos(
         : it.publishedAt && Number.isFinite(Date.parse(it.publishedAt))
         ? Date.parse(it.publishedAt)
         : now - i * 60000;
+    const parsedDur =
+      parseDurationSeconds(it.contentDetails?.duration) ||
+      parseDurationSeconds(it.duration);
     normalized.push({
       id: it.id || `${opts.idPrefix}-${vid}`,
       videoId: vid,
@@ -400,7 +448,7 @@ function normalizeExternalVideos(
       subcategoryId: it.subcategoryId && it.subcategoryId > 1 ? it.subcategoryId : inferred.subcategoryId,
       timestamp: parsedTimestamp,
       source: 'search',
-      duration: Number(it.duration) || 600,
+      duration: parsedDur,
       viewCount: Number(it.viewCount) || 100000,
       likes: Number(it.likes) || 8500,
       tags,
@@ -424,33 +472,69 @@ export async function fetchLiveChannelUploads(
   handles?: string[],
   options?: { limit?: number; force?: boolean; signal?: AbortSignal }
 ): Promise<LiveChannelFeedResult> {
-  const limit = Math.max(1, Math.min(options?.limit ?? 30, 60));
-  const linked = createLinkedSignal(12000, options?.signal);
+  const limit = Math.max(1, Math.min(options?.limit ?? 120, 160));
+  const linked = createLinkedSignal(35000, options?.signal);
   try {
-    const params = new URLSearchParams({ limit: String(limit) });
-    if (Array.isArray(handles) && handles.length > 0) {
-      params.set('handles', handles.slice(0, 18).join(','));
+    const uniqueHandles = Array.isArray(handles)
+      ? Array.from(new Set(handles.map((h) => h.trim()).filter(Boolean)))
+      : [];
+
+    // Split large handle lists into batches of 15 and use Promise.allSettled so one slow batch never drops others
+    const chunks: string[][] = [];
+    if (uniqueHandles.length === 0) {
+      chunks.push([]);
+    } else {
+      for (let i = 0; i < uniqueHandles.length; i += 15) {
+        chunks.push(uniqueHandles.slice(i, i + 15));
+      }
     }
-    if (options?.force) {
-      params.set('force', '1');
+
+    const settled = await Promise.allSettled(
+      chunks.map(async (chunk) => {
+        const params = new URLSearchParams({
+          limit: String(chunks.length > 1 ? 45 : limit),
+        });
+        if (chunk.length > 0) {
+          params.set('handles', chunk.join(','));
+        }
+        if (options?.force) {
+          params.set('force', '1');
+        }
+        const endpoint = resolveSyncApiUrl(`/api/feeds/live-uploads?${params.toString()}`);
+        const res = await fetch(endpoint, { cache: 'no-store', signal: linked.signal });
+        if (!res.ok) return null;
+        return res.json();
+      })
+    );
+
+    const combinedRaw: any[] = [];
+    let channelsChecked = 0;
+    let fetchedAt = Date.now();
+    let anyCached = false;
+
+    for (const outcome of settled) {
+      if (outcome.status !== 'fulfilled' || !outcome.value) continue;
+      const data = outcome.value;
+      if (Array.isArray(data.uploads)) combinedRaw.push(...data.uploads);
+      channelsChecked += Number(data.channelsChecked) || 0;
+      if (Number(data.fetchedAt) > fetchedAt) fetchedAt = Number(data.fetchedAt);
+      if (data.cached) anyCached = true;
     }
-    const endpoint = resolveSyncApiUrl(`/api/feeds/live-uploads?${params.toString()}`);
-    const res = await fetch(endpoint, { cache: 'no-store', signal: linked.signal });
-    if (!res.ok) {
-      return { uploads: [], fetchedAt: Date.now(), channelsChecked: 0, cached: false };
-    }
-    const data = await res.json();
-    const rawList: any[] = Array.isArray(data?.uploads) ? data.uploads : [];
-    const uploads = normalizeExternalVideos(rawList, {
+
+    const uploads = normalizeExternalVideos(combinedRaw, {
       idPrefix: 'live',
       defaultCategory: 'Live Channel Upload',
       fallbackTag: 'live-upload',
-    });
+      filterNonDev: true,
+    })
+      .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+      .slice(0, limit);
+
     return {
       uploads,
-      fetchedAt: Number(data?.fetchedAt) || Date.now(),
-      channelsChecked: Number(data?.channelsChecked) || 0,
-      cached: Boolean(data?.cached),
+      fetchedAt,
+      channelsChecked,
+      cached: anyCached,
     };
   } catch {
     return { uploads: [], fetchedAt: Date.now(), channelsChecked: 0, cached: false };
@@ -506,22 +590,30 @@ export async function searchUniversalYouTube(query: string, signal?: AbortSignal
   if (directId) {
     const startTime = extractYouTubeStartTime(trimmed) ?? undefined;
     const isPremiumLink = isYouTubePremiumOrMusicUrl(trimmed);
-    const meta = await fetchYouTubeOEmbed(directId);
+    const [meta, durMap] = await Promise.all([
+      fetchYouTubeOEmbed(directId),
+      fetchVideoDurationsBatch([directId], signal),
+    ]);
     if (signal?.aborted) return [];
+    const directTitle =
+      meta?.title ||
+      (directId === 'JuyaVIK-kGQ' ? 'Full Stack Development & System Design Deep Dive' : `YouTube Video (${directId})`);
+    const directChannel = meta?.author || (directId === 'JuyaVIK-kGQ' ? 'ByteByteGo' : 'YouTube Creator');
+    const tax = inferTaxonomyMatch(directTitle, directChannel, [trimmed]);
     return [
       {
         id: `custom-${directId}-${Date.now()}`,
         videoId: directId,
         url: `https://www.youtube.com/watch?v=${directId}`,
         thumbnailUrl: `https://i.ytimg.com/vi/${directId}/mqdefault.jpg`,
-        title: meta?.title || (directId === 'JuyaVIK-kGQ' ? 'Full Stack Development & System Design Deep Dive' : `YouTube Video (${directId})`),
-        channel: meta?.author || (directId === 'JuyaVIK-kGQ' ? 'ByteByteGo' : 'YouTube Creator'),
-        domain: 'AI & Machine Learning',
-        category: 'Direct URL Search',
-        subcategoryId: 1,
+        title: directTitle,
+        channel: directChannel,
+        domain: tax.domainName,
+        category: tax.categoryName,
+        subcategoryId: tax.subcategoryId,
         timestamp: Date.now(),
         source: 'search',
-        duration: 720,
+        duration: durMap[directId] || 0,
         viewCount: 150000,
         likes: 12000,
         startTime,
@@ -599,7 +691,7 @@ export async function searchUniversalYouTube(query: string, signal?: AbortSignal
                 subcategoryId: 1,
                 timestamp: it.published ? it.published * 1000 : Date.now(),
                 source: 'search',
-                duration: it.lengthSeconds || 300,
+                duration: Number(it.lengthSeconds) > 0 ? Number(it.lengthSeconds) : 0,
                 viewCount: it.viewCount || 50000,
                 likes: 1200,
                 tags: [trimmed, 'youtube', 'search'],

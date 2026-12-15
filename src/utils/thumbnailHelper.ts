@@ -78,6 +78,20 @@ export function getVideoThumbnail(
   return DEFAULT_DEV_POSTER;
 }
 
+/**
+ * High-resolution 16:9 thumbnail resolver for Hero / Featured Watch Spotlight stages.
+ * Uses maxresdefault.jpg (1280x720) with automatic progressive fallback via handleThumbnailError.
+ */
+export function getHighResThumbnail(
+  item?: { videoId?: string; thumbnailUrl?: string; url?: string } | string | null
+): string {
+  const base = getVideoThumbnail(item);
+  if (base.includes('i.ytimg.com/vi/') && base.endsWith('/mqdefault.jpg')) {
+    return base.replace('/mqdefault.jpg', '/sddefault.jpg');
+  }
+  return base;
+}
+
 function extractIdFromUrl(url: string): string | null {
   const match = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
   return match ? match[1] : null;

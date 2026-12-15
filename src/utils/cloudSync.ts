@@ -1,5 +1,6 @@
 export interface DevTubeSyncSnapshot {
   version: number;
+  deviceId?: string;
   exportedAt: number;
   customVideos: any[];
   trackedPlaylists: Record<string, any>;
@@ -11,6 +12,21 @@ export interface DevTubeSyncSnapshot {
 }
 
 const SYNC_CODE_STORAGE_KEY = 'devtube_cloud_sync_code';
+const DEVICE_ID_STORAGE_KEY = 'devtube_device_id';
+
+export function getDeviceId(): string {
+  if (typeof window === 'undefined') return 'server';
+  try {
+    let id = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+    if (!id) {
+      id = `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      localStorage.setItem(DEVICE_ID_STORAGE_KEY, id);
+    }
+    return id;
+  } catch {
+    return 'web-client';
+  }
+}
 
 export function getSavedSyncCode(): string {
   try {
@@ -37,7 +53,8 @@ function readJsonKey<T>(key: string, fallback: T): T {
 
 export function buildSyncSnapshot(): DevTubeSyncSnapshot {
   return {
-    version: 1,
+    version: 2,
+    deviceId: getDeviceId(),
     exportedAt: Date.now(),
     customVideos: readJsonKey('devtube-custom-videos', []).slice(0, 60),
     trackedPlaylists: readJsonKey('tracked-channel-playlists', {}),
@@ -82,11 +99,40 @@ export function applySyncSnapshot(snapshot: DevTubeSyncSnapshot): {
     localStorage.setItem('tracked-channel-playlists', JSON.stringify(mergedPl));
   }
 
+  // Monotonic Conflict Resolution: keep max(local.currentTime, remote.currentTime) & latest lastWatchedAt
   if (Array.isArray(snapshot.watchHistory) && snapshot.watchHistory.length > 0) {
     const existingWh = readJsonKey<any[]>('devtube_watch_history_v1', []);
-    const seenWh = new Set(existingWh.map((w) => w.videoId));
-    const addedWh = snapshot.watchHistory.filter((w) => w?.videoId && !seenWh.has(w.videoId));
-    localStorage.setItem('devtube_watch_history_v1', JSON.stringify([...existingWh, ...addedWh].slice(0, 100)));
+    const byVid = new Map<string, any>();
+    for (const w of existingWh) {
+      if (w?.videoId) byVid.set(w.videoId, w);
+    }
+    for (const remote of snapshot.watchHistory) {
+      if (!remote?.videoId) continue;
+      const local = byVid.get(remote.videoId);
+      if (!local) {
+        byVid.set(remote.videoId, remote);
+      } else {
+        const bestTime = Math.max(Number(local.currentTime || 0), Number(remote.currentTime || 0));
+        const bestDuration = Math.max(Number(local.duration || 0), Number(remote.duration || 0));
+        const bestPct =
+          bestDuration > 0
+            ? Math.min(100, Math.round((bestTime / bestDuration) * 100))
+            : Math.max(Number(local.progressPercent || 0), Number(remote.progressPercent || 0));
+        byVid.set(remote.videoId, {
+          ...(Number(remote.lastWatchedAt || 0) > Number(local.lastWatchedAt || 0) ? remote : local),
+          duration: bestDuration,
+          currentTime: bestTime,
+          progressPercent: bestPct,
+          completed: Boolean(local.completed || remote.completed || bestPct >= 90),
+          lastWatchedAt: Math.max(Number(local.lastWatchedAt || 0), Number(remote.lastWatchedAt || 0)),
+        });
+      }
+    }
+    const mergedHistory = Array.from(byVid.values())
+      .sort((a, b) => Number(b.lastWatchedAt || 0) - Number(a.lastWatchedAt || 0))
+      .slice(0, 100);
+    localStorage.setItem('devtube_watch_history_v1', JSON.stringify(mergedHistory));
+    window.dispatchEvent(new CustomEvent('devtube-watch-history-updated'));
   }
 
   if (Array.isArray(snapshot.roadmaps) && snapshot.roadmaps.length > 0) {
@@ -97,12 +143,32 @@ export function applySyncSnapshot(snapshot: DevTubeSyncSnapshot): {
     localStorage.setItem('devtube_custom_roadmaps_v1', JSON.stringify([...addedRm, ...existingRm]));
   }
 
+  // Union completed flashcard review logs monotonically by higher reviews & latest lastReviewedAt
   if (Array.isArray(snapshot.flashcards) && snapshot.flashcards.length > 0) {
     const existingFc = readJsonKey<any[]>('devtube_flashcards_v1', []);
-    const seenFc = new Set(existingFc.map((f) => f.id));
-    const addedFc = snapshot.flashcards.filter((f) => f?.id && !seenFc.has(f.id));
-    cardsMerged = addedFc.length;
-    localStorage.setItem('devtube_flashcards_v1', JSON.stringify([...addedFc, ...existingFc]));
+    const byId = new Map<string, any>();
+    for (const f of existingFc) {
+      if (f?.id) byId.set(f.id, f);
+    }
+    for (const remoteFc of snapshot.flashcards) {
+      if (!remoteFc?.id) continue;
+      const localFc = byId.get(remoteFc.id);
+      if (!localFc) {
+        byId.set(remoteFc.id, remoteFc);
+        cardsMerged += 1;
+      } else if (
+        Number(remoteFc.reviews || 0) > Number(localFc.reviews || 0) ||
+        Number(remoteFc.lastReviewedAt || 0) > Number(localFc.lastReviewedAt || 0)
+      ) {
+        byId.set(remoteFc.id, {
+          ...localFc,
+          ...remoteFc,
+          reviews: Math.max(Number(localFc.reviews || 0), Number(remoteFc.reviews || 0)),
+          lastReviewedAt: Math.max(Number(localFc.lastReviewedAt || 0), Number(remoteFc.lastReviewedAt || 0)),
+        });
+      }
+    }
+    localStorage.setItem('devtube_flashcards_v1', JSON.stringify(Array.from(byId.values())));
   }
 
   if (snapshot.studyStreak && typeof snapshot.studyStreak === 'object') {

@@ -39,38 +39,141 @@ export function decodeXmlText(raw) {
     .trim();
 }
 
-export function inferFeedDomain(title) {
-  const lower = String(title || '').toLowerCase();
-  if (/(^|\b)(ai|gpt|llm|rag|langchain|pytorch|tensorflow|neural|deep learning|machine learning|transformer|nlp|computer vision|mlops|karpathy)(\b|$)/.test(lower)) {
-    return 'AI & Machine Learning';
+export function parseIso8601Duration(iso) {
+  if (!iso || typeof iso !== 'string') return 0;
+  const m = iso.trim().toUpperCase().match(/^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
+  if (!m) return 0;
+  const days = parseInt(m[1] || '0', 10);
+  const hrs = parseInt(m[2] || '0', 10);
+  const mins = parseInt(m[3] || '0', 10);
+  const secs = parseInt(m[4] || '0', 10);
+  return days * 86400 + hrs * 3600 + mins * 60 + secs;
+}
+
+export function parseDurationAny(input) {
+  if (typeof input === 'number') {
+    return Number.isFinite(input) && input > 0 ? Math.round(input) : 0;
   }
-  if (/(^|\b)(react native|flutter|ios|swiftui|android|jetpack compose|mobile app)(\b|$)/.test(lower)) {
-    return 'Mobile Development';
+  if (!input) return 0;
+  const str = String(input).trim();
+  if (!str) return 0;
+  if (str.toUpperCase().startsWith('P')) {
+    return parseIso8601Duration(str);
   }
-  if (/(^|\b)(docker|kubernetes|k8s|devops|sre|aws|azure|gcp|terraform|ci\/cd|github actions|linux|nginx|cloudflare)(\b|$)/.test(lower)) {
-    return 'Cloud & DevOps';
+  if (str.includes(':')) {
+    const parts = str.split(':').map((p) => Number(p.trim())).filter((n) => !Number.isNaN(n));
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
   }
-  if (/(^|\b)(security|cybersecurity|oauth|jwt|sso|cryptography|sql|postgres|mysql|nosql|mongodb|redis|vector db|pinecone|data engineering|kafka|spark)(\b|$)/.test(lower)) {
-    return 'Security & Data';
+  const num = Number(str);
+  return Number.isFinite(num) && num > 0 ? Math.round(num) : 0;
+}
+
+const CHANNEL_PRIORS = [
+  { pattern: /krish\s*naik|karpathy|sam\s*witteveen|cole\s*medin|dave\s*ebbelaar|deeplearning|statquest|3blue1brown|two\s*minute|yannic|ai\s*explained|sentdex|nicholas\s*renotte|codebasics|prompt\s*engineering/i, domain: 'AI & Machine Learning' },
+  { pattern: /piyush\s*garg|bytebytego|hussein\s*nasser|hnasr|techworld|nana|networkchuck|jeff\s*geerling|stephane\s*maarek|continuous\s*delivery|dave\s*farley|gkcs|ibm\s*technology/i, domain: 'Cloud & DevOps' },
+  { pattern: /primeagen|primetime|theprimetimeagen|ddd\s*europe|neetcode|take\s*u\s*forward|striver|kunal\s*kushwaha/i, domain: 'Software Engineering Practice' },
+  { pattern: /kevin\s*powell|web\s*dev\s*simplified|t3\.gg|theo|traversy|net\s*ninja|javascript\s*mastery|designcourse|codevolution|lama\s*dev|developedbyed|ania\s*kubow|florin\s*pop|academind|fireship/i, domain: 'Web Development' },
+  { pattern: /chai\s*aur\s*code|hitesh\s*choudhary|codewithharry|freecodecamp|programming\s*with\s*mosh|bro\s*code|apna\s*college|telusko|coding\s*train/i, domain: 'Programming Languages' },
+  { pattern: /computerphile|simplilearn|alex\s*the\s*analyst|luke\s*barousse|guy\s*in\s*a\s*cube/i, domain: 'Security & Data' },
+];
+
+const DEV_ALLOW_RE =
+  /\b(ai|ml|llm|gpt|claude|gemini|open\s*ai|langchain|langgraph|rag|agent|agentic|neural|transformer|deep\s*learning|machine\s*learning|computer\s*science|programming|software|developer|coding|code|algorithm|data\s*structure|leetcode|dsa|python|javascript|typescript|rust|golang|java|c\+\+|kotlin|swift|react|next\.?js|vue|svelte|node\.?js|fastapi|django|spring|html|css|tailwind|api|graphql|grpc|docker|kubernetes|k8s|terraform|devops|sre|ci\/cd|github|git|linux|cloud|aws|azure|gcp|database|sql|postgres|mysql|mongodb|redis|kafka|spark|cybersecurity|cryptography|oauth|jwt|sso|system\s*design|distributed|microservice|backend|frontend|fullstack|full-stack|mobile|flutter|react\s*native|ios|android|webassembly|wasm|figma|ui\/ux|open\s*source|terminal|cli|bash|vim|neovim|harness|testing|qa|compiler|operating\s*system)\b/i;
+
+const NON_DEV_BLOCK_RE =
+  /\b(us\s+government|world\s+history|american\s+history|european\s+history|civics|constitution|supreme\s+court|congress|presidential\s+election|senate|federalism|biology|anatomy|physiology|organic\s+chemistry|astronomy|mythology|theology|philosophy\s+#\d+|psychology\s+#\d+|literature|lets\s+catch\s+up|let'?s\s+catch\s+up|live\s+streaming|i\s+am\s+game\s+dev|we\s+make\s+unreal\s+game|chill\s+stream|q\s*&\s*a\s+stream)\b/i;
+
+export function isShortFeedVideo(item) {
+  const dur = Number(item?.duration || 0);
+  const url = String(item?.url || '').toLowerCase();
+  const title = String(item?.title || '').toLowerCase();
+  const tags = Array.isArray(item?.tags) ? item.tags.join(' ').toLowerCase() : '';
+  return (
+    (dur > 0 && dur <= 60) ||
+    url.includes('/shorts/') ||
+    title.includes('#shorts') ||
+    /\bshorts?\b/.test(tags)
+  );
+}
+
+export function isDeveloperFeedItem(title, channel = '', description = '') {
+  const t = String(title || '').trim();
+  if (!t) return false;
+  const ch = String(channel || '').toLowerCase();
+  if (ch.includes('crashcourse') || ch.includes('crash course')) {
+    return /\b(computer\s*science|artificial\s*intelligence|\bai\b|programming|machine\s*learning|neural|algorithm|software|operating\s*system|natural\s*language|computer\s*vision|cybersecurity|data\s*structures)\b/i.test(t);
   }
-  if (/(^|\b)(react|next\.?js|vue|angular|svelte|html|css|tailwind|frontend|backend|node\.?js|fastapi|django|graphql|rest api|wasm|webassembly|web dev)(\b|$)/.test(lower)) {
-    return 'Web Development';
+  const combined = `${t} ${description || ''}`;
+  // Casual non-technical streams / chat streams must be rejected even on known dev channels
+  if (/\b(lets\s+catch\s+up|let'?s\s+catch\s+up|live\s+streaming|i\s+am\s+game\s+dev|we\s+make\s+unreal\s+game|chill\s+stream|gaming\s+stream)\b/i.test(t)) {
+    return false;
   }
-  if (/(^|\b)(python|javascript|typescript|rust|golang|java|c\+\+|cpp|c#|kotlin|swift)(\b|$)/.test(lower)) {
-    return 'Programming Languages';
+  if (NON_DEV_BLOCK_RE.test(combined) && !DEV_ALLOW_RE.test(t)) return false;
+  if (CHANNEL_PRIORS.some((p) => p.pattern.test(channel))) return true;
+  return DEV_ALLOW_RE.test(combined);
+}
+
+export function inferFeedDomain(title, channel = '', description = '') {
+  const lower = `${title || ''} ${description ? String(description).slice(0, 300) : ''}`.toLowerCase();
+  const scores = new Map([
+    ['AI & Machine Learning', 0],
+    ['Mobile Development', 0],
+    ['Cloud & DevOps', 0],
+    ['Security & Data', 0],
+    ['Web Development', 0],
+    ['Programming Languages', 0],
+    ['Emerging Tech', 0],
+    ['Software Engineering Practice', 0],
+  ]);
+  const bump = (dom, w) => scores.set(dom, (scores.get(dom) || 0) + w);
+
+  if (/\b(ai|gpt|llm|rag|langchain|langgraph|open\s*ai|anthropic|claude|gemini|ollama|pytorch|tensorflow|neural|deep\s*learning|machine\s*learning|transformer|nlp|computer\s*vision|mlops|agentic|ai\s*agent)\b/.test(lower)) {
+    bump('AI & Machine Learning', 12);
   }
-  if (/(^|\b)(web3|blockchain|solidity|quantum|iot|ar\/vr|edge computing)(\b|$)/.test(lower)) {
-    return 'Emerging Tech';
+  if (/\b(react\s*native|flutter|ios|swiftui|android|jetpack\s*compose|mobile\s*app|expo)\b/.test(lower)) {
+    bump('Mobile Development', 12);
   }
-  return 'Software Engineering Practice';
+  if (/\b(docker|kubernetes|k8s|devops|sre|aws|azure|gcp|terraform|ci\/cd|github\s*actions|harness|linux|nginx|cloudflare|helm|system\s*design|distributed|microservice)\b/.test(lower)) {
+    bump('Cloud & DevOps', 12);
+  }
+  if (/\b(security|cybersecurity|oauth|jwt|sso|cryptography|sql|postgres|postgresql|mysql|nosql|mongodb|redis|vector\s*db|pinecone|data\s*engineering|kafka|spark|airflow|dbt|etl|power\s*bi|tableau|business\s*analytics|business\s*intelligence|data\s*analytics|mis\s*analyst|excel|spreadsheet|power\s*query)\b/.test(lower)) {
+    bump('Security & Data', 12);
+  }
+  if (/\b(react|next\.?js|vue|angular|svelte|html|css|tailwind|frontend|backend|node\.?js|fastapi|django|graphql|rest\s*api|wasm|webassembly|web\s*dev)\b/.test(lower)) {
+    bump('Web Development', 12);
+  }
+  if (/\b(python|javascript|typescript|rust|golang|go\s+programming|java|c\+\+|cpp|c#|kotlin|swift)\b/.test(lower)) {
+    bump('Programming Languages', 10);
+  }
+  if (/\b(web3|blockchain|solidity|quantum|iot|ar\/vr|edge\s*computing)\b/.test(lower)) {
+    bump('Emerging Tech', 11);
+  }
+  if (/\b(dsa|leetcode|algorithm|data\s*structure|clean\s*code|testing|git|github|open\s*source|agile|figma)\b/.test(lower)) {
+    bump('Software Engineering Practice', 10);
+  }
+
+  const prior = CHANNEL_PRIORS.find((p) => p.pattern.test(channel || ''));
+  if (prior) {
+    bump(prior.domain, 6);
+  }
+
+  let bestDom = prior?.domain || 'Software Engineering Practice';
+  let bestScore = -1;
+  for (const [dom, sc] of scores.entries()) {
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestDom = dom;
+    }
+  }
+  if (bestScore < 8 && prior) {
+    return prior.domain;
+  }
+  return bestDom;
 }
 
 function parseDurSec(durStr) {
-  if (!durStr) return 720;
-  const parts = String(durStr).trim().split(':').map(Number).filter((n) => !Number.isNaN(n));
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  return parts[0] || 720;
+  return parseDurationAny(durStr);
 }
 
 function parseViewNum(viewStr) {
@@ -137,12 +240,21 @@ export function parseYouTubeAtomXml(
 
     const title = titleMatch ? decodeXmlText(titleMatch[1]) : `Upload (${vid})`;
     const channel = authorMatch ? decodeXmlText(authorMatch[1]) : feedAuthor;
+    const descMatch = block.match(/<media:description[^>]*>([\s\S]*?)<\/media:description>/i);
+    const description = descMatch ? decodeXmlText(descMatch[1]).slice(0, 600) : '';
+    const durTagMatch = block.match(/<yt:duration[^>]+seconds=["'](\d+)["']/i);
+    const parsedDur = durTagMatch ? parseInt(durTagMatch[1], 10) : 0;
+
+    if (!isDeveloperFeedItem(title, channel, description)) {
+      continue;
+    }
+
     const channelId = chanIdMatch ? chanIdMatch[1].trim() : feedChannelId;
     const publishedAt = pubMatch ? pubMatch[1].trim() : new Date(nowMs - idx * 60_000).toISOString();
     const parsedTs = Date.parse(publishedAt);
     const timestamp = Number.isFinite(parsedTs) ? parsedTs : nowMs - idx * 60_000;
     const viewCount = viewsMatch ? Math.max(1, parseInt(viewsMatch[1], 10)) : 120000;
-    const inferredDomain = inferFeedDomain(title);
+    const inferredDomain = inferFeedDomain(title, channel, description);
 
     out.push({
       id: `live-${vid}`,
@@ -153,7 +265,8 @@ export function parseYouTubeAtomXml(
       handle: fallbackHandle,
       publishedAt,
       timestamp,
-      duration: 720,
+      duration: parsedDur,
+      description,
       url: `https://www.youtube.com/watch?v=${vid}`,
       thumbnailUrl: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
       viewCount,
@@ -177,15 +290,191 @@ async function fetchWithTimeout(fetchImpl, url, options = {}, timeoutMs = 6000) 
   }
 }
 
+function extractLockupDuration(lv) {
+  const overlays = lv?.contentImage?.thumbnailViewModel?.overlays || [];
+  for (const ov of overlays) {
+    if (!ov || typeof ov !== 'object') continue;
+    const candidate =
+      ov?.thumbnailOverlayBadgeViewModel?.thumbnailBadges?.[0]?.thumbnailBadgeViewModel?.text ||
+      ov?.thumbnailBottomOverlayViewModel?.badges?.[0]?.thumbnailBadgeViewModel?.text ||
+      ov?.thumbnailBadgeViewModel?.text ||
+      '';
+    if (candidate && /\d/.test(String(candidate))) {
+      return parseDurSec(candidate);
+    }
+  }
+  return 0;
+}
+
+export function resolveChannelUploadsPlaylistId(channelId) {
+  const cid = String(channelId || '').trim();
+  if (/^UC[a-zA-Z0-9_-]{20,}$/.test(cid)) {
+    return `UU${cid.slice(2)}`;
+  }
+  return '';
+}
+
+const PLAYLIST_ETAG_CACHE = new Map();
+
+export async function fetchVideoDurationsMap(
+  videoIds,
+  { youtubeApiKey = '', fetchImpl = fetch } = {}
+) {
+  const cleanIds = [...new Set((videoIds || []).filter((id) => VALID_YT_ID_RE.test(String(id || ''))))];
+  const durations = {};
+  if (cleanIds.length === 0) return durations;
+
+  // 1. Official YouTube Data API v3 contentDetails.duration (ISO 8601 PT#H#M#S) when key is configured (50 IDs/request = 1 quota unit)
+  if (youtubeApiKey) {
+    for (let i = 0; i < cleanIds.length; i += 50) {
+      const chunk = cleanIds.slice(i, i + 50);
+      try {
+        const apiUrl = `https://www.googleapis.com/youtube/v3/videos?part=contentDetails,snippet&id=${encodeURIComponent(chunk.join(','))}&key=${encodeURIComponent(youtubeApiKey)}`;
+        const res = await fetchWithTimeout(fetchImpl, apiUrl, {}, 5000);
+        if (res.ok) {
+          const data = await res.json();
+          for (const item of data?.items || []) {
+            const vid = item?.id;
+            const iso = item?.contentDetails?.duration;
+            const sec = parseIso8601Duration(iso);
+            if (vid && sec > 0) {
+              durations[vid] = sec;
+            }
+          }
+        }
+      } catch {}
+    }
+  }
+
+  // 2. Zero-quota InnerTube + watch-page lengthSeconds fallback for any remaining IDs
+  const remaining = cleanIds.filter((id) => !durations[id]).slice(0, 36);
+  if (remaining.length > 0) {
+    const settled = await Promise.allSettled(
+      remaining.map(async (vid) => {
+        try {
+          const res = await fetchWithTimeout(
+            fetchImpl,
+            'https://www.youtube.com/youtubei/v1/player',
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14)',
+              },
+              body: JSON.stringify({
+                context: { client: { clientName: 'ANDROID', clientVersion: '20.10.38' } },
+                videoId: vid,
+              }),
+            },
+            3500
+          );
+          if (res.ok) {
+            const pData = await res.json();
+            const lenSec = parseInt(pData?.videoDetails?.lengthSeconds || '0', 10);
+            if (lenSec > 0) return { vid, lenSec };
+          }
+          const pageRes = await fetchWithTimeout(
+            fetchImpl,
+            `https://www.youtube.com/watch?v=${vid}`,
+            { headers: YT_BROWSER_HEADERS },
+            3500
+          );
+          if (pageRes.ok) {
+            const html = await pageRes.text();
+            const lm = html.match(/"lengthSeconds":"(\d+)"/) || html.match(/itemprop="duration"[^>]*content="(PT[^"]+)"/i);
+            if (lm) {
+              const parsed = lm[1].startsWith('P') ? parseIso8601Duration(lm[1]) : parseInt(lm[1], 10);
+              if (parsed > 0) return { vid, lenSec: parsed };
+            }
+          }
+          return null;
+        } catch {
+          return null;
+        }
+      })
+    );
+    for (const r of settled) {
+      if (r.status === 'fulfilled' && r.value?.vid && r.value?.lenSec > 0) {
+        durations[r.value.vid] = r.value.lenSec;
+      }
+    }
+  }
+
+  return durations;
+}
+
 export async function fetchSingleChannelLiveUploads(
   handleOrId,
-  { perChannelLimit = 4, channelIdCache = null, fetchImpl = fetch } = {}
+  { perChannelLimit = 4, channelIdCache = null, youtubeApiKey = '', fetchImpl = fetch } = {}
 ) {
   const raw = String(handleOrId || '').trim();
   if (!raw) return [];
   const key = raw.toLowerCase();
   const handleLabel = raw.startsWith('@') ? raw : '';
   const directCid = /^UC[a-zA-Z0-9_-]{20,}$/.test(raw) ? raw : channelIdCache?.get(key) || '';
+
+  // Quota-safe YouTube Data API v3 upload playlist fetch (UU... costs 1 unit vs 100 units for search.list) with ETag caching
+  if (directCid && youtubeApiKey) {
+    const uploadsPlId = resolveChannelUploadsPlaylistId(directCid);
+    if (uploadsPlId) {
+      const etagEntry = PLAYLIST_ETAG_CACHE.get(uploadsPlId);
+      try {
+        const headers = etagEntry?.etag ? { 'If-None-Match': etagEntry.etag } : {};
+        const plRes = await fetchWithTimeout(
+          fetchImpl,
+          `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(uploadsPlId)}&maxResults=${Math.min(10, perChannelLimit + 2)}&key=${encodeURIComponent(youtubeApiKey)}`,
+          { headers },
+          5000
+        );
+        if (plRes.status === 304 && etagEntry?.items) {
+          return etagEntry.items;
+        }
+        if (plRes.ok) {
+          const data = await plRes.json();
+          const newEtag = plRes.headers.get('etag') || data?.etag || '';
+          const mapped = [];
+          for (const item of data?.items || []) {
+            const sn = item?.snippet || {};
+            const vid = item?.contentDetails?.videoId || sn?.resourceId?.videoId || '';
+            const title = String(sn.title || '').trim();
+            const chName = String(sn.channelTitle || handleLabel.replace(/^@/, '') || 'YouTube Creator').trim();
+            const desc = String(sn.description || '');
+            if (!vid || !VALID_YT_ID_RE.test(vid) || !title || !isDeveloperFeedItem(title, chName, desc)) continue;
+            const pubIso = item?.contentDetails?.videoPublishedAt || sn.publishedAt || '';
+            const tsMs = Date.parse(pubIso) || Date.now();
+            const domain = inferFeedDomain(title, chName, desc);
+            mapped.push({
+              id: `live-${vid}`,
+              videoId: vid,
+              title,
+              channel: chName,
+              channelId: directCid,
+              handle: handleLabel,
+              publishedAt: pubIso || new Date(tsMs).toISOString(),
+              timestamp: tsMs,
+              duration: 0,
+              description: desc.slice(0, 600),
+              url: `https://www.youtube.com/watch?v=${vid}`,
+              thumbnailUrl: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+              domain,
+              category: domain,
+              source: 'search',
+              tags: ['live-upload', 'youtube-realtime'],
+            });
+            if (mapped.length >= perChannelLimit) break;
+          }
+          if (mapped.length > 0) {
+            const durMap = await fetchVideoDurationsMap(mapped.map((m) => m.videoId), { youtubeApiKey, fetchImpl });
+            for (const m of mapped) {
+              if (durMap[m.videoId]) m.duration = durMap[m.videoId];
+            }
+            PLAYLIST_ETAG_CACHE.set(uploadsPlId, { etag: newEtag, items: mapped });
+            return mapped;
+          }
+        }
+      } catch {}
+    }
+  }
 
   if (directCid) {
     try {
@@ -228,6 +517,97 @@ export async function fetchSingleChannelLiveUploads(
     const html = await res.text();
     const cidMatch = html.match(/"(?:externalId|channelId)":"(UC[a-zA-Z0-9_-]{20,})"/);
     const discoveredCid = cidMatch ? cidMatch[1] : directCid;
+
+    const start = html.indexOf('ytInitialData = ');
+    const htmlDurations = new Map();
+    let data = null;
+    if (start !== -1) {
+      const jsStart = start + 'ytInitialData = '.length;
+      const end = html.indexOf(';</script>', jsStart);
+      if (end !== -1) {
+        try {
+          data = JSON.parse(html.slice(jsStart, end));
+        } catch {}
+      }
+    }
+
+    const channelName = String(
+      data?.metadata?.channelMetadataRenderer?.title || handleLabel.replace(/^@/, '') || 'YouTube Creator'
+    ).trim();
+
+    if (data) {
+      const walk = (obj) => {
+        if (!obj || typeof obj !== 'object') return;
+        if (Array.isArray(obj)) {
+          for (const it of obj) walk(it);
+          return;
+        }
+        if (obj.videoRenderer) {
+          const vr = obj.videoRenderer;
+          const vid = vr.videoId;
+          const durSec = parseDurSec(vr.lengthText?.simpleText || '');
+          if (vid && durSec > 0) htmlDurations.set(vid, durSec);
+          if (items.length < perChannelLimit && vid && VALID_YT_ID_RE.test(vid) && !seen.has(vid)) {
+            seen.add(vid);
+            const title = String(vr.title?.simpleText || (vr.title?.runs || []).map((r) => r.text || '').join('')).trim();
+            const pubTxt = vr.publishedTimeText?.simpleText || '';
+            const tsMs = parseRelativeTimeMs(pubTxt, nowMs) || nowMs - items.length * 300_000;
+            if (title && isDeveloperFeedItem(title, channelName)) {
+              const domain = inferFeedDomain(title, channelName);
+              items.push({
+                id: `live-${vid}`,
+                videoId: vid,
+                title,
+                channel: channelName,
+                channelId: discoveredCid,
+                handle: handleLabel,
+                publishedAt: new Date(tsMs).toISOString(),
+                publishedText: pubTxt,
+                timestamp: tsMs,
+                duration: durSec,
+                url: `https://www.youtube.com/watch?v=${vid}`,
+                thumbnailUrl: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+                viewCount: parseViewNum(vr.viewCountText?.simpleText || ''),
+                domain,
+                category: domain,
+                source: 'search',
+              });
+            }
+          }
+        } else if (obj.lockupViewModel) {
+          const lv = obj.lockupViewModel;
+          const vid = lv.contentId;
+          const durSec = extractLockupDuration(lv);
+          if (vid && durSec > 0) htmlDurations.set(vid, durSec);
+          const title = String(lv.metadata?.lockupMetadataViewModel?.title?.content || '').trim();
+          if (items.length < perChannelLimit && vid && VALID_YT_ID_RE.test(vid) && !seen.has(vid) && title && isDeveloperFeedItem(title, channelName)) {
+            seen.add(vid);
+            const tsMs = nowMs - items.length * 300_000;
+            const domain = inferFeedDomain(title, channelName);
+            items.push({
+              id: `live-${vid}`,
+              videoId: vid,
+              title,
+              channel: channelName,
+              channelId: discoveredCid,
+              handle: handleLabel,
+              publishedAt: new Date(tsMs).toISOString(),
+              timestamp: tsMs,
+              duration: durSec,
+              url: `https://www.youtube.com/watch?v=${vid}`,
+              thumbnailUrl: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+              viewCount: 120000,
+              domain,
+              category: domain,
+              source: 'search',
+            });
+          }
+        }
+        for (const val of Object.values(obj)) walk(val);
+      };
+      walk(data);
+    }
+
     if (discoveredCid && channelIdCache) {
       channelIdCache.set(key, discoveredCid);
       try {
@@ -243,87 +623,15 @@ export async function fetchSingleChannelLiveUploads(
             limit: perChannelLimit,
             channelIdCache,
           });
-          if (rssItems.length > 0) return rssItems;
+          if (rssItems.length > 0) {
+            return rssItems.map((it) => ({
+              ...it,
+              duration: it.duration > 0 ? it.duration : (htmlDurations.get(it.videoId) || 0),
+            }));
+          }
         }
       } catch {}
     }
-
-    const start = html.indexOf('ytInitialData = ');
-    if (start === -1) return items;
-    const jsStart = start + 'ytInitialData = '.length;
-    const end = html.indexOf(';</script>', jsStart);
-    if (end === -1) return items;
-    const data = JSON.parse(html.slice(jsStart, end));
-    const channelName = String(
-      data?.metadata?.channelMetadataRenderer?.title || handleLabel.replace(/^@/, '') || 'YouTube Creator'
-    ).trim();
-
-    const walk = (obj) => {
-      if (!obj || typeof obj !== 'object' || items.length >= perChannelLimit) return;
-      if (Array.isArray(obj)) {
-        for (const it of obj) walk(it);
-        return;
-      }
-      if (obj.videoRenderer) {
-        const vr = obj.videoRenderer;
-        const vid = vr.videoId;
-        if (vid && VALID_YT_ID_RE.test(vid) && !seen.has(vid)) {
-          seen.add(vid);
-          const title = String(vr.title?.simpleText || (vr.title?.runs || []).map((r) => r.text || '').join('')).trim();
-          const pubTxt = vr.publishedTimeText?.simpleText || '';
-          const tsMs = parseRelativeTimeMs(pubTxt, nowMs) || nowMs - items.length * 300_000;
-          if (title) {
-            const domain = inferFeedDomain(title);
-            items.push({
-              id: `live-${vid}`,
-              videoId: vid,
-              title,
-              channel: channelName,
-              channelId: discoveredCid,
-              handle: handleLabel,
-              publishedAt: new Date(tsMs).toISOString(),
-              publishedText: pubTxt,
-              timestamp: tsMs,
-              duration: parseDurSec(vr.lengthText?.simpleText || ''),
-              url: `https://www.youtube.com/watch?v=${vid}`,
-              thumbnailUrl: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
-              viewCount: parseViewNum(vr.viewCountText?.simpleText || ''),
-              domain,
-              category: domain,
-              source: 'search',
-            });
-          }
-        }
-      } else if (obj.lockupViewModel) {
-        const lv = obj.lockupViewModel;
-        const vid = lv.contentId;
-        const title = String(lv.metadata?.lockupMetadataViewModel?.title?.content || '').trim();
-        if (vid && VALID_YT_ID_RE.test(vid) && !seen.has(vid) && title) {
-          seen.add(vid);
-          const tsMs = nowMs - items.length * 300_000;
-          const domain = inferFeedDomain(title);
-          items.push({
-            id: `live-${vid}`,
-            videoId: vid,
-            title,
-            channel: channelName,
-            channelId: discoveredCid,
-            handle: handleLabel,
-            publishedAt: new Date(tsMs).toISOString(),
-            timestamp: tsMs,
-            duration: 720,
-            url: `https://www.youtube.com/watch?v=${vid}`,
-            thumbnailUrl: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
-            viewCount: 120000,
-            domain,
-            category: domain,
-            source: 'search',
-          });
-        }
-      }
-      for (const val of Object.values(obj)) walk(val);
-    };
-    walk(data);
   } catch {}
   return items;
 }
@@ -334,6 +642,7 @@ export async function collectLiveChannelUploads({
   force = false,
   cacheMap = null,
   channelIdCache = null,
+  youtubeApiKey = '',
   fetchImpl = fetch,
 } = {}) {
   const rawHandles = String(handlesParam || '').trim()
@@ -356,7 +665,7 @@ export async function collectLiveChannelUploads({
 
   const batches = await Promise.allSettled(
     dedupHandles.map((h) =>
-      fetchSingleChannelLiveUploads(h, { perChannelLimit: 4, channelIdCache, fetchImpl })
+      fetchSingleChannelLiveUploads(h, { perChannelLimit: 4, channelIdCache, youtubeApiKey, fetchImpl })
     )
   );
 
@@ -368,6 +677,17 @@ export async function collectLiveChannelUploads({
       if (item?.videoId && !seen.has(item.videoId)) {
         seen.add(item.videoId);
         uploads.push(item);
+      }
+    }
+  }
+
+  // Enrich any RSS-sourced items missing durations using YouTube Data API or InnerTube
+  const missingDurIds = uploads.filter((u) => !u.duration || u.duration <= 0).map((u) => u.videoId);
+  if (missingDurIds.length > 0) {
+    const durMap = await fetchVideoDurationsMap(missingDurIds, { youtubeApiKey, fetchImpl });
+    for (const u of uploads) {
+      if ((!u.duration || u.duration <= 0) && durMap[u.videoId]) {
+        u.duration = durMap[u.videoId];
       }
     }
   }
@@ -384,4 +704,48 @@ export async function collectLiveChannelUploads({
   };
   cacheMap?.set(cacheKey, { ts: nowMs, payload });
   return payload;
+}
+
+export function computeRecBatchHash(items) {
+  const canonical = (items || [])
+    .filter((c) => Boolean(c?.videoId))
+    .map((c) => `${c.videoId}:${Math.round(Number(c.duration || 0))}:${Math.round(Number(c.timestamp || 0))}`)
+    .sort()
+    .join('|');
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < canonical.length; i++) {
+    hash ^= canonical.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+export function buildRankedRecommendationsBatch(
+  items,
+  { domain = '', strictTechOnly = true, limit = 24 } = {}
+) {
+  const cleanDomain = String(domain || '').trim().toLowerCase();
+  const seen = new Set();
+  const filtered = [];
+  for (const it of items || []) {
+    if (!it?.videoId || seen.has(it.videoId)) continue;
+    seen.add(it.videoId);
+    if (strictTechOnly && !isDeveloperFeedItem(it.title, it.channel, it.description || '')) continue;
+    if (isShortFeedVideo(it)) continue;
+    if (cleanDomain && String(it.domain || '').toLowerCase() !== cleanDomain) continue;
+    filtered.push(it);
+  }
+  filtered.sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+  const ranked = filtered.slice(0, Math.max(1, Math.min(Number(limit) || 24, 60)));
+  const batchHash = computeRecBatchHash(ranked);
+  const eventId = `rec:${batchHash}`;
+  return {
+    success: true,
+    eventId,
+    batchHash,
+    etag: `"${batchHash}"`,
+    publishedAt: Date.now(),
+    total: ranked.length,
+    items: ranked,
+  };
 }

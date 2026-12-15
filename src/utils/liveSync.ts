@@ -6,6 +6,12 @@ import {
   getStoredCustomVideos,
 } from './customVideoStorage';
 import { inferTaxonomyMatch } from '../taxonomy';
+import {
+  publishRecommendationBatch,
+  SeenEventRingBuffer,
+} from '../services/realtime/recStream';
+
+const LIVE_SYNC_SEEN_VIDEOS = new SeenEventRingBuffer(200, 'devtube_seen_live_videos_v1');
 
 declare const __APP_BUILD_ID__: string | undefined;
 declare const __APP_BUILD_TIME__: number | undefined;
@@ -16,6 +22,7 @@ export const AUTO_RELOAD_KEY = 'devtube_auto_reload';
 export const MOBILE_ALERTS_KEY = 'devtube_mobile_alerts_enabled';
 export const LAST_SEEN_BUILD_KEY = 'devtube_last_seen_build_id';
 export const LAST_SEEN_ANNOUNCEMENT_KEY = 'devtube_last_seen_announcement_id';
+export const DISMISSED_BUILD_BANNER_KEY = 'devtube_dismissed_build_banner';
 export const MOBILE_ALERTS_CHANGED_EVENT = 'devtube-mobile-alerts-changed';
 export const MOBILE_ALERT_DISPATCHED_EVENT = 'devtube-mobile-alert-dispatched';
 export const LIVE_SYNC_STATE_EVENT = 'devtube-live-sync-state';
@@ -574,31 +581,35 @@ export function useLiveSync() {
           localStorage.setItem(LAST_SEEN_BUILD_KEY, sig);
         } catch {}
 
-        // Fire release announcement notification even on cold open (APK/PWA resume after deploy)
+        // Fire release announcement notification once per release ID unless user suppressed this build
         const ann = data.announcement;
-        if (ann?.id && ann.id !== prevSeenAnnId) {
+        const dismissedBanner = (() => {
+          try {
+            return localStorage.getItem(DISMISSED_BUILD_BANNER_KEY);
+          } catch {
+            return null;
+          }
+        })();
+        if (ann?.id && ann.id !== prevSeenAnnId && dismissedBanner !== ann.id && dismissedBanner !== sig) {
           try {
             localStorage.setItem(LAST_SEEN_ANNOUNCEMENT_KEY, ann.id);
           } catch {}
-          setUpdateBanner(`⚡ ${ann.title}`);
+          setUpdateBanner(ann.title);
           void dispatchMobileAlert({
             id: ann.id,
             title: ann.title,
             message: ann.message,
             type: 'success',
-            tag: 'devtube-release-announcement',
-            force: true,
+            tag: `devtube-release-${ann.id}`,
+            force: false,
           });
-        } else if (prevSeenBuild && prevSeenBuild !== sig && initialSigRef.current === null) {
-          setUpdateBanner('⚡ New DevTube update synced cleanly to this device');
-          void dispatchMobileAlert({
-            id: `cold-build-${sig}`,
-            title: '⚡ DevTube Updated on Your Device',
-            message: 'Latest features, search upgrades & verified videos are now active.',
-            type: 'success',
-            tag: 'devtube-site-update',
-            force: true,
-          });
+        } else if (
+          prevSeenBuild &&
+          prevSeenBuild !== sig &&
+          initialSigRef.current === null &&
+          dismissedBanner !== sig
+        ) {
+          setUpdateBanner('New DevTube build synced cleanly');
         }
 
         if (initialSigRef.current === null) {
@@ -692,16 +703,8 @@ export function useLiveSync() {
             seenEventIdsRef.current = new Set(recentIds);
           }
           if (freshMutations.length > 0) {
-            const newest = freshMutations[0];
             lastActivityAtRef.current = Date.now();
             setLastSyncAt(Date.now());
-            void dispatchMobileAlert({
-              id: `api-${newest.id}`,
-              title: '🔔 Live API Change Synced',
-              message: newest.summary || `${newest.method} ${newest.path} (${newest.status})`,
-              type: 'info',
-              tag: 'devtube-api-event',
-            });
           }
         }
       }
@@ -750,9 +753,45 @@ export function useLiveSync() {
     let es: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let pollTimer: ReturnType<typeof setTimeout> | null = null;
+    let coalesceTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingApiEvents: ApiLiveEvent[] = [];
+    let lastSeenEventId = '';
     let capHandle: { remove: () => Promise<void> } | null = null;
     let sseRetries = 0;
     let isDisposed = false;
+
+    const flushCoalescedEvents = () => {
+      coalesceTimer = null;
+      if (pendingApiEvents.length === 0) return;
+      const batch = pendingApiEvents;
+      pendingApiEvents = [];
+      setApiEvents((prev) => {
+        const mergedMap = new Map<string, ApiLiveEvent>();
+        for (const ev of batch) mergedMap.set(ev.id, ev);
+        for (const ev of prev) {
+          if (!mergedMap.has(ev.id)) mergedMap.set(ev.id, ev);
+        }
+        return Array.from(mergedMap.values())
+          .sort((a, b) => b.timestamp - a.timestamp)
+          .slice(0, 30);
+      });
+    };
+
+    const enqueueCoalescedApiEvent = (apiEvt: ApiLiveEvent) => {
+      if (!apiEvt?.id || seenEventIdsRef.current.has(apiEvt.id)) return;
+      seenEventIdsRef.current.add(apiEvt.id);
+      if (seenEventIdsRef.current.size > 500) {
+        const firstKey = seenEventIdsRef.current.values().next().value;
+        if (firstKey) seenEventIdsRef.current.delete(firstKey);
+      }
+      lastSeenEventId = apiEvt.id;
+      pendingApiEvents.push(apiEvt);
+      lastActivityAtRef.current = Date.now();
+      setLastSyncAt(Date.now());
+      if (!coalesceTimer) {
+        coalesceTimer = setTimeout(flushCoalescedEvents, 150);
+      }
+    };
 
     const getAdaptivePollIntervalMs = (): number => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
@@ -830,7 +869,11 @@ export function useLiveSync() {
       }
 
       try {
-        es = new EventSource(streamUrl);
+        const sep = streamUrl.includes('?') ? '&' : '?';
+        const effectiveStreamUrl = lastSeenEventId
+          ? `${streamUrl}${sep}lastEventId=${encodeURIComponent(lastSeenEventId)}`
+          : streamUrl;
+        es = new EventSource(effectiveStreamUrl);
 
         es.onopen = () => {
           sseRetries = 0;
@@ -894,18 +937,43 @@ export function useLiveSync() {
                     : inferred.subcategoryId,
               };
               mergeSyncedCustomVideos([enriched]);
+              publishRecommendationBatch([enriched], { source: 'sse' });
               lastActivityAtRef.current = Date.now();
               setLastSyncAt(Date.now());
-              void dispatchMobileAlert({
-                id: `video-${enriched.videoId}`,
-                title: enriched.channel ? `New Video from ${enriched.channel}` : 'New Video Synced',
-                message: enriched.title
-                  ? `${enriched.title} • ${enriched.category}`
-                  : `Video ${enriched.videoId} added to your library.`,
-                type: 'video',
-                url: `/?v=${encodeURIComponent(enriched.videoId)}`,
-                tag: `devtube-video-${enriched.videoId}`,
+              const dedupeKey = `video-${enriched.videoId}`;
+              if (LIVE_SYNC_SEEN_VIDEOS.markIfNew(dedupeKey)) {
+                void dispatchMobileAlert({
+                  id: dedupeKey,
+                  title: enriched.channel ? `New Video from ${enriched.channel}` : 'New Video Synced',
+                  message: enriched.title
+                    ? `${enriched.title} • ${enriched.category}`
+                    : `Video ${enriched.videoId} added to your library.`,
+                  type: 'video',
+                  url: `/?v=${encodeURIComponent(enriched.videoId)}`,
+                  tag: `devtube-video-${enriched.videoId}`,
+                });
+              }
+            }
+          } catch {}
+        });
+
+        es.addEventListener('recommendations_updated', (evt: MessageEvent) => {
+          try {
+            const payload = JSON.parse(evt.data);
+            const candidates = Array.isArray(payload?.items)
+              ? payload.items
+              : Array.isArray(payload?.uploads)
+              ? payload.uploads
+              : [];
+            if (candidates.length > 0) {
+              publishRecommendationBatch(candidates, {
+                source: 'sse',
+                eventId: payload?.eventId,
+                publishedAt: payload?.publishedAt,
+                etag: payload?.etag,
               });
+              lastActivityAtRef.current = Date.now();
+              setLastSyncAt(Date.now());
             }
           } catch {}
         });
@@ -940,21 +1008,14 @@ export function useLiveSync() {
           try {
             const apiEvt: ApiLiveEvent = JSON.parse(evt.data);
             if (apiEvt?.id) {
-              seenEventIdsRef.current.add(apiEvt.id);
-              setApiEvents((prev) => [apiEvt, ...prev.filter((e) => e.id !== apiEvt.id)].slice(0, 30));
-              lastActivityAtRef.current = Date.now();
-              setLastSyncAt(Date.now());
-              if (apiEvt.isMutation || apiEvt.method === 'WATCH') {
-                void dispatchMobileAlert({
-                  id: `api-${apiEvt.id}`,
-                  title: '🔔 Live API Activity',
-                  message: apiEvt.summary || `${apiEvt.method} ${apiEvt.path} (${apiEvt.status})`,
-                  type: 'info',
-                  tag: 'devtube-api-event',
-                });
-              }
+              enqueueCoalescedApiEvent(apiEvt);
             }
           } catch {}
+        });
+
+        es.addEventListener('ping', () => {
+          sseOpenRef.current = true;
+          setIsConnected(true);
         });
 
         es.onerror = () => {
@@ -1049,10 +1110,31 @@ export function useLiveSync() {
     };
 
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'hidden') {
+        // Free radio & battery immediately when backgrounded/locked (no background SSE reconnect storm)
+        sseOpenRef.current = false;
+        if (es) {
+          es.close();
+          es = null;
+        }
+        if (retryTimer) {
+          clearTimeout(retryTimer);
+          retryTimer = null;
+        }
+      } else if (document.visibilityState === 'visible') {
         triggerForegroundSync('visibilitychange');
       }
     };
+
+    const onNativeDeltaEvent = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ type?: string; roomId?: string; eventId?: string }>).detail;
+      if (!detail || (detail.eventId && seenEventIdsRef.current.has(detail.eventId))) return;
+      if (detail.eventId) seenEventIdsRef.current.add(detail.eventId);
+      if (detail.type === 'CATALOG_DELTA') {
+        void Promise.all([syncCustomVideosWithAlert(), refreshApiEvents()]);
+      }
+    };
+    window.addEventListener('devtube-native-delta', onNativeDeltaEvent);
 
     const onWindowFocus = () => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
@@ -1139,6 +1221,8 @@ export function useLiveSync() {
       es?.close();
       if (retryTimer) clearTimeout(retryTimer);
       if (pollTimer) clearTimeout(pollTimer);
+      if (coalesceTimer) clearTimeout(coalesceTimer);
+      window.removeEventListener('devtube-native-delta', onNativeDeltaEvent);
       if (capHandle) {
         void capHandle.remove().catch(() => {});
       }
@@ -1194,6 +1278,14 @@ export function useLiveSync() {
     return { success: true, message: 'Reloaded Cloudflare session cleanly.' };
   }, [refreshStatus]);
 
+  useEffect(() => {
+    if (!updateBanner) return;
+    const t = window.setTimeout(() => {
+      setUpdateBanner(null);
+    }, 5000);
+    return () => window.clearTimeout(t);
+  }, [updateBanner]);
+
   return {
     isConnected,
     transportMode,
@@ -1206,7 +1298,15 @@ export function useLiveSync() {
     updateSavedLiveUrl,
     cloudflareStatus,
     updateBanner,
-    dismissUpdateBanner: () => setUpdateBanner(null),
+    dismissUpdateBanner: (rememberForBuild = false) => {
+      setUpdateBanner(null);
+      if (rememberForBuild) {
+        try {
+          const curSig = initialSigRef.current || getCurrentBuildId();
+          localStorage.setItem(DISMISSED_BUILD_BANNER_KEY, curSig);
+        } catch {}
+      }
+    },
     lastSyncAt,
     isReloadingCloudflare,
     refreshStatus,

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { ContentRecord } from '../types';
+import { inferTaxonomyMatch } from '../taxonomy';
 
 export interface WatchProgressItem {
   videoId: string;
@@ -53,7 +54,34 @@ export function getWatchHistory(): WatchProgressItem[] {
       cachedProgressMap = new Map();
       return cachedHistory;
     }
-    cachedHistory = parsed.sort((a, b) => b.lastWatchedAt - a.lastWatchedAt);
+    let didReclassify = false;
+    const normalized = parsed.map((item) => {
+      if (!item || !item.title) return item;
+      const staleCat =
+        !item.category ||
+        item.category === 'General' ||
+        item.category === '5G & real-time applications' ||
+        item.category === 'Direct URL Stream' ||
+        item.category === 'Live Channel Upload';
+      if (staleCat) {
+        const tax = inferTaxonomyMatch(item.title, item.channel || '');
+        if (tax.confidence >= 9 && (tax.categoryName !== item.category || tax.domainName !== item.domain)) {
+          didReclassify = true;
+          return {
+            ...item,
+            domain: tax.domainName,
+            category: tax.categoryName,
+          };
+        }
+      }
+      return item;
+    });
+    if (didReclassify) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+      } catch {}
+    }
+    cachedHistory = normalized.sort((a, b) => b.lastWatchedAt - a.lastWatchedAt);
     cachedProgressMap = new Map(cachedHistory.map((item) => [item.videoId, item]));
     return cachedHistory;
   } catch (err) {
@@ -127,6 +155,37 @@ export function saveWatchProgress(params: {
   } catch (err) {
     console.warn('[watchHistory] Failed to save progress:', err);
   }
+}
+
+/**
+ * Backfill verified video durations into saved watch history records.
+ */
+export function patchWatchHistoryDurations(durationMap: Record<string, number>): boolean {
+  if (typeof window === 'undefined' || !durationMap) return false;
+  const list = getWatchHistory();
+  let changed = false;
+  const updated = list.map((item) => {
+    const resolved = durationMap[item.videoId];
+    if (resolved && resolved > 0 && item.duration !== resolved) {
+      changed = true;
+      const progressPercent = Math.min(100, Math.round((item.currentTime / resolved) * 100));
+      return {
+        ...item,
+        duration: resolved,
+        progressPercent,
+        completed: progressPercent >= 90,
+      };
+    }
+    return item;
+  });
+  if (changed) {
+    try {
+      invalidateWatchCache();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent(HISTORY_UPDATE_EVENT, { detail: null }));
+    } catch {}
+  }
+  return changed;
 }
 
 /**

@@ -108,6 +108,8 @@ export interface TrackedChannel {
 
 export interface AppNotification {
   id: string;
+  eventKey?: string;
+  repeatCount?: number;
   title: string;
   message: string;
   type: 'info' | 'success' | 'warning' | 'alert' | 'video';

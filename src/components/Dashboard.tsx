@@ -27,10 +27,15 @@ import {
   Award,
   Tv,
   Flame,
+  Copy,
+  Check,
+  Download,
 } from 'lucide-react';
 import { useWatchHistory, watchItemToContentRecord, formatDuration } from '../utils/watchHistory';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 import { DailyHabitState, HABIT_UPDATED_EVENT, getDailyHabitState } from '../utils/habitTracker';
+import { getFlashcards } from '../utils/flashcardStorage';
+import { getCustomRoadmaps } from '../utils/roadmapStorage';
 
 interface DashboardProps {
   stats: DashboardStats | null;
@@ -43,6 +48,7 @@ const COLORS = ['#0D99FF', '#10B981', '#F59E0B', '#3B82F6', '#06B6D4', '#71717A'
 export function Dashboard({ stats, onSimulate, onPlayInModal }: DashboardProps) {
   const { history: watchHistory, clear: clearHistory } = useWatchHistory();
   const [habit, setHabit] = useState<DailyHabitState>(() => getDailyHabitState());
+  const [copiedReadme, setCopiedReadme] = useState(false);
 
   useEffect(() => {
     const syncHabit = () => setHabit(getDailyHabitState());
@@ -53,6 +59,62 @@ export function Dashboard({ stats, onSimulate, onPlayInModal }: DashboardProps) 
   if (!stats) return <div className="text-center py-20 text-zinc-500 dark:text-zinc-400">Loading developer studio telemetry...</div>;
 
   const todayStudyMinutes = Math.floor(habit.todaySeconds / 60);
+  const allCards = getFlashcards();
+  const masteredCards = allCards.filter((c) => c.status === 'mastered').length;
+  const allRoadmaps = getCustomRoadmaps();
+  const completedSteps = allRoadmaps.reduce(
+    (sum, rm) => sum + rm.steps.filter((s) => s.completed).length,
+    0
+  );
+  const totalSteps = allRoadmaps.reduce((sum, rm) => sum + rm.steps.length, 0);
+  const readinessPct = Math.min(
+    100,
+    Math.round(
+      ((masteredCards / Math.max(1, allCards.length)) * 0.5 +
+        (completedSteps / Math.max(1, totalSteps)) * 0.5) *
+        100
+    )
+  );
+
+  const readmeSnippet = `### DevTube Engineering Readiness\n![DevTube Streak](https://img.shields.io/badge/DevTube_Streak-${habit.currentStreak}_days-0D99FF?style=flat-square) ![Readiness](https://img.shields.io/badge/Readiness-${readinessPct}%25-10B981?style=flat-square)\n- **Videos Studied:** ${watchHistory.length} | **Today:** ${todayStudyMinutes}m / ${habit.dailyGoalMinutes}m goal\n- **Flashcards Mastered:** ${masteredCards}/${allCards.length} | **Roadmap Steps Completed:** ${completedSteps}/${totalSteps}`;
+
+  const handleCopyReadme = async () => {
+    try {
+      await navigator.clipboard.writeText(readmeSnippet);
+      setCopiedReadme(true);
+      setTimeout(() => setCopiedReadme(false), 2000);
+    } catch {}
+  };
+
+  const handleDownloadReadinessSvg = () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="200" viewBox="0 0 640 200">
+  <rect width="640" height="200" rx="10" fill="#141417" stroke="#2D2D34" stroke-width="1"/>
+  <rect x="24" y="24" width="8" height="24" rx="2" fill="#0D99FF"/>
+  <text x="44" y="42" fill="#F4F4F5" font-family="Inter, system-ui, sans-serif" font-size="18" font-weight="700">DevTube Proof-of-Work Readiness</text>
+  <text x="44" y="66" fill="#A1A1AA" font-family="Inter, system-ui, sans-serif" font-size="12">Ad-Free Developer Curriculum · Local-First Verified Metrics</text>
+  <rect x="24" y="92" width="136" height="78" rx="8" fill="#18181C" stroke="#2D2D34"/>
+  <text x="38" y="116" fill="#A1A1AA" font-family="Inter, system-ui, sans-serif" font-size="11">Study Streak</text>
+  <text x="38" y="148" fill="#F59E0B" font-family="monospace" font-size="22" font-weight="700">${habit.currentStreak}d</text>
+  <rect x="176" y="92" width="136" height="78" rx="8" fill="#18181C" stroke="#2D2D34"/>
+  <text x="190" y="116" fill="#A1A1AA" font-family="Inter, system-ui, sans-serif" font-size="11">Readiness</text>
+  <text x="190" y="148" fill="#10B981" font-family="monospace" font-size="22" font-weight="700">${readinessPct}%</text>
+  <rect x="328" y="92" width="136" height="78" rx="8" fill="#18181C" stroke="#2D2D34"/>
+  <text x="342" y="116" fill="#A1A1AA" font-family="Inter, system-ui, sans-serif" font-size="11">Flashcards</text>
+  <text x="342" y="148" fill="#0D99FF" font-family="monospace" font-size="22" font-weight="700">${masteredCards}/${allCards.length}</text>
+  <rect x="480" y="92" width="136" height="78" rx="8" fill="#18181C" stroke="#2D2D34"/>
+  <text x="494" y="116" fill="#A1A1AA" font-family="Inter, system-ui, sans-serif" font-size="11">Roadmap Steps</text>
+  <text x="494" y="148" fill="#F4F4F5" font-family="monospace" font-size="22" font-weight="700">${completedSteps}/${totalSteps}</text>
+</svg>`;
+    const blob = new Blob([svg], { type: 'image/svg+xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `devtube-readiness-${new Date().toISOString().slice(0, 10)}.svg`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
 
   // Radar data for category distribution
   const radarData = (stats.topCategories || []).slice(0, 6).map((c) => ({
@@ -428,6 +490,63 @@ export function Dashboard({ stats, onSimulate, onPlayInModal }: DashboardProps) 
           </div>
         </div>
       </div>
+
+      {/* Shareable Proof-of-Work Readiness & GitHub README Card */}
+      <section className="rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-md bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] flex items-center justify-center text-[#0D99FF]">
+              <Award size={16} />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                Shareable Readiness &amp; GitHub README Card
+              </h3>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                Export your verified study streak, roadmap progress, and spaced-repetition mastery.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={handleCopyReadme}
+              className="px-3 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              {copiedReadme ? <Check size={13} /> : <Copy size={13} />}
+              <span>{copiedReadme ? 'Copied README Markdown' : 'Copy GitHub README'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadReadinessSvg}
+              className="px-3 py-1.5 rounded-md border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#141417] hover:border-[#0D99FF]/50 text-zinc-800 dark:text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Download size={13} />
+              <span>Export SVG Card</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="rounded-md border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#141417] px-3 py-2">
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Streak</div>
+            <div className="text-sm font-mono font-semibold text-[#F59E0B]">{habit.currentStreak}d active</div>
+          </div>
+          <div className="rounded-md border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#141417] px-3 py-2">
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Readiness Score</div>
+            <div className="text-sm font-mono font-semibold text-[#10B981]">{readinessPct}%</div>
+          </div>
+          <div className="rounded-md border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#141417] px-3 py-2">
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Flashcards Mastered</div>
+            <div className="text-sm font-mono font-semibold text-[#0D99FF]">{masteredCards} / {allCards.length}</div>
+          </div>
+          <div className="rounded-md border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#141417] px-3 py-2">
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Roadmap Steps</div>
+            <div className="text-sm font-mono font-semibold text-zinc-900 dark:text-zinc-100">{completedSteps} / {totalSteps}</div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

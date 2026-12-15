@@ -145,9 +145,9 @@ async def _watch_workspace_changes() -> None:
                     status=200,
                     duration_ms=0.0,
                     summary=f"Workspace files changed (build {sig})",
-                    notify_title="⚡ Live Website Code Changed",
-                    notify_message=f"Updated build {sig} — syncing browsers, Cloudflare & APK...",
-                    notify_type="success",
+                    notify_title=None,
+                    notify_message=None,
+                    notify_type="info",
                 )
                 await _push_sync_event(
                     "reload",
@@ -168,6 +168,12 @@ async def _watch_workspace_changes() -> None:
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI):
     watcher_task = asyncio.create_task(_watch_workspace_changes())
+    import threading
+    threading.Thread(
+        target=_collect_live_feed_sync,
+        args=(list(_DEFAULT_LIVE_CHANNEL_HANDLES), 140, "startup"),
+        daemon=True,
+    ).start()
     try:
         yield
     finally:
@@ -200,9 +206,9 @@ async def real_time_api_event_middleware(request: Request, call_next):
     response = await call_next(request)
     elapsed_ms = (time.perf_counter() - started) * 1000.0
 
-    # Record meaningful API calls and emit notifications for mutations & AI actions
+    # Record meaningful API calls and emit notifications for mutations & AI actions (skip broadcast endpoint echo)
     is_mutation = request.method in {"POST", "PUT", "PATCH", "DELETE"}
-    if path not in _QUIET_POLL_PATHS or is_mutation:
+    if path != "/api/notifications/broadcast" and (path not in _QUIET_POLL_PATHS or is_mutation):
         notify_title = None
         notify_msg = None
         notify_type = "info"
@@ -492,23 +498,101 @@ def _parse_views_text(view_str: str) -> int:
     return int(round(num)) or 120000
 
 
-def _infer_search_domain(title: str) -> str:
-    lower = (title or "").lower()
-    if re.search(r"(^|\b)(ai|gpt|llm|rag|langchain|pytorch|tensorflow|neural|deep learning|machine learning|transformer|nlp|computer vision|mlops|karpathy)(\b|$)", lower):
-        return "AI & Machine Learning"
-    if re.search(r"(^|\b)(react native|flutter|ios|swiftui|android|jetpack compose|mobile app)(\b|$)", lower):
-        return "Mobile Development"
-    if re.search(r"(^|\b)(docker|kubernetes|k8s|devops|sre|aws|azure|gcp|terraform|ci/cd|github actions|linux|nginx|cloudflare)(\b|$)", lower):
-        return "Cloud & DevOps"
-    if re.search(r"(^|\b)(security|cybersecurity|oauth|jwt|sso|cryptography|sql|postgres|mysql|nosql|mongodb|redis|vector db|pinecone|data engineering|kafka|spark)(\b|$)", lower):
-        return "Security & Data"
-    if re.search(r"(^|\b)(react|next\.?js|vue|angular|svelte|html|css|tailwind|frontend|backend|node\.?js|fastapi|django|graphql|rest api|wasm|webassembly|web dev)(\b|$)", lower):
-        return "Web Development"
-    if re.search(r"(^|\b)(python|javascript|typescript|rust|golang|java|c\+\+|cpp|c#|kotlin|swift)(\b|$)", lower):
-        return "Programming Languages"
-    if re.search(r"(^|\b)(web3|blockchain|solidity|quantum|iot|ar/vr|edge computing)(\b|$)", lower):
-        return "Emerging Tech"
-    return "Software Engineering Practice"
+_CHANNEL_DOMAIN_PRIORS = [
+    (re.compile(r"krish\s*naik|karpathy|sam\s*witteveen|cole\s*medin|dave\s*ebbelaar|deeplearning|statquest|3blue1brown|two\s*minute|yannic|ai\s*explained|sentdex|nicholas\s*renotte|codebasics|prompt\s*engineering", re.I), "AI & Machine Learning"),
+    (re.compile(r"piyush\s*garg|bytebytego|hussein\s*nasser|hnasr|techworld|nana|networkchuck|jeff\s*geerling|stephane\s*maarek|continuous\s*delivery|dave\s*farley|gkcs|ibm\s*technology", re.I), "Cloud & DevOps"),
+    (re.compile(r"primeagen|primetime|theprimetimeagen|ddd\s*europe|neetcode|take\s*u\s*forward|striver|kunal\s*kushwaha", re.I), "Software Engineering Practice"),
+    (re.compile(r"kevin\s*powell|web\s*dev\s*simplified|t3\.gg|theo|traversy|net\s*ninja|javascript\s*mastery|designcourse|codevolution|lama\s*dev|developedbyed|ania\s*kubow|florin\s*pop|academind|fireship", re.I), "Web Development"),
+    (re.compile(r"chai\s*aur\s*code|hitesh\s*choudhary|codewithharry|freecodecamp|programming\s*with\s*mosh|bro\s*code|apna\s*college|telusko|coding\s*train", re.I), "Programming Languages"),
+    (re.compile(r"computerphile|simplilearn|alex\s*the\s*analyst|luke\s*barousse|guy\s*in\s*a\s*cube", re.I), "Security & Data"),
+]
+
+_DEV_ALLOW_RE = re.compile(
+    r"\b(ai|ml|llm|gpt|claude|gemini|open\s*ai|anthropic|langchain|langgraph|rag|agent|agentic|neural|transformer|deep\s*learning|machine\s*learning|computer\s*science|programming|software|developer|coding|code|algorithm|data\s*structure|leetcode|dsa|python|javascript|typescript|rust|golang|java|c\+\+|kotlin|swift|react|next\.?js|vue|svelte|node\.?js|fastapi|django|spring|html|css|tailwind|api|graphql|grpc|docker|kubernetes|k8s|terraform|devops|sre|ci/cd|github|git|linux|cloud|aws|azure|gcp|database|sql|postgres|mysql|mongodb|redis|kafka|spark|cybersecurity|cryptography|oauth|jwt|sso|system\s*design|distributed|microservice|backend|frontend|fullstack|full-stack|mobile|flutter|react\s*native|ios|android|webassembly|wasm|figma|ui/ux|open\s*source|terminal|cli|bash|vim|neovim|harness|testing|qa|compiler|operating\s*system)\b",
+    re.I,
+)
+
+_NON_DEV_BLOCK_RE = re.compile(
+    r"\b(us\s+government|world\s+history|american\s+history|european\s+history|civics|constitution|supreme\s+court|congress|presidential\s+election|senate|federalism|biology|anatomy|physiology|organic\s+chemistry|astronomy|mythology|theology|philosophy\s+#\d+|psychology\s+#\d+|literature|lets\s+catch\s+up|let'?s\s+catch\s+up|live\s+streaming|i\s+am\s+game\s+dev|we\s+make\s+unreal\s+game|chill\s+stream|gaming\s+stream)\b",
+    re.I,
+)
+
+_CASUAL_STREAM_RE = re.compile(
+    r"\b(lets\s+catch\s+up|let'?s\s+catch\s+up|live\s+streaming|i\s+am\s+game\s+dev|we\s+make\s+unreal\s+game|chill\s+stream|gaming\s+stream|q\s*&\s*a\s+stream)\b",
+    re.I,
+)
+
+
+def _resolve_channel_domain_prior(channel: str = "") -> Optional[str]:
+    if not channel:
+        return None
+    for pattern, dom in _CHANNEL_DOMAIN_PRIORS:
+        if pattern.search(channel):
+            return dom
+    return None
+
+
+def _is_developer_content(title: str, channel: str = "", description: str = "") -> bool:
+    t = (title or "").strip()
+    if not t:
+        return False
+    ch_lower = (channel or "").lower()
+    if "crashcourse" in ch_lower or "crash course" in ch_lower:
+        return bool(
+            re.search(
+                r"\b(computer\s*science|artificial\s*intelligence|\bai\b|programming|machine\s*learning|neural|algorithm|software|operating\s*system|natural\s*language|computer\s*vision|cybersecurity|data\s*structures)\b",
+                t,
+                re.I,
+            )
+        )
+    if _CASUAL_STREAM_RE.search(t):
+        return False
+    combined = f"{t} {description or ''}"
+    if _NON_DEV_BLOCK_RE.search(combined) and not _DEV_ALLOW_RE.search(t):
+        return False
+    if _resolve_channel_domain_prior(channel):
+        return True
+    return bool(_DEV_ALLOW_RE.search(combined))
+
+
+def _infer_search_domain(title: str, channel: str = "", description: str = "") -> str:
+    lower = f"{title or ''} {(description or '')[:300]}".lower()
+    scores: dict[str, float] = {
+        "AI & Machine Learning": 0.0,
+        "Mobile Development": 0.0,
+        "Cloud & DevOps": 0.0,
+        "Security & Data": 0.0,
+        "Web Development": 0.0,
+        "Programming Languages": 0.0,
+        "Emerging Tech": 0.0,
+        "Software Engineering Practice": 0.0,
+    }
+    if re.search(r"\b(ai|gpt|llm|rag|langchain|langgraph|open\s*ai|anthropic|claude|gemini|ollama|pytorch|tensorflow|neural|deep\s*learning|machine\s*learning|transformer|nlp|computer\s*vision|mlops|agentic|ai\s*agent)\b", lower):
+        scores["AI & Machine Learning"] += 12.0
+    if re.search(r"\b(react\s*native|flutter|ios|swiftui|android|jetpack\s*compose|mobile\s*app|expo)\b", lower):
+        scores["Mobile Development"] += 12.0
+    if re.search(r"\b(docker|kubernetes|k8s|devops|sre|aws|azure|gcp|terraform|ci/cd|github\s*actions|harness|linux|nginx|cloudflare|helm|system\s*design|distributed|microservice)\b", lower):
+        scores["Cloud & DevOps"] += 12.0
+    if re.search(r"\b(security|cybersecurity|oauth|jwt|sso|cryptography|sql|postgres|postgresql|mysql|nosql|mongodb|redis|vector\s*db|pinecone|data\s*engineering|kafka|spark|airflow|dbt|etl|power\s*bi|tableau|business\s*analytics|business\s*intelligence|data\s*analytics|mis\s*analyst|excel|spreadsheet|power\s*query)\b", lower):
+        scores["Security & Data"] += 12.0
+    if re.search(r"\b(react|next\.?js|vue|angular|svelte|html|css|tailwind|frontend|backend|node\.?js|fastapi|django|graphql|rest\s*api|wasm|webassembly|web\s*dev)\b", lower):
+        scores["Web Development"] += 12.0
+    if re.search(r"\b(python|javascript|typescript|rust|golang|go\s+programming|java|c\+\+|cpp|c#|kotlin|swift)\b", lower):
+        scores["Programming Languages"] += 10.0
+    if re.search(r"\b(web3|blockchain|solidity|quantum|iot|ar/vr|edge\s*computing)\b", lower):
+        scores["Emerging Tech"] += 11.0
+    if re.search(r"\b(dsa|leetcode|algorithm|data\s*structure|clean\s*code|testing|git|github|open\s*source|agile|figma)\b", lower):
+        scores["Software Engineering Practice"] += 10.0
+
+    prior = _resolve_channel_domain_prior(channel)
+    if prior:
+        scores[prior] = scores.get(prior, 0.0) + 6.0
+
+    best_dom = max(scores.items(), key=lambda kv: kv[1])[0]
+    best_score = scores[best_dom]
+    if best_score < 8.0 and prior:
+        return prior
+    return best_dom if best_score > 0 else (prior or "Software Engineering Practice")
 
 
 def _extract_yt_search_matches_from_html(
@@ -1302,17 +1386,23 @@ def api_get_version():
 
 
 @app.get("/api/live-sync/stream")
-async def api_live_sync_stream():
+async def api_live_sync_stream(request: Request, lastEventId: str = ""):
     """SSE stream delivering instant reload, Cloudflare URL updates, and pasted video links to Web & APK."""
     import time
     q: asyncio.Queue = asyncio.Queue()
     sync_subscribers.append(q)
+    resume_id = (lastEventId or request.headers.get("last-event-id") or "").strip()
 
     async def event_generator():
         ver = _compute_live_version()
         cf_url = _detect_cloudflare_tunnel_url()
         cfg = _load_cloudflare_config()
         yield f"event: connected\ndata: {json.dumps({'version': ver, 'cloudflareUrl': cf_url, 'productionUrl': cfg.get('productionUrl')})}\n\n"
+        if resume_id:
+            idx = next((i for i, e in enumerate(recent_api_events) if e.get("id") == resume_id), None)
+            missed = list(reversed(recent_api_events[:idx])) if idx is not None else []
+            for m in missed[:20]:
+                yield f"id: {m['id']}\nevent: api_event\ndata: {json.dumps(m)}\n\n"
         try:
             while True:
                 try:
@@ -1583,17 +1673,159 @@ def api_resolve_youtube_metadata(v: str):
     return {"videoId": vid, "title": None, "author": None, "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg"}
 
 
+def _parse_iso8601_duration(iso_str: str) -> int:
+    if not iso_str:
+        return 0
+    m = re.match(r"^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$", str(iso_str).strip(), re.I)
+    if not m:
+        return 0
+    days = int(m.group(1) or 0)
+    hrs = int(m.group(2) or 0)
+    mins = int(m.group(3) or 0)
+    secs = int(m.group(4) or 0)
+    return days * 86400 + hrs * 3600 + mins * 60 + secs
+
+
 def _parse_duration_text(dur_str: str) -> int:
     if not dur_str:
-        return 600
-    parts = [p.strip() for p in dur_str.split(":") if p.strip().isdigit()]
+        return 0
+    cleaned = str(dur_str).strip()
+    if cleaned.upper().startswith("P"):
+        return _parse_iso8601_duration(cleaned)
+    parts = [p.strip() for p in cleaned.split(":") if p.strip().isdigit()]
     if len(parts) == 3:
         return int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
     if len(parts) == 2:
         return int(parts[0]) * 60 + int(parts[1])
     if len(parts) == 1:
         return int(parts[0])
-    return 600
+    return 0
+
+
+_VIDEO_DURATION_CACHE_FILE = Path(__file__).resolve().parent.parent / "data" / "video_durations_cache.json"
+
+
+def _load_duration_cache() -> dict[str, int]:
+    try:
+        if _VIDEO_DURATION_CACHE_FILE.exists():
+            raw = json.loads(_VIDEO_DURATION_CACHE_FILE.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return {str(k): int(v) for k, v in raw.items() if isinstance(v, (int, float)) and int(v) > 0}
+    except Exception:
+        pass
+    return {}
+
+
+def _save_duration_cache(cache: dict[str, int]) -> None:
+    try:
+        _VIDEO_DURATION_CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _VIDEO_DURATION_CACHE_FILE.write_text(json.dumps(cache), encoding="utf-8")
+    except Exception:
+        pass
+
+
+_VIDEO_DURATION_CACHE: dict[str, int] = _load_duration_cache()
+
+
+def _resolve_video_durations_batch(video_ids: list[str]) -> dict[str, int]:
+    """Resolves exact durations in seconds via YouTube Data API v3 contentDetails.duration (PT#H#M#S) or InnerTube."""
+    import urllib.parse
+    import urllib.request
+
+    clean_ids = [vid.strip() for vid in dict.fromkeys(video_ids) if _VALID_VID_RE.match((vid or "").strip())]
+    out: dict[str, int] = {}
+    missing: list[str] = []
+    for vid in clean_ids:
+        cached = _VIDEO_DURATION_CACHE.get(vid)
+        if cached and cached > 0:
+            out[vid] = cached
+        else:
+            missing.append(vid)
+
+    if not missing:
+        return out
+
+    yt_api_key = (os.environ.get("YOUTUBE_API_KEY") or "").strip()
+    if yt_api_key:
+        for i in range(0, len(missing), 50):
+            chunk = missing[i : i + 50]
+            try:
+                api_url = (
+                    "https://www.googleapis.com/youtube/v3/videos"
+                    f"?part=contentDetails&id={urllib.parse.quote(','.join(chunk))}&key={urllib.parse.quote(yt_api_key)}"
+                )
+                with urllib.request.urlopen(urllib.request.Request(api_url, headers={"User-Agent": "DevTube/1.0"}), timeout=6) as r:
+                    data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                for item in data.get("items", []):
+                    vid = item.get("id")
+                    iso = item.get("contentDetails", {}).get("duration", "")
+                    sec = _parse_iso8601_duration(iso)
+                    if vid and sec > 0:
+                        out[vid] = sec
+                        _VIDEO_DURATION_CACHE[vid] = sec
+            except Exception as exc:
+                print(f"[DurationAPI] {exc}")
+
+    still_missing = [vid for vid in missing if vid not in out][:120]
+    if still_missing:
+        def _fetch_one_innertube(vid: str) -> tuple[str, int]:
+            try:
+                payload = json.dumps({
+                    "context": {"client": {"clientName": "ANDROID", "clientVersion": "20.10.38"}},
+                    "videoId": vid,
+                }).encode()
+                req = urllib.request.Request(
+                    "https://www.youtube.com/youtubei/v1/player",
+                    data=payload,
+                    headers={
+                        "Content-Type": "application/json",
+                        "User-Agent": "com.google.android.youtube/20.10.38 (Linux; U; Android 14)",
+                    },
+                )
+                with urllib.request.urlopen(req, timeout=4.5) as r:
+                    p_data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                sec = int(p_data.get("videoDetails", {}).get("lengthSeconds") or 0)
+                if sec > 0:
+                    return (vid, sec)
+            except Exception:
+                pass
+            # Fallback: watch HTML lengthSeconds / itemprop duration
+            try:
+                watch_req = urllib.request.Request(
+                    f"https://www.youtube.com/watch?v={vid}",
+                    headers={
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
+                        "Cookie": "SOCS=CAI",
+                    },
+                )
+                with urllib.request.urlopen(watch_req, timeout=4.5) as wr:
+                    html = wr.read().decode("utf-8", errors="ignore")
+                lm = re.search(r'"lengthSeconds":"(\d+)"', html) or re.search(r'itemprop="duration"[^>]*content="(PT[^"]+)"', html, re.I)
+                if lm:
+                    val = lm.group(1)
+                    sec = _parse_iso8601_duration(val) if val.upper().startswith("P") else int(val)
+                    return (vid, sec)
+            except Exception:
+                pass
+            return (vid, 0)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for vid, sec in pool.map(_fetch_one_innertube, still_missing):
+                if sec > 0:
+                    out[vid] = sec
+                    _VIDEO_DURATION_CACHE[vid] = sec
+
+    if out:
+        _save_duration_cache(_VIDEO_DURATION_CACHE)
+    return out
+
+
+@app.get("/api/videos/durations")
+def api_resolve_video_durations(ids: str = ""):
+    """Batch-resolves real YouTube video durations for backfilling local-first records."""
+    raw_ids = [s.strip() for s in ids.split(",") if s.strip()][:60]
+    durations = _resolve_video_durations_batch(raw_ids)
+    return {"success": True, "total": len(durations), "durations": durations}
 
 
 @app.get("/api/playlist/resolve")
@@ -1645,7 +1877,7 @@ def api_resolve_youtube_playlist(list: str = "", v: str = ""):
                     "videoId": vid_id,
                     "title": (tit_el.text or f"Episode {len(rss_videos) + 1}").strip() if tit_el is not None else f"Video ({vid_id})",
                     "channel": (auth_el.text or playlist_author).strip() if auth_el is not None else playlist_author,
-                    "duration": 720,
+                    "duration": 0,
                     "url": f"https://www.youtube.com/watch?v={vid_id}",
                     "thumbnailUrl": f"https://i.ytimg.com/vi/{vid_id}/mqdefault.jpg",
                 })
@@ -1757,10 +1989,95 @@ async def api_broadcast_notification(req: BroadcastNotificationRequest):
     return {"success": True, "delivered": len(notification_subscribers), "notification": notif}
 
 
+_ROOM_SYNC_STATES: dict[str, dict[str, Any]] = {}
+_FCM_TOKENS_FILE = Path(__file__).resolve().parent.parent / "data" / "fcm_tokens.json"
+
+
+class RoomSyncPayload(BaseModel):
+    roomId: str
+    videoId: str
+    hostId: str = "host"
+    playbackState: str = "PLAYING"
+    anchorPositionSec: float = 0.0
+    playbackRate: float = 1.0
+    activeParticipants: int = 1
+    sequence: int = 0
+
+
+@app.get("/api/rooms/sync")
+def api_get_room_sync(roomId: str = ""):
+    """Returns authoritative Co-Watch room playback state with server clock timestamp for drift-free sync."""
+    clean = roomId.strip()
+    now_ms = int(time.time() * 1000)
+    state = _ROOM_SYNC_STATES.get(clean)
+    return {
+        "success": bool(state),
+        "serverTime": now_ms,
+        "room": state,
+    }
+
+
+@app.post("/api/rooms/sync")
+async def api_post_room_sync(payload: RoomSyncPayload):
+    """Updates Co-Watch room anchor state monotonically by sequence & broadcasts to connected SSE clients."""
+    clean = payload.roomId.strip()
+    if not clean:
+        return {"success": False, "error": "Missing roomId"}
+    now_ms = int(time.time() * 1000)
+    cur = _ROOM_SYNC_STATES.get(clean)
+    if cur and payload.sequence > 0 and payload.sequence < int(cur.get("sequence") or 0):
+        return {"success": True, "ignoredStale": True, "serverTime": now_ms, "room": cur}
+
+    next_seq = max(payload.sequence, (int(cur.get("sequence") or 0) + 1) if cur else 1)
+    state = {
+        "roomId": clean,
+        "videoId": payload.videoId.strip(),
+        "hostId": payload.hostId.strip() or "host",
+        "playbackState": "PAUSED" if payload.playbackState.upper() == "PAUSED" else "PLAYING",
+        "anchorPositionSec": max(0.0, float(payload.anchorPositionSec)),
+        "anchorServerTimestampMs": now_ms,
+        "playbackRate": max(0.5, min(2.5, float(payload.playbackRate or 1.0))),
+        "activeParticipants": max(1, int(payload.activeParticipants)),
+        "sequence": next_seq,
+    }
+    _ROOM_SYNC_STATES[clean] = state
+    await _push_sync_event("room_sync", state)
+    return {"success": True, "serverTime": now_ms, "room": state}
+
+
+class FcmRegisterRequest(BaseModel):
+    token: str
+    deviceId: str = ""
+    platform: str = "android"
+    topics: list[str] = ["catalog_delta", "cowatch_invite"]
+
+
+@app.post("/api/push/register-token")
+def api_register_fcm_token(req: FcmRegisterRequest):
+    """Registers an Android FCM device token for background wake-ups (COWATCH_INVITE / CATALOG_DELTA)."""
+    tok = req.token.strip()
+    if not tok:
+        return {"success": False, "error": "Missing FCM token"}
+    try:
+        existing = json.loads(_FCM_TOKENS_FILE.read_text(encoding="utf-8")) if _FCM_TOKENS_FILE.exists() else {}
+    except Exception:
+        existing = {}
+    existing[tok] = {
+        "deviceId": req.deviceId,
+        "platform": req.platform,
+        "topics": req.topics,
+        "updatedAt": int(time.time() * 1000),
+    }
+    _FCM_TOKENS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    _FCM_TOKENS_FILE.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+    return {"success": True, "totalDevices": len(existing)}
+
+
 @app.get("/api/events/recent")
-def api_get_recent_events(limit: int = 30):
-    """Returns the latest live API calls, workspace changes, and notifications."""
-    return {"total": len(recent_api_events), "events": recent_api_events[: max(1, min(limit, 60))]}
+def api_get_recent_events(limit: int = 30, since: int = 0):
+    """Returns the latest live API calls, workspace changes, and notifications (supports delta ?since=ms)."""
+    filtered = [e for e in recent_api_events if int(e.get("timestamp") or 0) > since] if since > 0 else recent_api_events
+    return {"total": len(filtered), "events": filtered[: max(1, min(limit, 60))], "serverTime": int(time.time() * 1000)}
 
 
 @app.get("/api/events/stream")
@@ -2300,24 +2617,142 @@ def api_post_social_comments(payload: dict[str, Any]):
 
 
 _DEFAULT_LIVE_CHANNEL_HANDLES: list[str] = [
+    # AI & Agent Builders
     "@krishnaik06",
-    "@piyushgargdev",
-    "@chaiaurcode",
-    "@CodeWithHarry",
     "@AndrejKarpathy",
-    "@Fireship",
-    "@ByteByteGo",
-    "@NeetCode",
-    "@freecodecamp",
-    "@t3dotgg",
-    "@ThePrimeagen",
+    "@daveebbelaar",
+    "@PromptEngineering",
+    "@samwitteveenai",
+    "@ColeMedin",
+    "@DeepLearningAI",
+    "@AIExplained",
+    "@AICoffeeBreak",
+    "@YannicKilcher",
+    "@TheAIEpiphany",
+    "@sentdex",
     "@statquest",
+    "@3blue1brown",
+    "@TwoMinutePapers",
+    "@NicholasRenotte",
+    "@codebasics",
+    # Backend Developers & System Design
+    "@piyushgargdev",
+    "@hnasr",
+    "@ByteByteGo",
+    "@gkcs",
+    "@ContinuousDelivery",
+    "@ThePrimeagen",
+    "@ThePrimeTimeagen",
+    "@DddEurope",
+    "@IBMTechnology",
+    # Frontend & Full-Stack Developers
+    "@chaiaurcode",
+    "@t3dotgg",
+    "@WebDevSimplified",
+    "@KevinPowell",
+    "@javascriptmastery",
+    "@DesignCourse",
+    "@Codevolution",
+    "@LamaDev",
+    "@TheCoderCoder",
+    "@DevelopedByEd",
+    "@AniaKubow",
+    "@FlorinPop",
+    "@NetNinja",
+    "@TraversyMedia",
+    "@academind",
+    # Software Developers, DSA & Cloud/DevOps
+    "@Fireship",
+    "@CodeWithHarry",
+    "@freecodecamp",
+    "@NeetCode",
+    "@programmingwithmosh",
+    "@BroCodez",
+    "@ProgrammingKnowledge",
+    "@KunalKushwaha",
     "@TechWorldwithNana",
     "@NetworkChuck",
-    "@hnasr",
+    "@JeffGeerling",
+    "@StephaneMaarek",
+    "@edurekaIN",
+    "@SimplilearnOfficial",
 ]
-_CHANNEL_ID_CACHE: dict[str, str] = {}
+_CHANNEL_ID_CACHE_FILE = _DATA_DIR / "channel_id_cache.json"
+_LIVE_UPLOADS_DISK_CACHE_FILE = _DATA_DIR / "live_uploads_cache.json"
+
+
+def _load_channel_id_cache() -> dict[str, str]:
+    try:
+        if _CHANNEL_ID_CACHE_FILE.exists():
+            data = json.loads(_CHANNEL_ID_CACHE_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return {str(k).lower(): str(v) for k, v in data.items() if isinstance(v, str)}
+    except Exception:
+        pass
+    return {}
+
+
+def _save_channel_id_cache(cache: dict[str, str]) -> None:
+    try:
+        _DATA_DIR.mkdir(parents=True, exist_ok=True)
+        _CHANNEL_ID_CACHE_FILE.write_text(json.dumps(cache, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _load_per_channel_disk_cache() -> dict[str, dict[str, Any]]:
+    try:
+        if _LIVE_UPLOADS_DISK_CACHE_FILE.exists():
+            data = json.loads(_LIVE_UPLOADS_DISK_CACHE_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                cleaned: dict[str, dict[str, Any]] = {}
+                for ch_key, entry in data.items():
+                    if not isinstance(entry, dict):
+                        continue
+                    raw_items = entry.get("items") or []
+                    filtered_items = []
+                    has_unhydrated = False
+                    for it in raw_items:
+                        if not isinstance(it, dict):
+                            continue
+                        if not _is_developer_content(str(it.get("title") or ""), str(it.get("channel") or ""), str(it.get("description") or "")):
+                            continue
+                        dur = int(it.get("duration") or 0)
+                        if dur in (600, 720):
+                            dur = 0
+                            has_unhydrated = True
+                        if dur <= 0:
+                            has_unhydrated = True
+                        dom = _infer_search_domain(str(it.get("title") or ""), str(it.get("channel") or ""), str(it.get("description") or ""))
+                        filtered_items.append({
+                            **it,
+                            "duration": dur,
+                            "domain": dom,
+                            "category": dom,
+                        })
+                    if filtered_items:
+                        cleaned[ch_key] = {
+                            "ts": 0 if has_unhydrated else float(entry.get("ts") or 0),
+                            "items": filtered_items,
+                        }
+                return cleaned
+    except Exception:
+        pass
+    return {}
+
+
+def _save_per_channel_disk_cache(cache: dict[str, dict[str, Any]]) -> None:
+    try:
+        _DATA_DIR.mkdir(parents=True, exist_ok=True)
+        _LIVE_UPLOADS_DISK_CACHE_FILE.write_text(json.dumps(cache), encoding="utf-8")
+    except Exception:
+        pass
+
+
+_CHANNEL_ID_CACHE: dict[str, str] = _load_channel_id_cache()
 _LIVE_FEED_CACHE: dict[str, dict[str, Any]] = {}
+_PER_CHANNEL_UPLOADS_CACHE: dict[str, dict[str, Any]] = _load_per_channel_disk_cache()
+_CHANNEL_404_UNTIL: dict[str, float] = {}
 
 
 def _parse_iso_to_ms(iso_str: str) -> Optional[int]:
@@ -2390,6 +2825,10 @@ def _parse_youtube_atom_xml(
             continue
         title = (entry.findtext("atom:title", "", ns) or f"Upload ({vid})").strip()
         author = (entry.findtext("atom:author/atom:name", "", ns) or feed_author).strip()
+        desc_el = entry.find(".//media:description", ns)
+        description = (desc_el.text or "").strip()[:600] if desc_el is not None and desc_el.text else ""
+        if not _is_developer_content(title, author, description):
+            continue
         entry_chan_id = (entry.findtext("yt:channelId", "", ns) or feed_chan_id).strip()
         published_iso = (entry.findtext("atom:published", "", ns) or entry.findtext("atom:updated", "", ns) or "").strip()
         ts_ms = _parse_iso_to_ms(published_iso) or (now_ms - idx * 60_000)
@@ -2400,6 +2839,8 @@ def _parse_youtube_atom_xml(
                 view_count = max(1, int(stats_el.attrib["views"]))
             except Exception:
                 pass
+        inferred_dom = _infer_search_domain(title, author, description)
+        cached_dur = _VIDEO_DURATION_CACHE.get(vid, 0)
         out.append({
             "id": f"live-{vid}",
             "videoId": vid,
@@ -2409,24 +2850,63 @@ def _parse_youtube_atom_xml(
             "handle": fallback_handle,
             "publishedAt": published_iso or datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).isoformat(),
             "timestamp": ts_ms,
-            "duration": 720,
+            "duration": cached_dur,
+            "description": description,
             "url": f"https://www.youtube.com/watch?v={vid}",
             "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
             "viewCount": view_count,
-            "domain": _infer_search_domain(title),
-            "category": _infer_search_domain(title),
+            "domain": inferred_dom,
+            "category": inferred_dom,
             "source": "search",
+            "tags": ["live-upload", "youtube-realtime"],
         })
     return out
 
 
-def _fetch_channel_live_uploads(handle_or_id: str, per_channel_limit: int = 4) -> list[dict[str, Any]]:
+def _extract_lockup_duration_sec(lv: dict[str, Any]) -> int:
+    overlays = lv.get("contentImage", {}).get("thumbnailViewModel", {}).get("overlays", []) or []
+    for ov in overlays:
+        if not isinstance(ov, dict):
+            continue
+        candidate = ""
+        badge_vm = ov.get("thumbnailOverlayBadgeViewModel", {})
+        if isinstance(badge_vm, dict):
+            t_badges = badge_vm.get("thumbnailBadges", []) or []
+            if t_badges and isinstance(t_badges[0], dict):
+                candidate = t_badges[0].get("thumbnailBadgeViewModel", {}).get("text", "")
+        if not candidate:
+            bottom_vm = ov.get("thumbnailBottomOverlayViewModel", {})
+            if isinstance(bottom_vm, dict):
+                badges = bottom_vm.get("badges", []) or []
+                if badges and isinstance(badges[0], dict):
+                    candidate = badges[0].get("thumbnailBadgeViewModel", {}).get("text", "")
+        if not candidate:
+            candidate = ov.get("thumbnailBadgeViewModel", {}).get("text", "")
+        if candidate and re.search(r"\d", str(candidate)):
+            return _parse_duration_text(str(candidate))
+    return 0
+
+
+def _fetch_channel_live_uploads(handle_or_id: str, per_channel_limit: int = 4, force: bool = False) -> list[dict[str, Any]]:
     import urllib.request
 
     raw = (handle_or_id or "").strip()
     if not raw:
         return []
     key = raw.lower()
+    now_s = time.time()
+
+    if not force:
+        neg_until = _CHANNEL_404_UNTIL.get(key, 0.0)
+        if now_s < neg_until:
+            return []
+        per_chan = _PER_CHANNEL_UPLOADS_CACHE.get(key)
+        if per_chan and (now_s - float(per_chan.get("ts") or 0)) < 120:
+            cached_items = list(per_chan.get("items") or [])[:per_channel_limit]
+            # Re-fetch whenever any cached item still lacks a real resolved duration
+            if cached_items and not any(int(it.get("duration") or 0) in (0, 600, 720) for it in cached_items):
+                return cached_items
+
     yt_headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
         "Accept-Language": "en-US,en;q=0.9",
@@ -2443,31 +2923,26 @@ def _fetch_channel_live_uploads(handle_or_id: str, per_channel_limit: int = 4) -
                 xml_txt = r.read().decode("utf-8", errors="ignore")
             items = _parse_youtube_atom_xml(xml_txt, fallback_handle=handle_label, limit=per_channel_limit)
             if items:
+                _PER_CHANNEL_UPLOADS_CACHE[key] = {"ts": now_s, "items": items}
                 return items
         except Exception:
-            pass
+            stale = _PER_CHANNEL_UPLOADS_CACHE.get(key)
+            if stale and stale.get("items"):
+                return list(stale["items"])[:per_channel_limit]
+            return []
 
     # Discover channelId + latest uploads directly from the @handle/videos HTML page
     channel_path = f"/channel/{chan_id}" if chan_id else (f"/{raw.split('/')[0]}" if raw.startswith("@") else f"/@{re.sub(r'[^a-zA-Z0-9_-]', '', raw)}")
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
     now_ms = int(time.time() * 1000)
+    html_durations: dict[str, int] = {}
     try:
         ch_url = f"https://www.youtube.com{channel_path}/videos"
-        with urllib.request.urlopen(urllib.request.Request(ch_url, headers=yt_headers), timeout=8) as r:
+        with urllib.request.urlopen(urllib.request.Request(ch_url, headers=yt_headers), timeout=4) as r:
             html = r.read().decode("utf-8", errors="ignore")
         cm = re.search(r'"(?:externalId|channelId)":"(UC[a-zA-Z0-9_-]{20,})"', html)
         discovered_cid = cm.group(1) if cm else chan_id
-        if discovered_cid:
-            _CHANNEL_ID_CACHE[key] = discovered_cid
-            try:
-                rss_url = f"https://www.youtube.com/feeds/videos.xml?channel_id={discovered_cid}"
-                with urllib.request.urlopen(urllib.request.Request(rss_url, headers={"User-Agent": yt_headers["User-Agent"]}), timeout=5) as rr:
-                    rss_items = _parse_youtube_atom_xml(rr.read().decode("utf-8", errors="ignore"), fallback_handle=handle_label, limit=per_channel_limit)
-                if rss_items:
-                    return rss_items
-            except Exception:
-                pass
 
         start = html.find("ytInitialData = ")
         if start != -1:
@@ -2479,21 +2954,24 @@ def _fetch_channel_live_uploads(handle_or_id: str, per_channel_limit: int = 4) -
                 channel_name = (meta.get("title") or handle_label.lstrip("@") or "YouTube Creator").strip()
 
                 def walk_latest(obj: Any) -> None:
-                    if len(items) >= per_channel_limit:
-                        return
                     if isinstance(obj, dict):
                         if "videoRenderer" in obj:
                             vr = obj["videoRenderer"]
                             vid = vr.get("videoId")
-                            if vid and _VALID_VID_RE.match(vid) and vid not in seen:
+                            dur_txt = vr.get("lengthText", {}).get("simpleText", "")
+                            dur_sec = _parse_duration_text(dur_txt)
+                            if vid and dur_sec > 0:
+                                html_durations[vid] = dur_sec
+                                _VIDEO_DURATION_CACHE[vid] = dur_sec
+                            if len(items) < per_channel_limit and vid and _VALID_VID_RE.match(vid) and vid not in seen:
                                 seen.add(vid)
                                 t_obj = vr.get("title", {})
                                 title = (t_obj.get("simpleText") or "".join(x.get("text", "") for x in t_obj.get("runs", []))).strip()
                                 pub_txt = vr.get("publishedTimeText", {}).get("simpleText", "")
                                 ts_ms = _parse_relative_time_ms(pub_txt, now_ms) or (now_ms - len(items) * 300_000)
-                                dur_txt = vr.get("lengthText", {}).get("simpleText", "")
                                 view_txt = vr.get("viewCountText", {}).get("simpleText", "")
-                                if title:
+                                if title and _is_developer_content(title, channel_name):
+                                    dom = _infer_search_domain(title, channel_name)
                                     items.append({
                                         "id": f"live-{vid}",
                                         "videoId": vid,
@@ -2504,21 +2982,27 @@ def _fetch_channel_live_uploads(handle_or_id: str, per_channel_limit: int = 4) -
                                         "publishedAt": datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).isoformat(),
                                         "publishedText": pub_txt,
                                         "timestamp": ts_ms,
-                                        "duration": _parse_duration_text(dur_txt),
+                                        "duration": dur_sec,
                                         "url": f"https://www.youtube.com/watch?v={vid}",
                                         "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
                                         "viewCount": _parse_views_text(view_txt),
-                                        "domain": _infer_search_domain(title),
-                                        "category": _infer_search_domain(title),
+                                        "domain": dom,
+                                        "category": dom,
                                         "source": "search",
+                                        "tags": ["live-upload", "youtube-realtime"],
                                     })
                         elif "lockupViewModel" in obj:
                             lv = obj["lockupViewModel"]
                             vid = lv.get("contentId")
+                            dur_sec = _extract_lockup_duration_sec(lv)
+                            if vid and dur_sec > 0:
+                                html_durations[vid] = dur_sec
+                                _VIDEO_DURATION_CACHE[vid] = dur_sec
                             title = (lv.get("metadata", {}).get("lockupMetadataViewModel", {}).get("title", {}).get("content") or "").strip()
-                            if vid and _VALID_VID_RE.match(vid) and vid not in seen and title:
+                            if len(items) < per_channel_limit and vid and _VALID_VID_RE.match(vid) and vid not in seen and title and _is_developer_content(title, channel_name):
                                 seen.add(vid)
                                 ts_ms = now_ms - len(items) * 300_000
+                                dom = _infer_search_domain(title, channel_name)
                                 items.append({
                                     "id": f"live-{vid}",
                                     "videoId": vid,
@@ -2528,13 +3012,14 @@ def _fetch_channel_live_uploads(handle_or_id: str, per_channel_limit: int = 4) -
                                     "handle": handle_label,
                                     "publishedAt": datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).isoformat(),
                                     "timestamp": ts_ms,
-                                    "duration": 720,
+                                    "duration": dur_sec,
                                     "url": f"https://www.youtube.com/watch?v={vid}",
                                     "thumbnailUrl": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
                                     "viewCount": 120000,
-                                    "domain": _infer_search_domain(title),
-                                    "category": _infer_search_domain(title),
+                                    "domain": dom,
+                                    "category": dom,
                                     "source": "search",
+                                    "tags": ["live-upload", "youtube-realtime"],
                                 })
                         for val in obj.values():
                             walk_latest(val)
@@ -2543,28 +3028,42 @@ def _fetch_channel_live_uploads(handle_or_id: str, per_channel_limit: int = 4) -
                             walk_latest(it)
 
                 walk_latest(data)
+
+        if discovered_cid:
+            _CHANNEL_ID_CACHE[key] = discovered_cid
+            try:
+                rss_url = f"https://www.youtube.com/feeds/videos.xml?channel_id={discovered_cid}"
+                with urllib.request.urlopen(urllib.request.Request(rss_url, headers={"User-Agent": yt_headers["User-Agent"]}), timeout=4) as rr:
+                    rss_items = _parse_youtube_atom_xml(rr.read().decode("utf-8", errors="ignore"), fallback_handle=handle_label, limit=per_channel_limit)
+                if rss_items:
+                    for it in rss_items:
+                        if (not it.get("duration") or it["duration"] <= 0) and html_durations.get(it["videoId"]):
+                            it["duration"] = html_durations[it["videoId"]]
+                    _PER_CHANNEL_UPLOADS_CACHE[key] = {"ts": now_s, "items": rss_items}
+                    return rss_items
+            except Exception:
+                pass
     except Exception as exc:
+        if "404" in str(exc):
+            _CHANNEL_404_UNTIL[key] = time.time() + 3600
         print(f"[LiveChannelRSS] {handle_or_id}: {exc}")
+    if items:
+        _PER_CHANNEL_UPLOADS_CACHE[key] = {"ts": time.time(), "items": items}
     return items
 
 
-@app.get("/api/feeds/live-uploads")
-def api_live_channel_uploads(handles: str = "", limit: int = 30, force: bool = False):
-    """Fetches newest real-time uploads across tracked YouTube channels with exact publish timestamps."""
-    raw_list = [h.strip() for h in handles.split(",") if h.strip()] if handles.strip() else list(_DEFAULT_LIVE_CHANNEL_HANDLES)
-    dedup_handles = list(dict.fromkeys(raw_list))[:18]
-    safe_limit = max(1, min(limit, 60))
-    cache_key = f"{','.join(dedup_handles)}|{safe_limit}"
+_LIVE_FEED_REFRESHING: set[str] = set()
+
+
+def _collect_live_feed_sync(dedup_handles: list[str], safe_limit: int, cache_key: str, force: bool = False) -> dict[str, Any]:
     now_s = time.time()
-
-    cached = _LIVE_FEED_CACHE.get(cache_key)
-    if not force and cached and (now_s - cached["ts"]) < 180:
-        return {**cached["payload"], "cached": True}
-
+    cache_size_before = len(_CHANNEL_ID_CACHE)
     all_uploads: list[dict[str, Any]] = []
     seen_vids: set[str] = set()
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        results = list(pool.map(lambda h: _fetch_channel_live_uploads(h, 4), dedup_handles))
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda h: _fetch_channel_live_uploads(h, 3, force), dedup_handles))
+    if len(_CHANNEL_ID_CACHE) > cache_size_before:
+        _save_channel_id_cache(_CHANNEL_ID_CACHE)
     for batch in results:
         for item in batch:
             vid = item.get("videoId")
@@ -2574,6 +3073,29 @@ def api_live_channel_uploads(handles: str = "", limit: int = 30, force: bool = F
 
     all_uploads.sort(key=lambda x: int(x.get("timestamp") or 0), reverse=True)
     trimmed = all_uploads[:safe_limit]
+
+    # Resolve real durations across all uploads missing duration or holding 720s/600s placeholders
+    missing_ids = [
+        it["videoId"]
+        for it in all_uploads
+        if not it.get("duration") or int(it.get("duration") or 0) <= 0 or int(it.get("duration") or 0) in (600, 720)
+    ]
+    if missing_ids:
+        resolved_durs = _resolve_video_durations_batch(missing_ids)
+        for it in all_uploads:
+            vid = it.get("videoId")
+            if vid in resolved_durs and resolved_durs[vid] > 0:
+                it["duration"] = resolved_durs[vid]
+        # Persist resolved durations back into per-channel cache so future loads stay exact
+        for p_entry in _PER_CHANNEL_UPLOADS_CACHE.values():
+            for p_item in p_entry.get("items") or []:
+                pvid = p_item.get("videoId")
+                if pvid in resolved_durs and resolved_durs[pvid] > 0:
+                    p_item["duration"] = resolved_durs[pvid]
+
+    if _PER_CHANNEL_UPLOADS_CACHE:
+        _save_per_channel_disk_cache(_PER_CHANNEL_UPLOADS_CACHE)
+
     payload = {
         "success": len(trimmed) > 0,
         "cached": False,
@@ -2584,6 +3106,103 @@ def api_live_channel_uploads(handles: str = "", limit: int = 30, force: bool = F
     }
     _LIVE_FEED_CACHE[cache_key] = {"ts": now_s, "payload": payload}
     return payload
+
+
+def _refresh_live_feed_background(dedup_handles: list[str], safe_limit: int, cache_key: str) -> None:
+    try:
+        _collect_live_feed_sync(dedup_handles, safe_limit, cache_key, False)
+    finally:
+        _LIVE_FEED_REFRESHING.discard(cache_key)
+
+
+@app.get("/api/feeds/live-uploads")
+def api_live_channel_uploads(handles: str = "", limit: int = 80, force: bool = False):
+    """Fetches newest real-time uploads across all tracked YouTube channels with exact publish timestamps."""
+    raw_list = [h.strip() for h in handles.split(",") if h.strip()] if handles.strip() else list(_DEFAULT_LIVE_CHANNEL_HANDLES)
+    dedup_handles = list(dict.fromkeys(raw_list))[:65]
+    safe_limit = max(1, min(limit, 160))
+    cache_key = f"{','.join(dedup_handles)}|{safe_limit}"
+    now_s = time.time()
+
+    if not force:
+        cached = _LIVE_FEED_CACHE.get(cache_key)
+        if cached:
+            age = now_s - cached["ts"]
+            if age < 90:
+                return {**cached["payload"], "cached": True}
+            if cache_key not in _LIVE_FEED_REFRESHING:
+                import threading
+                _LIVE_FEED_REFRESHING.add(cache_key)
+                threading.Thread(
+                    target=_refresh_live_feed_background,
+                    args=(dedup_handles, safe_limit, cache_key),
+                    daemon=True,
+                ).start()
+            return {**cached["payload"], "cached": True, "refreshing": True}
+
+    return _collect_live_feed_sync(dedup_handles, safe_limit, cache_key, force)
+
+
+def _compute_rec_batch_hash(items: list[dict[str, Any]]) -> str:
+    canonical_parts = sorted(
+        f"{it.get('videoId')}:{int(it.get('duration') or 0)}:{int(it.get('timestamp') or 0)}"
+        for it in items
+        if it.get("videoId")
+    )
+    canonical = "|".join(canonical_parts)
+    h = 0x811C9DC5
+    for ch in canonical:
+        h ^= ord(ch)
+        h = (h * 0x01000193) & 0xFFFFFFFF
+    return f"{h:08x}"
+
+
+@app.get("/api/recommendations/ranked")
+def api_recommendations_ranked(request: Request, domain: str = "", limit: int = 24, strictTechOnly: bool = True):
+    """Returns ETag-cached ranked recommendations with deterministic rec:${batchHash} eventId."""
+    safe_limit = max(1, min(limit, 60))
+    dedup_handles = list(_DEFAULT_LIVE_CHANNEL_HANDLES)[:24]
+    cache_key = f"{','.join(dedup_handles)}|{safe_limit}"
+    cached = _LIVE_FEED_CACHE.get(cache_key)
+    uploads = list((cached or {}).get("payload", {}).get("uploads") or [])
+    if not uploads:
+        uploads = list(_collect_live_feed_sync(dedup_handles, safe_limit, cache_key, False).get("uploads") or [])
+
+    custom_items = _load_custom_videos()
+    pool = custom_items + uploads
+    seen: set[str] = set()
+    filtered: list[dict[str, Any]] = []
+    clean_domain = domain.strip().lower()
+    for it in pool:
+        vid = str(it.get("videoId") or "").strip()
+        if not vid or vid in seen:
+            continue
+        seen.add(vid)
+        if strictTechOnly and not _is_developer_content(str(it.get("title") or ""), str(it.get("channel") or ""), str(it.get("description") or "")):
+            continue
+        if clean_domain and str(it.get("domain") or "").lower() != clean_domain:
+            continue
+        filtered.append(it)
+
+    filtered.sort(key=lambda x: int(x.get("timestamp") or 0), reverse=True)
+    ranked = filtered[:safe_limit]
+    batch_hash = _compute_rec_batch_hash(ranked)
+    etag = f'"{batch_hash}"'
+    if_none_match = (request.headers.get("if-none-match") or "").strip()
+    if if_none_match and if_none_match == etag:
+        from fastapi import Response
+        return Response(status_code=304, headers={"ETag": etag})
+
+    payload = {
+        "success": True,
+        "eventId": f"rec:{batch_hash}",
+        "batchHash": batch_hash,
+        "etag": etag,
+        "publishedAt": int(time.time() * 1000),
+        "total": len(ranked),
+        "items": ranked,
+    }
+    return JSONResponse(content=payload, headers={"ETag": etag})
 
 
 @app.get("/api/webhooks/youtube")
@@ -2609,6 +3228,8 @@ async def api_youtube_websub_push(request: Request):
     existing_ids = {str(it.get("videoId")) for it in existing}
     ingested: list[dict[str, Any]] = []
     for entry in entries:
+        if not _is_developer_content(str(entry.get("title") or ""), str(entry.get("channel") or ""), str(entry.get("description") or "")):
+            continue
         if entry["videoId"] not in existing_ids:
             existing_ids.add(entry["videoId"])
             existing.insert(0, entry)
@@ -2626,7 +3247,128 @@ async def api_youtube_websub_push(request: Request):
             )
     if ingested:
         _save_custom_videos(existing[:200])
+        batch_hash = _compute_rec_batch_hash(ingested)
+        await _push_sync_event(
+            "recommendations_updated",
+            {
+                "eventId": f"rec:{batch_hash}",
+                "batchHash": batch_hash,
+                "etag": f'"{batch_hash}"',
+                "publishedAt": int(time.time() * 1000),
+                "items": ingested,
+            },
+        )
     return {"success": True, "ingested": len(ingested), "entries": entries}
+
+
+class VideoQuizRequest(BaseModel):
+    videoId: str
+    title: str
+    channel: str = ""
+    category: str = ""
+    domain: str = ""
+    transcript: str = ""
+    chapters: list[dict[str, Any]] = []
+
+
+@app.post("/api/video/quiz")
+async def api_video_quiz(req: VideoQuizRequest):
+    """Generates a 3-question multiple-choice knowledge check for validating video comprehension."""
+    groq_key = os.environ.get("GROQ_API_KEY")
+    transcript_excerpt = (req.transcript or "").strip()[:3500]
+    chapter_pairs = _format_chapter_lines(req.chapters)
+    sentences = _extract_transcript_sentences(transcript_excerpt)
+    cat_label = req.category or req.domain or "Software Engineering"
+
+    fallback_questions = [
+        {
+            "question": f"What is the primary engineering focus of '{req.title}'?",
+            "options": [
+                f"Applying {cat_label} principles and architectural workflows",
+                "Replacing all databases with static HTML files",
+                "Disabling version control in production teams",
+                "Avoiding automated testing and monitoring",
+            ],
+            "correctIndex": 0,
+            "explanation": sentences[0] if sentences else f"This session focuses on practical {cat_label} engineering patterns.",
+        },
+        {
+            "question": (
+                f"Which topic is explicitly covered in the '{chapter_pairs[0][1]}' section?"
+                if chapter_pairs
+                else f"When implementing concepts from {req.channel or 'this tutorial'}, what matters most in production?"
+            ),
+            "options": [
+                "Hardcoding credentials directly into source files",
+                "Clear system boundaries, reproducibility, and error handling",
+                "Skipping environment configuration",
+                "Ignoring latency and memory constraints",
+            ],
+            "correctIndex": 1,
+            "explanation": sentences[1] if len(sentences) > 1 else "Production engineering emphasizes reproducibility, clean boundaries, and resilience.",
+        },
+        {
+            "question": f"Which follow-up step best reinforces mastery after watching this {cat_label} module?",
+            "options": [
+                "Replicating the implementation locally and testing edge cases",
+                "Deleting all notes immediately",
+                "Avoiding hands-on practice",
+                "Deploying untested prototypes straight to production",
+            ],
+            "correctIndex": 0,
+            "explanation": "Hands-on replication and active-recall testing cement engineering concepts.",
+        },
+    ]
+
+    if groq_key and (transcript_excerpt or chapter_pairs):
+        try:
+            from groq import Groq
+            client = Groq(api_key=groq_key, timeout=20.0)
+            chapters_txt = "\n".join(f"- {ts}s: {lbl}" for ts, lbl in chapter_pairs) or "None"
+            prompt = f"""Create exactly 3 technical multiple-choice comprehension questions grounded in this developer video:
+Title: {req.title}
+Channel: {req.channel}
+Category: {cat_label}
+Chapters:
+{chapters_txt}
+Transcript:
+{transcript_excerpt or 'Use title and chapters'}
+
+Return ONLY raw JSON:
+{{
+  "questions": [
+    {{
+      "question": "Specific technical question",
+      "options": ["Option A", "Option B", "Option C", "Option D"],
+      "correctIndex": 0,
+      "explanation": "1-sentence explanation"
+    }}
+  ]
+}}"""
+            loop = asyncio.get_event_loop()
+            res = await loop.run_in_executor(
+                None,
+                lambda: client.chat.completions.create(
+                    model="qwen/qwen3.8-27b",
+                    messages=[
+                        {"role": "system", "content": "Respond ONLY with valid raw JSON."},
+                        {"role": "user", "content": prompt},
+                    ],
+                    temperature=0.2,
+                    max_tokens=750,
+                ),
+            )
+            raw = res.choices[0].message.content.strip()
+            if raw.startswith("```"):
+                raw = re.sub(r"^```(?:json)?\n?", "", raw).rstrip("`").strip()
+            parsed = json.loads(raw)
+            qs = parsed.get("questions") or []
+            if isinstance(qs, list) and len(qs) >= 3:
+                return {"success": True, "engine": "groq-qwen3.8-27b", "questions": qs[:3]}
+        except Exception as exc:
+            print(f"[Quiz Error] {exc}")
+
+    return {"success": True, "engine": "local-fallback", "questions": fallback_questions}
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ export interface UserPreferences {
   level: LearnerLevel;
   language: string;
   goal: string;
+  strictTechOnly: boolean;
   onboardingCompleted: boolean;
   onboardingDismissed: boolean;
 }
@@ -36,6 +37,7 @@ const DEFAULT_PREFS: UserPreferences = {
   level: 'beginner',
   language: 'English',
   goal: 'all',
+  strictTechOnly: true,
   onboardingCompleted: false,
   onboardingDismissed: false,
 };
@@ -53,6 +55,7 @@ export function getUserPreferences(): UserPreferences {
           : 'beginner',
       language: typeof parsed?.language === 'string' && parsed.language ? parsed.language : 'English',
       goal: typeof parsed?.goal === 'string' && parsed.goal ? parsed.goal : 'all',
+      strictTechOnly: typeof parsed?.strictTechOnly === 'boolean' ? parsed.strictTechOnly : true,
       onboardingCompleted: Boolean(parsed?.onboardingCompleted),
       onboardingDismissed: Boolean(parsed?.onboardingDismissed),
     };

@@ -1,8 +1,10 @@
+import { useState, useRef, type ChangeEvent } from 'react';
 import { ThemeMode } from '../types';
 import { THEMES } from '../themeConfig';
-import { AlertTriangle, Download, Github, BookOpen, Trash2, Palette, Check } from 'lucide-react';
+import { AlertTriangle, Download, Github, BookOpen, Trash2, Palette, Check, Upload, FileJson, FileArchive, ShieldCheck, HardDrive, CheckCircle2, AlertCircle } from 'lucide-react';
 import { downloadExtensionZip } from '../utils/extensionZip';
 import { AuthSyncPanel } from './AuthSyncPanel';
+import { getVaultStats, exportVaultJson, exportVaultMarkdownZip, importVaultJson } from '../utils/vaultBackup';
 
 interface SettingsProps {
   onClear: () => void;
@@ -28,87 +30,72 @@ export function Settings({ onClear, theme, onToggleTheme }: SettingsProps) {
       {/* Cloud Authentication & Persistent DB Sync */}
       <AuthSyncPanel />
 
-      {/* Appearance & Themes (Vibrant Redesign) */}
-      <div className="rounded-2xl border border-indigo-500/20 bg-gradient-to-br from-indigo-950/20 via-slate-900/60 to-purple-950/20 p-6 shadow-xl backdrop-blur-xl">
-        <div className="flex items-center justify-between mb-2">
-          <h3 className="text-base font-bold text-white flex items-center gap-2">
-            <Palette size={18} className="text-indigo-400" />
-            Themable UI System
+      {/* Local-First Vault Backup & Export */}
+      <LocalVaultSection />
+
+      {/* Appearance & Themes */}
+      <div className="rounded-lg border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#141417] p-5">
+        <div className="flex items-center justify-between mb-1.5">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <Palette size={15} className="text-[#0D99FF]" />
+            Studio Themes
           </h3>
-          <span className="text-xs text-indigo-300 font-semibold">5 Curated Developer Palettes</span>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">5 Curated Palettes</span>
         </div>
-        <p className="text-xs text-gray-400 mb-5">
-          Select a vivid design theme. Colors, glowing borders, cards, and charts adapt dynamically across the entire application.
+        <p className="text-xs text-slate-600 dark:text-slate-400 mb-4">
+          Select a studio palette. Surfaces, 1px hairline borders, and charts adapt across the portal.
         </p>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
           {(Object.keys(THEMES) as ThemeMode[]).map((themeKey) => {
             const def = THEMES[themeKey];
             const isSelected = theme === themeKey;
 
-            const themeGradients: Record<ThemeMode, { banner: string; dots: string[]; glow: string }> = {
-              dark: {
-                banner: 'from-indigo-600 via-purple-600 to-slate-900',
-                dots: ['#6366f1', '#a855f7', '#0f172a'],
-                glow: 'border-indigo-500/80 shadow-lg shadow-indigo-500/30',
-              },
-              light: {
-                banner: 'from-sky-400 via-blue-500 to-indigo-600',
-                dots: ['#0ea5e9', '#3b82f6', '#f8fafc'],
-                glow: 'border-blue-400/80 shadow-lg shadow-blue-400/30',
-              },
-              cyberpunk: {
-                banner: 'from-cyan-400 via-fuchsia-500 to-indigo-950',
-                dots: ['#06b6d4', '#d946ef', '#050814'],
-                glow: 'border-cyan-400/80 shadow-lg shadow-cyan-400/30',
-              },
-              emerald: {
-                banner: 'from-emerald-400 via-teal-500 to-slate-950',
-                dots: ['#10b981', '#14b8a6', '#05140d'],
-                glow: 'border-emerald-400/80 shadow-lg shadow-emerald-400/30',
-              },
-              sunset: {
-                banner: 'from-amber-400 via-orange-500 to-rose-600',
-                dots: ['#f59e0b', '#f97316', '#e11d48'],
-                glow: 'border-amber-400/80 shadow-lg shadow-amber-400/30',
-              },
+            const themeSwatches: Record<ThemeMode, { surface: string; dots: string[] }> = {
+              dark: { surface: '#111114', dots: ['#0D99FF', '#18181C', '#0D0D0F'] },
+              light: { surface: '#F5F5F7', dots: ['#0D99FF', '#E2E8F0', '#FFFFFF'] },
+              cyberpunk: { surface: '#090D16', dots: ['#06B6D4', '#0D99FF', '#111827'] },
+              emerald: { surface: '#081410', dots: ['#10B981', '#0D99FF', '#0D1F18'] },
+              sunset: { surface: '#17100D', dots: ['#F59E0B', '#EA580C', '#1F1512'] },
             };
 
-            const tStyle = themeGradients[themeKey];
+            const tStyle = themeSwatches[themeKey];
 
             return (
               <button
                 key={themeKey}
                 onClick={() => onToggleTheme(themeKey)}
-                className={`p-4 rounded-2xl border text-left transition-all duration-200 relative overflow-hidden ${
+                className={`p-3.5 rounded-lg border text-left transition-colors ${
                   isSelected
-                    ? `bg-slate-900/90 ${tStyle.glow} ring-2 ring-white/20 scale-[1.02]`
-                    : 'bg-slate-900/50 border-white/10 hover:border-white/25 hover:bg-slate-900/80 hover:scale-[1.01]'
+                    ? 'border-[#0D99FF] bg-[#0D99FF]/[0.06]'
+                    : 'border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#18181C] hover:border-slate-300 dark:hover:border-white/[0.16]'
                 }`}
               >
-                {/* Visual Palette Gradient Swatch */}
-                <div className={`h-12 w-full rounded-xl bg-gradient-to-r ${tStyle.banner} p-2 flex items-center justify-between shadow-inner mb-3`}>
-                  <span className="text-xl drop-shadow">{def.icon}</span>
-                  <div className="flex gap-1.5 p-1 rounded-full bg-black/40 backdrop-blur-sm">
+                <div
+                  className="h-9 w-full rounded-md border border-slate-200 dark:border-white/[0.08] px-2.5 flex items-center justify-between mb-2.5"
+                  style={{ backgroundColor: tStyle.surface }}
+                >
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400">{themeKey}</span>
+                  <div className="flex gap-1.5">
                     {tStyle.dots.map((dot, i) => (
                       <span
                         key={i}
-                        className="w-3.5 h-3.5 rounded-full border border-white/40 shadow-sm"
+                        className="w-3 h-3 rounded-full border border-white/25"
                         style={{ backgroundColor: dot }}
                       />
                     ))}
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between mb-1">
-                  <div className="text-sm font-bold text-white">{def.name}</div>
+                <div className="flex items-center justify-between mb-0.5">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">{def.name}</div>
                   {isSelected && (
-                    <span className="w-5 h-5 rounded-full bg-indigo-500 text-white flex items-center justify-center text-xs shadow">
-                      ✓
+                    <span className="w-4 h-4 rounded-full bg-[#0D99FF] text-white flex items-center justify-center">
+                      <Check size={10} />
                     </span>
                   )}
                 </div>
-                <div className="text-xs text-gray-400 capitalize font-medium">{themeKey} mode palette</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 capitalize">{themeKey} mode palette</div>
               </button>
             );
           })}
@@ -156,13 +143,13 @@ export function Settings({ onClear, theme, onToggleTheme }: SettingsProps) {
         </h3>
 
         {/* Download button */}
-        <div className="mb-4 p-4 rounded-lg bg-indigo-500/5 border border-indigo-500/20">
-          <p className="text-xs text-indigo-300 mb-3 font-medium">📦 Download Extension as ZIP:</p>
+        <div className="mb-4 p-4 rounded-lg bg-[#0D99FF]/[0.05] border border-[#0D99FF]/20">
+          <p className="text-xs text-[#0D99FF] mb-3 font-medium">Download Extension as ZIP</p>
           <button
             onClick={downloadExtensionZip}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors"
+            className="flex items-center gap-2 px-4 py-2 rounded-md bg-[#0D99FF] hover:bg-[#0B85E0] text-white text-xs font-semibold transition-colors"
           >
-            <Download size={16} />
+            <Download size={14} />
             Download recommendation-tracker.zip
           </button>
           <p className="text-[11px] text-gray-500 mt-2">
@@ -221,8 +208,11 @@ export function Settings({ onClear, theme, onToggleTheme }: SettingsProps) {
       </div>
 
       {/* Privacy */}
-      <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-5">
-        <h3 className="text-sm font-semibold mb-2 text-emerald-400">🔒 Privacy First</h3>
+      <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.05] p-5">
+        <h3 className="text-sm font-semibold mb-2 text-emerald-600 dark:text-emerald-400 flex items-center gap-2">
+          <ShieldCheck size={15} />
+          <span>Privacy First</span>
+        </h3>
         <ul className="space-y-1.5 text-xs text-gray-400">
           <li>• All data stored locally in your browser</li>
           <li>• No passwords, cookies, or sensitive data collected</li>
@@ -262,5 +252,147 @@ export function Settings({ onClear, theme, onToggleTheme }: SettingsProps) {
         </a>
       </div>
     </div>
+  );
+}
+
+function LocalVaultSection() {
+  const [stats, setStats] = useState(() => getVaultStats());
+  const [exportingMd, setExportingMd] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const refreshStats = () => setStats(getVaultStats());
+
+  const handleExportJson = () => {
+    try {
+      exportVaultJson();
+      refreshStats();
+      setStatusMessage({ kind: 'success', text: 'Exported full local vault snapshot (.json).' });
+    } catch (err) {
+      setStatusMessage({ kind: 'error', text: err instanceof Error ? err.message : 'Failed to export JSON vault.' });
+    }
+  };
+
+  const handleExportMarkdown = async () => {
+    setExportingMd(true);
+    try {
+      await exportVaultMarkdownZip();
+      refreshStats();
+      setStatusMessage({ kind: 'success', text: 'Exported Obsidian/Git-ready Markdown bundle (.zip).' });
+    } catch (err) {
+      setStatusMessage({ kind: 'error', text: err instanceof Error ? err.message : 'Failed to export Markdown vault.' });
+    } finally {
+      setExportingMd(false);
+    }
+  };
+
+  const handleImportChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const summary = importVaultJson(text);
+      refreshStats();
+      setStatusMessage({
+        kind: 'success',
+        text: `Restored ${summary.historyCount} watch records, ${summary.notesCount} note docs, ${summary.flashcardsCount} flashcards, ${summary.roadmapsCount} roadmaps, and ${summary.videosCount} custom videos.`,
+      });
+    } catch (err) {
+      setStatusMessage({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Invalid DevTube vault JSON file.',
+      });
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  return (
+    <section className="rounded-lg border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#141417] p-5 space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <HardDrive size={15} className="text-[#0D99FF]" />
+            <span>Local-First Vault Backup &amp; Export</span>
+          </h3>
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+            Zero telemetry: back up your watch history, streaks, timestamped Markdown notes, flashcards, and roadmaps locally or export to an Obsidian/Git folder.
+          </p>
+        </div>
+        <span className="self-start sm:self-center text-[11px] font-mono px-2 py-0.5 rounded border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#18181C] text-slate-600 dark:text-slate-300">
+          JSON + Markdown ZIP
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+        <div className="rounded-md border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#18181C] px-3 py-2">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">Watch History</div>
+          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">{stats.watchHistoryCount}</div>
+        </div>
+        <div className="rounded-md border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#18181C] px-3 py-2">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">Note Docs</div>
+          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">{stats.notesCount}</div>
+        </div>
+        <div className="rounded-md border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#18181C] px-3 py-2">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">Flashcards</div>
+          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">{stats.flashcardsCount}</div>
+        </div>
+        <div className="rounded-md border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#18181C] px-3 py-2">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">Roadmaps</div>
+          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">{stats.roadmapsCount}</div>
+        </div>
+        <div className="rounded-md border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#18181C] px-3 py-2 col-span-2 sm:col-span-1">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">Synced Videos</div>
+          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">{stats.customVideosCount}</div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2.5">
+        <button
+          onClick={handleExportJson}
+          className="flex items-center gap-2 px-3.5 py-2 rounded-md bg-[#0D99FF] hover:bg-[#0B85E0] text-white text-xs font-semibold transition-colors"
+        >
+          <FileJson size={14} />
+          Export Vault JSON
+        </button>
+
+        <button
+          onClick={handleExportMarkdown}
+          disabled={exportingMd}
+          className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-300 dark:border-white/[0.12] bg-slate-50 dark:bg-[#18181C] hover:bg-slate-100 dark:hover:bg-[#202026] text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors disabled:opacity-50"
+        >
+          <FileArchive size={14} />
+          {exportingMd ? 'Packaging Markdown...' : 'Export Markdown (.zip)'}
+        </button>
+
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          className="flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#141417] hover:bg-slate-50 dark:hover:bg-[#18181C] text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors"
+        >
+          <Upload size={14} />
+          Import Vault JSON
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={handleImportChange}
+          className="hidden"
+        />
+      </div>
+
+      {statusMessage && (
+        <div
+          className={`flex items-center gap-2 px-3 py-2 rounded-md border text-xs ${
+            statusMessage.kind === 'success'
+              ? 'border-emerald-500/30 bg-emerald-500/[0.08] text-emerald-700 dark:text-emerald-300'
+              : 'border-red-500/30 bg-red-500/[0.08] text-red-700 dark:text-red-300'
+          }`}
+        >
+          {statusMessage.kind === 'success' ? <CheckCircle2 size={14} className="shrink-0" /> : <AlertCircle size={14} className="shrink-0" />}
+          <span>{statusMessage.text}</span>
+        </div>
+      )}
+    </section>
   );
 }

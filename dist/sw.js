@@ -1,7 +1,16 @@
 // Service Worker for DevTube Mobile & Desktop PWA (Instant Update, Bounded Cache & Offline Ready)
-const CACHE_NAME = 'devtube-cache-v5';
+const CACHE_NAME = 'devtube-cache-v6';
 const MAX_CACHE_ENTRIES = 90;
-const NEVER_CACHE_PATHS = ['/version.json', '/live-config.json', '/api/', '/sse', '/manifest.json'];
+const NEVER_CACHE_PATHS = [
+  '/version.json',
+  '/live-config.json',
+  '/api/',
+  '/sse',
+  '/manifest.json',
+  '/src/',
+  '/node_modules/',
+  '/@',
+];
 let swLastSeenAnnouncementId = '';
 
 async function trimCache(cacheName, maxItems) {

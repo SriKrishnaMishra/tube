@@ -115,6 +115,17 @@ jobs:
               for host in ("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"):
                   ET.SubElement(youtube_filter, "data", {f"{{{ANDROID_NS}}}host": host})
 
+              devtube_scheme_filter = ET.SubElement(
+                  main_activity,
+                  "intent-filter",
+                  {f"{{{ANDROID_NS}}}autoVerify": "true"},
+              )
+              ET.SubElement(devtube_scheme_filter, "action", {f"{{{ANDROID_NS}}}name": "android.intent.action.VIEW"})
+              ET.SubElement(devtube_scheme_filter, "category", {f"{{{ANDROID_NS}}}name": "android.intent.category.DEFAULT"})
+              ET.SubElement(devtube_scheme_filter, "category", {f"{{{ANDROID_NS}}}name": "android.intent.category.BROWSABLE"})
+              for host in ("room", "watch"):
+                  ET.SubElement(devtube_scheme_filter, "data", {f"{{{ANDROID_NS}}}scheme": "devtube", f"{{{ANDROID_NS}}}host": host})
+
           if not has_intent_action(main_activity, "android.intent.action.SEND"):
               send_filter = ET.SubElement(main_activity, "intent-filter")
               ET.SubElement(send_filter, "action", {f"{{{ANDROID_NS}}}name": "android.intent.action.SEND"})

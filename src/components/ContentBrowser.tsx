@@ -14,11 +14,22 @@ import {
   Check,
   FileText,
   Share2,
+  Radio,
+  Bookmark,
+  Map as MapIcon,
+  Layers,
 } from 'lucide-react';
 import { ContentRecord, DateFilterState } from '../types';
 import { DOMAINS, getCategoriesByDomain } from '../taxonomy';
 import { DateFilterBar } from './DateFilterBar';
 import { isWithinDateFilter } from '../recommendationEngine';
+import {
+  DEVELOPER_ROLE_TRACKS,
+  DeveloperRoleTrack,
+  formatRelativeUploadAge,
+  isLiveYouTubeUpload,
+  matchesDeveloperRoleTrack,
+} from '../utils/roleTracks';
 import {
   extractYouTubeVideoId,
   searchUniversalYouTube,
@@ -30,6 +41,9 @@ import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelpe
 import { getAllNotes } from '../utils/devNotes';
 import { addToStudyQueue, getStudyQueue, STUDY_QUEUE_UPDATED_EVENT } from '../utils/studyQueue';
 import { shareVideoWithNativeOrCopy } from '../utils/shareLink';
+import { getWatchLaterIds, toggleWatchLaterId, HABIT_UPDATED_EVENT } from '../utils/habitTracker';
+import { quickAddVideoToRoadmap } from '../utils/roadmapStorage';
+import { generateFlashcardsForVideo } from '../utils/flashcardGenerator';
 
 interface ContentBrowserProps {
   records: ContentRecord[];
@@ -38,6 +52,7 @@ interface ContentBrowserProps {
   onRestoreRecord?: (id: string) => void;
   isSyncingLiveChannels?: boolean;
   liveUploadsCount?: number;
+  channelsTrackedCount?: number;
   lastLiveSyncAt?: number | null;
   onRefreshLiveChannels?: () => void;
 }
@@ -66,6 +81,7 @@ export function ContentBrowser({
   onRestoreRecord,
   isSyncingLiveChannels = false,
   liveUploadsCount = 0,
+  channelsTrackedCount = 55,
   lastLiveSyncAt = null,
   onRefreshLiveChannels,
 }: ContentBrowserProps) {
@@ -75,6 +91,8 @@ export function ContentBrowser({
   const [selectedChannel, setSelectedChannel] = useState<string>('');
   const [selectedDuration, setSelectedDuration] = useState<string>('');
   const [selectedStudyStatus, setSelectedStudyStatus] = useState<'all' | 'in_progress' | 'completed' | 'has_notes'>('all');
+  const [liveFeedMode, setLiveFeedMode] = useState<'all' | 'youtube-live' | 'youtube-today'>('all');
+  const [roleTrack, setRoleTrack] = useState<DeveloperRoleTrack>('all');
   const [showFilters, setShowFilters] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [dateFilter, setDateFilter] = useState<DateFilterState>({
@@ -158,6 +176,16 @@ export function ContentBrowser({
   // Live YouTube Universal Search State
   const [isSearchingLive, setIsSearchingLive] = useState(false);
   const [liveYouTubeRecords, setLiveYouTubeRecords] = useState<ContentRecord[]>([]);
+  const [watchLaterIds, setWatchLaterIds] = useState<Set<string>>(() => new Set(getWatchLaterIds()));
+  const [roadmapAddedIds, setRoadmapAddedIds] = useState<Set<string>>(new Set());
+  const [cardsAddedMap, setCardsAddedMap] = useState<Record<string, number>>({});
+  const [generatingCardsForId, setGeneratingCardsForId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncHabit = () => setWatchLaterIds(new Set(getWatchLaterIds()));
+    window.addEventListener(HABIT_UPDATED_EVENT, syncHabit);
+    return () => window.removeEventListener(HABIT_UPDATED_EVENT, syncHabit);
+  }, []);
   const [detectedDirectVideo, setDetectedDirectVideo] = useState<{
     id: string;
     title: string;
@@ -236,7 +264,7 @@ export function ContentBrowser({
       subcategoryId: 1,
       timestamp: Date.now(),
       source: 'search',
-      duration: 600,
+      duration: 0,
       viewCount: 150000,
       likes: 8000,
       tags: ['youtube', 'custom-video'],
@@ -280,6 +308,16 @@ export function ContentBrowser({
       return true;
     };
 
+    const nowMs = Date.now();
+    const matchesLiveFeed = (r: ContentRecord): boolean => {
+      if (liveFeedMode === 'all') return true;
+      if (!isLiveYouTubeUpload(r)) return false;
+      if (liveFeedMode === 'youtube-today') {
+        return typeof r.timestamp === 'number' && nowMs - r.timestamp <= 24 * 3600 * 1000;
+      }
+      return true;
+    };
+
     // Base pass: filter out deleted items
     const nonDeleted = allRecords.filter(
       (r) => !deletedSet.has(r.id) && !deletedSet.has(r.videoId)
@@ -287,7 +325,7 @@ export function ContentBrowser({
 
     // If no search query, apply standard filters
     if (!cleanSearch) {
-      return nonDeleted.filter((r) => {
+      const matched = nonDeleted.filter((r) => {
         const matchesDomain = !selectedDomain || r.domain === selectedDomain;
         const matchesCategory = !selectedCategory || r.category === selectedCategory;
         const matchesChannel = !selectedChannel || r.channel === selectedChannel;
@@ -298,9 +336,15 @@ export function ContentBrowser({
           matchesChannel &&
           matchesDurationFilter(r.duration) &&
           matchesStudyStatus(r.videoId) &&
+          matchesLiveFeed(r) &&
+          matchesDeveloperRoleTrack(r, roleTrack) &&
           matchesDate
         );
       });
+      if (liveFeedMode !== 'all') {
+        return [...matched].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+      }
+      return matched;
     }
 
     // Direct YouTube Video ID or URL
@@ -363,6 +407,8 @@ export function ContentBrowser({
       if (selectedChannel && r.channel !== selectedChannel) passesDropdowns = false;
       if (!matchesDurationFilter(r.duration)) passesDropdowns = false;
       if (!matchesStudyStatus(r.videoId)) passesDropdowns = false;
+      if (!matchesLiveFeed(r)) passesDropdowns = false;
+      if (!matchesDeveloperRoleTrack(r, roleTrack)) passesDropdowns = false;
 
       if (score > 0 && passesDropdowns) {
         scored.push({ record: r, score });
@@ -406,6 +452,8 @@ export function ContentBrowser({
     statusVersion,
     dateFilter,
     deletedSet,
+    liveFeedMode,
+    roleTrack,
   ]);
 
   // Fallback intelligent cards when local filtered list is empty
@@ -420,7 +468,22 @@ export function ContentBrowser({
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [search, selectedDomain, selectedCategory, selectedChannel, selectedDuration, selectedStudyStatus, dateFilter]);
+  }, [search, selectedDomain, selectedCategory, selectedChannel, selectedDuration, selectedStudyStatus, dateFilter, liveFeedMode, roleTrack]);
+
+  const liveCounts = useMemo(() => {
+    const nowMs = Date.now();
+    let totalLive = 0;
+    let todayLive = 0;
+    for (const r of allRecords) {
+      if (isLiveYouTubeUpload(r)) {
+        totalLive++;
+        if (typeof r.timestamp === 'number' && nowMs - r.timestamp <= 24 * 3600 * 1000) {
+          todayLive++;
+        }
+      }
+    }
+    return { totalLive, todayLive };
+  }, [allRecords]);
 
   const visibleRecords = useMemo(
     () => displayRecords.slice(0, visibleCount),
@@ -436,6 +499,8 @@ export function ContentBrowser({
     setSelectedChannel('');
     setSelectedDuration('');
     setSelectedStudyStatus('all');
+    setLiveFeedMode('all');
+    setRoleTrack('all');
     setDetectedDirectVideo(null);
     setDateFilter({ preset: 'all', recencyWeight: 0.5 });
   };
@@ -447,6 +512,8 @@ export function ContentBrowser({
     Boolean(selectedChannel) ||
     Boolean(selectedDuration) ||
     selectedStudyStatus !== 'all' ||
+    liveFeedMode !== 'all' ||
+    roleTrack !== 'all' ||
     dateFilter.preset !== 'all';
 
   const quickSearchPills = [
@@ -474,6 +541,91 @@ export function ContentBrowser({
 
       {/* Date & Recency Filter Bar */}
       <DateFilterBar filter={dateFilter} onChange={setDateFilter} />
+
+      {/* Real-Time YouTube Today & Developer Role Track Strip */}
+      <div className="rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] p-3 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setLiveFeedMode('all')}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                liveFeedMode === 'all'
+                  ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
+                  : 'bg-zinc-50 dark:bg-[#141417] text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50'
+              }`}
+            >
+              All Videos ({allRecords.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setLiveFeedMode('youtube-today')}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                liveFeedMode === 'youtube-today'
+                  ? 'bg-[#10B981] text-white border-[#10B981]'
+                  : 'bg-zinc-50 dark:bg-[#141417] text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.08] hover:border-[#10B981]/60'
+              }`}
+              title="Only real-time YouTube uploads published in the last 24 hours"
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${liveFeedMode === 'youtube-today' ? 'bg-white' : 'bg-[#10B981]'}`} />
+              <span>Today from YouTube ({liveCounts.todayLive})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLiveFeedMode('youtube-live')}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                liveFeedMode === 'youtube-live'
+                  ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
+                  : 'bg-zinc-50 dark:bg-[#141417] text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50'
+              }`}
+              title="All real-time videos fetched directly from YouTube RSS across tracked channels"
+            >
+              <Radio size={12} />
+              <span>Real-Time YouTube Feed ({liveCounts.totalLive})</span>
+            </button>
+          </div>
+
+          {onRefreshLiveChannels && (
+            <button
+              type="button"
+              onClick={onRefreshLiveChannels}
+              disabled={isSyncingLiveChannels}
+              className="px-2.5 py-1 rounded-md border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#202026] hover:border-[#0D99FF]/50 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <RotateCcw size={12} className={isSyncingLiveChannels ? 'animate-spin text-[#0D99FF]' : 'text-[#0D99FF]'} />
+              <span>
+                {isSyncingLiveChannels
+                  ? `Syncing ${channelsTrackedCount}+ Channels...`
+                  : `Sync All ${channelsTrackedCount}+ Channels`}
+              </span>
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-zinc-200/70 dark:border-white/[0.06]">
+          <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 mr-1">
+            Role Track:
+          </span>
+          {DEVELOPER_ROLE_TRACKS.map((track) => {
+            const active = roleTrack === track.id;
+            return (
+              <button
+                key={track.id}
+                type="button"
+                onClick={() => setRoleTrack(track.id)}
+                title={track.description}
+                className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#0D99FF]/15 text-[#0D99FF] border-[#0D99FF]/40'
+                    : 'bg-zinc-50 dark:bg-[#141417] text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.08] hover:border-zinc-300 dark:hover:border-white/20'
+                }`}
+              >
+                {track.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Live Direct Video Detected Banner */}
       {detectedDirectVideo && (
@@ -891,6 +1043,8 @@ export function ContentBrowser({
               const progress = getWatchProgress(record.videoId);
               const isResumable = progress && progress.currentTime > 5 && !progress.completed;
               const isCompleted = Boolean(progress && progress.completed);
+              const isWatchLater = watchLaterIds.has(record.videoId);
+              const isAddedRoadmap = roadmapAddedIds.has(record.videoId);
               const noteDoc = notesMap[record.videoId];
               const hasNotes = Boolean(
                 noteDoc &&
@@ -901,6 +1055,32 @@ export function ContentBrowser({
               const triggerPlay = () => {
                 if (onPlayInModal) onPlayInModal(record);
               };
+              const handleToggleWatchLater = (e?: React.MouseEvent) => {
+                e?.stopPropagation();
+                const res = toggleWatchLaterId(record.videoId);
+                setWatchLaterIds(new Set(res.ids));
+              };
+              const handleQuickAddRoadmap = (e?: React.MouseEvent) => {
+                e?.stopPropagation();
+                quickAddVideoToRoadmap(record);
+                setRoadmapAddedIds((prev) => new Set(prev).add(record.videoId));
+              };
+              const handleQuickGenerateCards = async (e?: React.MouseEvent) => {
+                e?.stopPropagation();
+                if (generatingCardsForId === record.videoId) return;
+                setGeneratingCardsForId(record.videoId);
+                try {
+                  const res = await generateFlashcardsForVideo(record);
+                  setCardsAddedMap((prev) => ({
+                    ...prev,
+                    [record.videoId]: res.addedCount || res.cards.length || 3,
+                  }));
+                } finally {
+                  setGeneratingCardsForId((cur) => (cur === record.videoId ? null : cur));
+                }
+              };
+              const isCardDone = cardsAddedMap[record.videoId] !== undefined;
+              const isGeneratingCard = generatingCardsForId === record.videoId;
 
               return (
                 <div
@@ -916,6 +1096,12 @@ export function ContentBrowser({
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         triggerPlay();
+                      } else if (e.key.toLowerCase() === 'w') {
+                        e.preventDefault();
+                        handleToggleWatchLater();
+                      } else if (e.key.toLowerCase() === 'm') {
+                        e.preventDefault();
+                        handleQuickAddRoadmap();
                       }
                     }}
                     className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF] focus-visible:ring-inset rounded-t-lg"
@@ -932,24 +1118,67 @@ export function ContentBrowser({
                       />
                       <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 transition-colors" />
 
-                      <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150">
-                        <div className="w-9 h-9 rounded-full bg-[#0D99FF] hover:bg-[#0B87E0] text-white flex items-center justify-center">
+                      {/* Hover Quick-Actions (Watch Later & Add to Roadmap) */}
+                      <div className="absolute top-2 right-2 z-20 flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                        <button
+                          type="button"
+                          onClick={handleToggleWatchLater}
+                          aria-pressed={isWatchLater}
+                          className={`p-1.5 rounded-md border backdrop-blur-sm transition-colors cursor-pointer ${
+                            isWatchLater
+                              ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
+                              : 'bg-black/75 text-white border-white/15 hover:border-[#0D99FF]'
+                          }`}
+                          title={isWatchLater ? 'Saved in Watch Later (W)' : 'Watch Later (W)'}
+                        >
+                          <Bookmark size={11} fill={isWatchLater ? 'currentColor' : 'none'} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleQuickAddRoadmap}
+                          className={`p-1.5 rounded-md border backdrop-blur-sm transition-colors cursor-pointer ${
+                            isAddedRoadmap
+                              ? 'bg-[#10B981] text-white border-[#10B981]'
+                              : 'bg-black/75 text-white border-white/15 hover:border-[#0D99FF]'
+                          }`}
+                          title={isAddedRoadmap ? 'Added to Roadmap' : 'Add to Roadmap (M)'}
+                        >
+                          {isAddedRoadmap ? <Check size={11} /> : <MapIcon size={11} />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleQuickGenerateCards}
+                          disabled={isGeneratingCard}
+                          className={`px-1.5 py-1 rounded-md border backdrop-blur-sm transition-colors cursor-pointer inline-flex items-center gap-1 text-[10px] font-medium ${
+                            isCardDone
+                              ? 'bg-[#10B981] text-white border-[#10B981]'
+                              : 'bg-black/75 text-white border-white/15 hover:border-[#0D99FF]'
+                          }`}
+                          title="Generate 3-5 spaced-repetition flashcards from this video"
+                        >
+                          {isGeneratingCard ? <Loader2 size={10} className="animate-spin" /> : <Layers size={10} />}
+                          <span>{isCardDone ? '+Cards' : '+Cards'}</span>
+                        </button>
+                      </div>
+
+                      <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 pointer-events-none">
+                        <div className="w-9 h-9 rounded-full bg-[#0D99FF] text-white flex items-center justify-center">
                           <Play size={15} fill="white" className="ml-0.5" />
                         </div>
                       </div>
 
                       {isResumable ? (
-                        <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-[#0D99FF] text-[10px] font-mono font-medium text-white flex items-center gap-1">
+                        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#0D99FF] text-[10px] font-mono font-medium text-white flex items-center gap-1">
                           <Play size={8} fill="currentColor" /> {formatDuration(progress.currentTime)}
                         </span>
                       ) : isCompleted ? (
-                        <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-[#18181C]/90 border border-white/[0.12] text-[10px] font-medium text-[#10B981] flex items-center gap-1">
+                        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#18181C]/90 border border-white/[0.12] text-[10px] font-medium text-[#10B981] flex items-center gap-1">
                           <Check size={10} /> Completed
                         </span>
-                      ) : Array.isArray(record.tags) && record.tags.includes('live-upload') ? (
+                      ) : isLiveYouTubeUpload(record) ? (
                         <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#18181C]/90 border border-white/[0.12] text-[10px] font-medium text-[#10B981] flex items-center gap-1">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] inline-block" />
-                          New Upload
+                          Live · {formatRelativeUploadAge(record.timestamp)}
                         </span>
                       ) : null}
 
@@ -959,11 +1188,11 @@ export function ContentBrowser({
                         </span>
                       )}
 
-                      {record.duration && (
+                      {record.duration && record.duration > 0 ? (
                         <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/85 text-[10px] font-mono text-white">
                           {formatDuration(record.duration)}
                         </span>
-                      )}
+                      ) : null}
 
                       {/* Progress bar */}
                       {progress && progress.progressPercent > 0 && (

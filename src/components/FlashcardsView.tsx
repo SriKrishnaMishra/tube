@@ -22,7 +22,7 @@ import {
   FLASHCARDS_UPDATED_EVENT,
   FLASHCARD_DOMAINS,
 } from '../utils/flashcardStorage';
-import { getWatchHistory } from '../utils/watchHistory';
+import { getWatchHistory, formatDuration } from '../utils/watchHistory';
 import { getCustomRoadmaps } from '../utils/roadmapStorage';
 
 interface FlashcardsViewProps {
@@ -127,11 +127,12 @@ export function FlashcardsView({ records, onPlayInModal }: FlashcardsViewProps) 
     setIsFlipped(false);
   };
 
-  const handlePlayRelatedVideo = (videoId?: string) => {
+  const handlePlayRelatedVideo = (videoId?: string, timestamp?: number) => {
     if (!videoId || !onPlayInModal) return;
+    const startTime = typeof timestamp === 'number' && timestamp >= 0 ? Math.floor(timestamp) : undefined;
     const match = records.find((r) => r.videoId === videoId);
     if (match) {
-      onPlayInModal(match);
+      onPlayInModal(startTime !== undefined ? { ...match, startTime } : match);
     } else {
       onPlayInModal({
         id: `fc-vid-${videoId}`,
@@ -142,6 +143,7 @@ export function FlashcardsView({ records, onPlayInModal }: FlashcardsViewProps) 
         category: currentCard?.category || 'Study',
         duration: 600,
         timestamp: Date.now(),
+        startTime,
         source: 'search',
       });
     }
@@ -361,11 +363,15 @@ export function FlashcardsView({ records, onPlayInModal }: FlashcardsViewProps) 
                   </button>
                   {currentCard.videoId && (
                     <button
-                      onClick={() => handlePlayRelatedVideo(currentCard.videoId)}
+                      onClick={() => handlePlayRelatedVideo(currentCard.videoId, currentCard.timestamp)}
                       className="px-3 py-1.5 rounded-md bg-zinc-100 dark:bg-[#202026] hover:bg-zinc-200 dark:hover:bg-[#2A2A32] border border-zinc-200 dark:border-white/[0.08] text-emerald-600 dark:text-emerald-400 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
                     >
                       <Play size={12} fill="currentColor" />
-                      <span>Watch Video</span>
+                      <span>
+                        {typeof currentCard.timestamp === 'number' && currentCard.timestamp > 0
+                          ? `Watch @ ${formatDuration(currentCard.timestamp)}`
+                          : 'Watch Video'}
+                      </span>
                     </button>
                   )}
                 </div>

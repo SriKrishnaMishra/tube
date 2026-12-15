@@ -22,18 +22,41 @@ import {
 import { INDIAN_REGIONAL_VIDEOS } from '../data/indianTechHubs';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 import { formatDuration } from '../utils/watchHistory';
+import { isDeveloperContent } from '../taxonomy';
 
 export interface QuickStartOnboardingBarProps {
   records: ContentRecord[];
   onPlayInModal?: (record: ContentRecord) => void;
   onSelectLanguageHub?: (language: string) => void;
+  compactTopBar?: boolean;
 }
 
-const LEVEL_OPTIONS: { id: LearnerLevel; label: string; hint: string }[] = [
-  { id: 'beginner', label: 'Start from Zero', hint: 'basics tutorial beginner crash course fundamentals dsa' },
-  { id: 'intermediate', label: 'Builder', hint: 'build project fullstack api react python docker' },
-  { id: 'advanced', label: 'Senior', hint: 'system design architecture internals distributed llm rag' },
+const LEVEL_OPTIONS: { id: LearnerLevel; label: string; shortLabel: string; hint: string }[] = [
+  { id: 'beginner', label: 'Start from Zero', shortLabel: 'Zero', hint: 'basics tutorial beginner crash course fundamentals dsa' },
+  { id: 'intermediate', label: 'Builder', shortLabel: 'Builder', hint: 'build project fullstack api react python docker' },
+  { id: 'advanced', label: 'Senior', shortLabel: 'Senior', hint: 'system design architecture internals distributed llm rag' },
 ];
+
+const LANG_SHORT_MAP: Record<string, string> = {
+  English: 'EN',
+  Hindi: 'HI',
+  Tamil: 'TA',
+  Telugu: 'TE',
+  Bengali: 'BN',
+  Marathi: 'MR',
+  Spanish: 'ES',
+  Portuguese: 'PT',
+  French: 'FR',
+  Japanese: 'JA',
+};
+
+const GOAL_SHORT_MAP: Record<string, string> = {
+  all: 'All Goals',
+  'first-job': 'DSA & Job',
+  'ai-llms': 'AI & Agents',
+  'web-apps': 'Web Apps',
+  'cloud-sys': 'Cloud & Sys',
+};
 
 const FRESH_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -48,8 +71,13 @@ export function QuickStartOnboardingBar({
   records,
   onPlayInModal,
   onSelectLanguageHub,
+  compactTopBar = false,
 }: QuickStartOnboardingBarProps) {
   const [prefs, setPrefs] = useState<UserPreferences>(() => getUserPreferences());
+  const [isExpanded, setIsExpanded] = useState<boolean>(() => {
+    const p = getUserPreferences();
+    return !(p.onboardingCompleted || p.onboardingDismissed);
+  });
 
   useEffect(() => {
     const sync = (evt?: Event) => {
@@ -70,6 +98,10 @@ export function QuickStartOnboardingBar({
     [prefs.level]
   );
 
+  const shortLang = LANG_SHORT_MAP[prefs.language] || prefs.language.slice(0, 2).toUpperCase();
+  const shortGoal = GOAL_SHORT_MAP[activeGoal.id] || activeGoal.label;
+  const compactSummary = `${activeLevel.shortLabel} · ${shortLang} · ${shortGoal}`;
+
   const pickedRecords = useMemo(() => {
     const now = Date.now();
     const seen = new Set<string>();
@@ -77,6 +109,7 @@ export function QuickStartOnboardingBar({
 
     for (const r of [...records, ...INDIAN_REGIONAL_VIDEOS]) {
       if (!r?.videoId || seen.has(r.videoId)) continue;
+      if (!isDeveloperContent(r.title, r.channel, r.tags)) continue;
       seen.add(r.videoId);
       combined.push(r);
     }
@@ -128,31 +161,43 @@ export function QuickStartOnboardingBar({
     setPrefs(next);
   };
 
-  if (prefs.onboardingDismissed) {
+  if (compactTopBar && !isExpanded) {
+    return (
+      <button
+        type="button"
+        onClick={() => setIsExpanded(true)}
+        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50 text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer shrink-0"
+        title="Expand 10-Second Learning Setup"
+      >
+        <SlidersHorizontal size={12} strokeWidth={1.75} className="text-[#0D99FF]" />
+        <span>{compactSummary}</span>
+        <ChevronDown size={12} className="text-zinc-400" />
+      </button>
+    );
+  }
+
+  if (!isExpanded || prefs.onboardingDismissed) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C]">
         <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
           <span className="inline-flex items-center gap-1.5 font-medium text-zinc-900 dark:text-zinc-100">
             <SlidersHorizontal size={13} strokeWidth={1.75} className="text-[#0D99FF]" />
-            <span>Learning Profile</span>
+            <span>Learning Setup</span>
           </span>
-          <span className="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-[11px] font-medium">
-            {activeLevel.label}
-          </span>
-          <span className="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-[11px] font-medium">
-            {prefs.language}
-          </span>
-          <span className="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-[11px] font-medium">
-            {activeGoal.label}
+          <span className="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-[11px] font-mono font-medium">
+            {compactSummary}
           </span>
         </div>
 
         <button
           type="button"
-          onClick={() => handlePatch({ onboardingDismissed: false })}
+          onClick={() => {
+            handlePatch({ onboardingDismissed: false });
+            setIsExpanded(true);
+          }}
           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-zinc-100 dark:bg-[#202026] hover:border-[#0D99FF]/50 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-white/[0.08] transition-colors cursor-pointer"
         >
-          <span>Customize & Picks</span>
+          <span>Edit Setup</span>
           <ChevronDown size={12} />
         </button>
       </div>
@@ -178,9 +223,12 @@ export function QuickStartOnboardingBar({
 
         <button
           type="button"
-          onClick={() => handlePatch({ onboardingDismissed: true, onboardingCompleted: true })}
+          onClick={() => {
+            handlePatch({ onboardingDismissed: true, onboardingCompleted: true });
+            setIsExpanded(false);
+          }}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-zinc-600 dark:text-zinc-300 bg-zinc-100 dark:bg-[#202026] hover:bg-zinc-200 dark:hover:bg-[#2A2A32] border border-zinc-200 dark:border-white/[0.08] transition-colors cursor-pointer"
-          title="Collapse into toolbar chip"
+          title="Collapse into compact filter pill"
         >
           <Check size={11} className="text-[#10B981]" />
           <span>Done</span>
@@ -317,7 +365,7 @@ export function QuickStartOnboardingBar({
                     {fresh ? 'Fresh Today' : 'Picked for You'}
                   </span>
 
-                  {rec.duration ? (
+                  {rec.duration && rec.duration > 0 ? (
                     <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
                       <Clock size={10} />
                       {formatDuration(rec.duration)}
