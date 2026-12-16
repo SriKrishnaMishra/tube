@@ -1,4 +1,4 @@
-name: Build Standalone Android APK
+name: Build Native DevTube Android App (APK & AAB)
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  build-apk:
+  build-android:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -21,214 +21,86 @@ jobs:
           node-version: '20'
           cache: 'npm'
 
-      - name: Setup Java 17 (Capacitor 6 Requirement)
+      - name: Refresh Bundled Catalog Seed JSON
+        run: |
+          npm ci --ignore-scripts
+          node scripts/export_android_seed.mjs
+
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Cache Gradle Packages & Wrapper
-        uses: actions/cache@v4
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('package-lock.json', '.github/workflows/build-apk.yml') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
+          gradle-version: '8.9'
 
-      - name: Install Dependencies & Build Web App
+      - name: Decode Optional Firebase google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          npm ci
-          npm run build
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 --decode > mobile-android/app/google-services.json
+            echo "Decoded google-services.json for FCM push support."
+          else
+            echo "GOOGLE_SERVICES_JSON_BASE64 not set — building without google-services plugin."
+          fi
 
-      - name: Install Capacitor 6, Generate Android Project & Configure Deep-Link Intents
-        run: |
-          npm install --no-save @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0
-          npx cap add android
-          npx cap sync android
-          python3 - <<'EOF'
-          import xml.etree.ElementTree as ET
-          from pathlib import Path
-
-          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
-          ANDROID_NS = "http://schemas.android.com/apk/res/android"
-          ET.register_namespace("android", ANDROID_NS)
-
-          tree = ET.parse(manifest_path)
-          root = tree.getroot()
-          existing_perms = {
-              el.get(f"{{{ANDROID_NS}}}name")
-              for el in root.findall("uses-permission")
-          }
-          if "android.permission.POST_NOTIFICATIONS" not in existing_perms:
-              ET.SubElement(
-                  root,
-                  "uses-permission",
-                  {f"{{{ANDROID_NS}}}name": "android.permission.POST_NOTIFICATIONS"},
-              )
-          app = root.find("application")
-          if app is None:
-              raise RuntimeError("Missing <application> element in AndroidManifest.xml")
-
-          main_activity = None
-          for activity in app.findall("activity"):
-              name = activity.get(f"{{{ANDROID_NS}}}name", "")
-              if name.endswith("MainActivity"):
-                  main_activity = activity
-                  break
-
-          if main_activity is None:
-              raise RuntimeError("Missing MainActivity in AndroidManifest.xml")
-
-          def has_intent_action(activity, action_name):
-              for intent_filter in activity.findall("intent-filter"):
-                  for action in intent_filter.findall("action"):
-                      if action.get(f"{{{ANDROID_NS}}}name") == action_name:
-                          return True
-              return False
-
-          if not has_intent_action(main_activity, "android.intent.action.VIEW"):
-              portal_filter = ET.SubElement(
-                  main_activity,
-                  "intent-filter",
-                  {f"{{{ANDROID_NS}}}autoVerify": "true"},
-              )
-              ET.SubElement(portal_filter, "action", {f"{{{ANDROID_NS}}}name": "android.intent.action.VIEW"})
-              ET.SubElement(portal_filter, "category", {f"{{{ANDROID_NS}}}name": "android.intent.category.DEFAULT"})
-              ET.SubElement(portal_filter, "category", {f"{{{ANDROID_NS}}}name": "android.intent.category.BROWSABLE"})
-              ET.SubElement(
-                  portal_filter,
-                  "data",
-                  {
-                      f"{{{ANDROID_NS}}}scheme": "https",
-                      f"{{{ANDROID_NS}}}host": "tubec.netlify.app",
-                  },
-              )
-
-              youtube_filter = ET.SubElement(main_activity, "intent-filter")
-              ET.SubElement(youtube_filter, "action", {f"{{{ANDROID_NS}}}name": "android.intent.action.VIEW"})
-              ET.SubElement(youtube_filter, "category", {f"{{{ANDROID_NS}}}name": "android.intent.category.DEFAULT"})
-              ET.SubElement(youtube_filter, "category", {f"{{{ANDROID_NS}}}name": "android.intent.category.BROWSABLE"})
-              ET.SubElement(youtube_filter, "data", {f"{{{ANDROID_NS}}}scheme": "https"})
-              ET.SubElement(youtube_filter, "data", {f"{{{ANDROID_NS}}}scheme": "http"})
-              for host in ("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"):
-                  ET.SubElement(youtube_filter, "data", {f"{{{ANDROID_NS}}}host": host})
-
-              devtube_scheme_filter = ET.SubElement(
-                  main_activity,
-                  "intent-filter",
-                  {f"{{{ANDROID_NS}}}autoVerify": "true"},
-              )
-              ET.SubElement(devtube_scheme_filter, "action", {f"{{{ANDROID_NS}}}name": "android.intent.action.VIEW"})
-              ET.SubElement(devtube_scheme_filter, "category", {f"{{{ANDROID_NS}}}name": "android.intent.category.DEFAULT"})
-              ET.SubElement(devtube_scheme_filter, "category", {f"{{{ANDROID_NS}}}name": "android.intent.category.BROWSABLE"})
-              for host in ("room", "watch"):
-                  ET.SubElement(devtube_scheme_filter, "data", {f"{{{ANDROID_NS}}}scheme": "devtube", f"{{{ANDROID_NS}}}host": host})
-
-          if not has_intent_action(main_activity, "android.intent.action.SEND"):
-              send_filter = ET.SubElement(main_activity, "intent-filter")
-              ET.SubElement(send_filter, "action", {f"{{{ANDROID_NS}}}name": "android.intent.action.SEND"})
-              ET.SubElement(send_filter, "category", {f"{{{ANDROID_NS}}}name": "android.intent.category.DEFAULT"})
-              ET.SubElement(send_filter, "data", {f"{{{ANDROID_NS}}}mimeType": "text/plain"})
-
-          ET.indent(tree, space="    ")
-          tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
-          print("Configured AndroidManifest.xml with VIEW and SEND intent filters.")
-          EOF
-
-      - name: Build Android APK (Signed Release or Debug Fallback)
-        id: build_apk
-        working-directory: android
+      - name: Build Native Android APK & Play Store AAB
+        id: build_android
+        working-directory: mobile-android
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
-          chmod +x gradlew
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASS" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASS" ]; then
-            echo "Release signing secrets detected — configuring release keystore and running assembleRelease."
-            trap 'rm -f app/release-keystore.jks' EXIT
+            echo "Release signing secrets detected — building signed Release APK + Play Store AAB."
+            trap 'rm -f app/release-keystore.jks app/google-services.json' EXIT
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > app/release-keystore.jks
             chmod 600 app/release-keystore.jks
 
-            python3 - <<'PYEOF'
-          import re
-          from pathlib import Path
-
-          gradle_path = Path("app/build.gradle")
-          content = gradle_path.read_text(encoding="utf-8")
-
-          if "signingConfigs" not in content:
-              signing_block = """    signingConfigs {
-                  release {
-                      storeFile file("release-keystore.jks")
-                      storePassword System.getenv("ANDROID_KEYSTORE_PASS")
-                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
-                      keyPassword System.getenv("ANDROID_KEY_PASS")
-                  }
-              }"""
-              content, count = re.subn(
-                  r"(^\s*android\s*\{)",
-                  r"\1\n" + signing_block,
-                  content,
-                  count=1,
-                  flags=re.MULTILINE,
-              )
-              if count != 1:
-                  raise RuntimeError("Failed to inject signingConfigs.release into app/build.gradle")
-
-          if "signingConfig signingConfigs.release" not in content:
-              content, count = re.subn(
-                  r"(buildTypes\s*\{\s*release\s*\{)",
-                  r"\1\n            signingConfig signingConfigs.release",
-                  content,
-                  count=1,
-              )
-              if count != 1:
-                  raise RuntimeError("Failed to wire signingConfig signingConfigs.release into buildTypes.release")
-
-          gradle_path.write_text(content, encoding="utf-8")
-          print("Injected release signing configuration into android/app/build.gradle.")
-          PYEOF
-
-            ./gradlew assembleRelease --no-daemon --stacktrace
-            if [ ! -f "app/build/outputs/apk/release/app-release.apk" ]; then
-              echo "::error::Signed release APK missing at android/app/build/outputs/apk/release/app-release.apk"
-              exit 1
-            fi
-            echo "apk_path=android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_OUTPUT"
+            gradle assembleRelease bundleRelease --no-daemon --stacktrace
+            echo "apk_path=mobile-android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_OUTPUT"
+            echo "aab_path=mobile-android/app/build/outputs/bundle/release/app-release.aab" >> "$GITHUB_OUTPUT"
             echo "build_type=release" >> "$GITHUB_OUTPUT"
           else
-            echo "Android release signing secrets not set — falling back to assembleDebug."
-            ./gradlew assembleDebug --no-daemon --stacktrace
-            echo "apk_path=android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets not set — building Debug APK + Debug AAB."
+            gradle assembleDebug bundleDebug --no-daemon --stacktrace
+            echo "apk_path=mobile-android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_OUTPUT"
+            echo "aab_path=mobile-android/app/build/outputs/bundle/debug/app-debug.aab" >> "$GITHUB_OUTPUT"
             echo "build_type=debug" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Upload DevTube Android APK Artifact
+      - name: Upload DevTube Android Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DevTube-Android-APK
-          path: ${{ steps.build_apk.outputs.apk_path }}
+          name: DevTube-Native-Android
+          path: |
+            ${{ steps.build_android.outputs.apk_path }}
+            ${{ steps.build_android.outputs.aab_path }}
           retention-days: 90
 
-      - name: Publish Public APK to GitHub Releases
+      - name: Publish APK & AAB to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APK_PATH: ${{ steps.build_apk.outputs.apk_path }}
-          BUILD_TYPE: ${{ steps.build_apk.outputs.build_type }}
+          APK_PATH: ${{ steps.build_android.outputs.apk_path }}
+          AAB_PATH: ${{ steps.build_android.outputs.aab_path }}
+          BUILD_TYPE: ${{ steps.build_android.outputs.build_type }}
         run: |
           cp "$APK_PATH" DevTube.apk
+          cp "$AAB_PATH" DevTube.aab
           if [ "$BUILD_TYPE" = "release" ]; then
-            NOTES="Signed Release Android APK for DevTube — includes YouTube Share & deep-link intents and works 24/7 offline or online."
+            NOTES="Signed Native Kotlin + Jetpack Compose DevTube Android Release (APK + Play Store AAB) — includes Picture-in-Picture, background MediaSession audio, Room offline cache, Co-Watch rooms, Groq AI, and real-time SSE/FCM sync."
           else
-            NOTES="Standalone Debug Android APK for DevTube (configure ANDROID_KEYSTORE_* secrets for signed release builds) — includes YouTube Share & deep-link intents."
+            NOTES="Native Kotlin + Jetpack Compose DevTube Android Build (Debug APK + AAB; configure ANDROID_KEYSTORE_* secrets for Play Store release signing)."
           fi
           if gh release view v1.0-apk >/dev/null 2>&1; then
-            gh release upload v1.0-apk DevTube.apk --clobber
+            gh release upload v1.0-apk DevTube.apk DevTube.aab --clobber
             gh release edit v1.0-apk --notes "$NOTES"
           else
-            gh release create v1.0-apk DevTube.apk --title "DevTube Android APK" --notes "$NOTES" --latest
+            gh release create v1.0-apk DevTube.apk DevTube.aab --title "DevTube Native Android App" --notes "$NOTES" --latest
           fi
