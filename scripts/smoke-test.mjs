@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import handler from '../netlify/functions/api.mjs';
+import vercelHandler from '../api/index.mjs';
 import worker from '../cloudflare/worker.js';
 import ogVideoHandler from '../netlify/edge-functions/og-video.js';
 import { injectVideoMetaIntoHtml } from '../shared/agentCatalog.mjs';
-import { parseIso8601Duration, parseDurationAny, isDeveloperFeedItem, inferFeedDomain, parseYouTubeAtomXml, isShortFeedVideo, resolveChannelUploadsPlaylistId } from '../shared/youtubeLiveFeed.mjs';
+import { parseIso8601Duration, parseDurationAny, isDeveloperFeedItem, inferFeedDomain, parseYouTubeAtomXml, isShortFeedVideo, resolveChannelUploadsPlaylistId, parseYouTubeChannelInput, fetchSingleChannelLiveUploads } from '../shared/youtubeLiveFeed.mjs';
 
 test('Netlify API health endpoint returns online', async () => {
   const res = await handler(new Request('https://tubec.netlify.app/api/health'));
@@ -987,4 +990,310 @@ test('Netlify & Cloudflare /api/rooms/sync enforces monotonic sequence and /api/
   const staleData = await staleRes.json();
   assert.equal(staleData.ignoredStale, true);
   assert.equal(staleData.room.sequence, 10);
+});
+
+test('shared/youtubeLiveFeed.mjs, Netlify, and Cloudflare /api/channel/resolve handle /user/, /c/, /channel/UC..., and /@handle paths cleanly', async () => {
+  const cases = [
+    {
+      label: '/user/<name>',
+      inputs: ['https://www.youtube.com/user/krishnaik06', '/user/krishnaik06'],
+      expectedPath: '/user/krishnaik06',
+      expectedChannelId: '',
+      expectedHandleLabel: '',
+      channelTitle: 'Krish Naik',
+      channelIdInHtml: 'UC_x5XG1OV2P6uZZ5FSM9Ttw',
+      vanityUrl: 'https://www.youtube.com/@krishnaik06',
+      videoId: 'usrVid12345',
+      videoTitle: 'Agentic AI with LangGraph Masterclass',
+    },
+    {
+      label: '/c/<name>',
+      inputs: ['https://www.youtube.com/c/Freecodecamp/featured', '/c/Freecodecamp'],
+      expectedPath: '/c/Freecodecamp',
+      expectedChannelId: '',
+      expectedHandleLabel: '',
+      channelTitle: 'freeCodeCamp.org',
+      channelIdInHtml: 'UC8butISFwT-Wl7EV0hUK0BQ',
+      vanityUrl: 'https://www.youtube.com/@freecodecamp',
+      videoId: 'cVid1234567',
+      videoTitle: 'Full Stack TypeScript & React Course',
+    },
+    {
+      label: '/channel/UC...',
+      inputs: ['https://www.youtube.com/channel/UC8butISFwT-Wl7EV0hUK0BQ', '/channel/UC8butISFwT-Wl7EV0hUK0BQ'],
+      expectedPath: '/channel/UC8butISFwT-Wl7EV0hUK0BQ',
+      expectedChannelId: 'UC8butISFwT-Wl7EV0hUK0BQ',
+      expectedHandleLabel: '',
+      channelTitle: 'freeCodeCamp.org',
+      channelIdInHtml: 'UC8butISFwT-Wl7EV0hUK0BQ',
+      vanityUrl: 'https://www.youtube.com/@freecodecamp',
+      videoId: 'chVid123456',
+      videoTitle: 'PostgreSQL Database Internals Course',
+    },
+    {
+      label: '/@<handle>',
+      inputs: ['https://www.youtube.com/@AndrejKarpathy', '/@AndrejKarpathy'],
+      expectedPath: '/@AndrejKarpathy',
+      expectedChannelId: '',
+      expectedHandleLabel: '@AndrejKarpathy',
+      channelTitle: 'Andrej Karpathy',
+      channelIdInHtml: 'UCXUPKJO5MZQN11PqgIvyuvQ',
+      vanityUrl: 'https://www.youtube.com/@AndrejKarpathy',
+      videoId: 'hdlVid12345',
+      videoTitle: 'Let us build GPT from scratch in Python',
+    },
+  ];
+
+  // 1. Unit assertions on parseYouTubeChannelInput
+  for (const c of cases) {
+    for (const rawInput of c.inputs) {
+      const parsed = parseYouTubeChannelInput(rawInput);
+      assert.equal(parsed.isPlaylist, false, `${c.label} (${rawInput}) should not be playlist`);
+      assert.equal(parsed.channelPath, c.expectedPath, `${c.label} (${rawInput}) channelPath mismatch`);
+      assert.equal(parsed.channelId, c.expectedChannelId, `${c.label} (${rawInput}) channelId mismatch`);
+      assert.equal(parsed.handleLabel, c.expectedHandleLabel, `${c.label} (${rawInput}) handleLabel mismatch`);
+    }
+  }
+
+  // 2. Mock fetch for fetchSingleChannelLiveUploads + Netlify /api/channel/resolve + Cloudflare /api/channel/resolve
+  const buildChannelHtml = (c) => {
+    const ytData = {
+      metadata: {
+        channelMetadataRenderer: {
+          title: c.channelTitle,
+          externalId: c.channelIdInHtml,
+          vanityChannelUrl: c.vanityUrl,
+          avatar: { thumbnails: [{ url: 'https://yt3.googleusercontent.com/avatar.jpg' }] },
+        },
+      },
+      contents: {
+        twoColumnBrowseResultsRenderer: {
+          tabs: [
+            {
+              tabRenderer: {
+                content: {
+                  richGridRenderer: {
+                    contents: [
+                      {
+                        richItemRenderer: {
+                          content: {
+                            videoRenderer: {
+                              videoId: c.videoId,
+                              title: { runs: [{ text: c.videoTitle }] },
+                              lengthText: { simpleText: '18:30' },
+                              publishedTimeText: { simpleText: '2 days ago' },
+                              viewCountText: { simpleText: '42K views' },
+                            },
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+    };
+    return `<!doctype html><html><script>var ytInitialData = ${JSON.stringify(ytData)};</script></html>`;
+  };
+
+  const requestedUrls = [];
+  const mockFetch = async (url) => {
+    const str = String(url);
+    requestedUrls.push(str);
+
+    // For /channel/UC... RSS probe, return 404 here so we also exercise HTML /channel/UC.../videos resolution cleanly
+    if (str.includes('/feeds/videos.xml')) {
+      return new Response('', { status: 404 });
+    }
+    const matched = cases.find((c) => str === `https://www.youtube.com${c.expectedPath}/videos`);
+    if (matched) {
+      return new Response(buildChannelHtml(matched), {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    }
+    return new Response('Not Found', { status: 404 });
+  };
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = mockFetch;
+
+  try {
+    // Shared module: fetchSingleChannelLiveUploads
+    for (const c of cases) {
+      for (const rawInput of c.inputs) {
+        requestedUrls.length = 0;
+        const uploads = await fetchSingleChannelLiveUploads(rawInput, { fetchImpl: mockFetch });
+        assert.ok(
+          requestedUrls.includes(`https://www.youtube.com${c.expectedPath}/videos`),
+          `fetchSingleChannelLiveUploads should request ${c.expectedPath}/videos for ${rawInput}`
+        );
+        assert.equal(uploads.length, 1, `Expected 1 upload for ${rawInput}`);
+        assert.equal(uploads[0].videoId, c.videoId);
+        assert.equal(uploads[0].title, c.videoTitle);
+        assert.equal(uploads[0].channel, c.channelTitle);
+        assert.equal(uploads[0].duration, 1110);
+      }
+    }
+
+    // Netlify & Cloudflare /api/channel/resolve
+    const endpoints = [
+      { name: 'Netlify', invoke: (req) => handler(req) },
+      { name: 'Cloudflare', invoke: (req) => worker.fetch(req, {}, {}) },
+    ];
+
+    for (const ep of endpoints) {
+      const missingRes = await ep.invoke(new Request('https://tubec.netlify.app/api/channel/resolve'));
+      assert.equal(missingRes.status, 400);
+      const missingJson = await missingRes.json();
+      assert.equal(missingJson.success, false);
+
+      for (const c of cases) {
+        for (const rawInput of c.inputs) {
+          requestedUrls.length = 0;
+          const res = await ep.invoke(
+            new Request(`https://tubec.netlify.app/api/channel/resolve?q=${encodeURIComponent(rawInput)}`)
+          );
+          assert.equal(res.status, 200, `${ep.name} failed for ${rawInput}`);
+          const data = await res.json();
+          assert.ok(
+            requestedUrls.includes(`https://www.youtube.com${c.expectedPath}/videos`),
+            `${ep.name} should fetch https://www.youtube.com${c.expectedPath}/videos for ${rawInput}, got ${JSON.stringify(requestedUrls)}`
+          );
+          assert.equal(data.success, true, `${ep.name} success=false for ${rawInput}`);
+          assert.equal(data.channelName, c.channelTitle);
+          assert.equal(data.total, 1);
+          assert.equal(data.videos[0].videoId, c.videoId);
+          assert.equal(data.videos[0].title, c.videoTitle);
+          assert.equal(data.videos[0].duration, 1110);
+          if (ep.name === 'Netlify') {
+            assert.equal(data.channelUrl, `https://www.youtube.com${c.expectedPath}`);
+          }
+        }
+      }
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('Awesome channels catalog (Part 1, Part 2, and merged curatedChannels) has >= 180 channels, zero duplicate IDs, and valid taxonomy domains/subcategoryIds', async () => {
+  const esbuild = await import('esbuild');
+  const os = await import('node:os');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'devtube-catalog-test-'));
+  const entryCode = `
+    export * from ${JSON.stringify(path.resolve('src/taxonomy.ts'))};
+    export * from ${JSON.stringify(path.resolve('src/data/awesomeChannelsPart1.ts'))};
+    export * from ${JSON.stringify(path.resolve('src/data/awesomeChannelsPart2.ts'))};
+    export * from ${JSON.stringify(path.resolve('src/components/curatedChannels.ts'))};
+  `;
+  const entryPath = path.join(tmpDir, 'entry.ts');
+  const outPath = path.join(tmpDir, 'bundle.mjs');
+  fs.writeFileSync(entryPath, entryCode, 'utf8');
+
+  try {
+    await esbuild.build({
+      entryPoints: [entryPath],
+      bundle: true,
+      format: 'esm',
+      platform: 'browser',
+      outfile: outPath,
+      logLevel: 'silent',
+    });
+    const mod = await import(pathToFileURL(outPath).href);
+
+    assert.equal(mod.DOMAINS.length, 8);
+    assert.equal(mod.SUBCATEGORIES.length, 57);
+
+    const validDomains = new Set(mod.DOMAINS.map((d) => d.name));
+    const subById = new Map(mod.SUBCATEGORIES.map((s) => [s.id, s]));
+
+    const combinedAwesomeCount = mod.AWESOME_CHANNELS_PART1.length + mod.AWESOME_CHANNELS_PART2.length;
+    assert.ok(
+      combinedAwesomeCount >= 180,
+      `Expected combined awesome channel seeds >= 180, got ${combinedAwesomeCount}`
+    );
+    assert.ok(
+      mod.DEFAULT_CURATED_CHANNELS.length >= 180,
+      `Expected DEFAULT_CURATED_CHANNELS.length >= 180, got ${mod.DEFAULT_CURATED_CHANNELS.length}`
+    );
+
+    const validateList = (label, list) => {
+      const seenIds = new Set();
+      for (const ch of list) {
+        assert.ok(ch.id && typeof ch.id === 'string', `${label}: channel missing string id`);
+        assert.equal(seenIds.has(ch.id), false, `${label}: duplicate channel id "${ch.id}"`);
+        seenIds.add(ch.id);
+
+        assert.ok(
+          validDomains.has(ch.domain),
+          `${label}: channel "${ch.id}" has invalid domain "${ch.domain}"`
+        );
+        const sub = subById.get(ch.subcategoryId);
+        assert.ok(
+          sub,
+          `${label}: channel "${ch.id}" has unknown subcategoryId ${ch.subcategoryId}`
+        );
+        assert.equal(
+          sub.domainName,
+          ch.domain,
+          `${label}: channel "${ch.id}" domain "${ch.domain}" does not match subcategoryId ${ch.subcategoryId} domain "${sub.domainName}"`
+        );
+      }
+    };
+
+    validateList('AWESOME_CHANNELS_PART1', mod.AWESOME_CHANNELS_PART1);
+    validateList('AWESOME_CHANNELS_PART2', mod.AWESOME_CHANNELS_PART2);
+    validateList('DEFAULT_CURATED_CHANNELS', mod.DEFAULT_CURATED_CHANNELS);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Vercel serverless API adapter and vercel.json route /api/* and /sitemap.xml cleanly', async () => {
+  const vercelJson = JSON.parse(fs.readFileSync(path.resolve('vercel.json'), 'utf8'));
+  assert.equal(vercelJson.outputDirectory, 'dist');
+  assert.ok(Array.isArray(vercelJson.rewrites) && vercelJson.rewrites.length >= 3);
+
+  const invokeVercel = (urlPath, method = 'GET') =>
+    new Promise((resolve) => {
+      const headersOut = {};
+      const res = {
+        statusCode: 200,
+        setHeader(k, v) {
+          headersOut[k.toLowerCase()] = v;
+        },
+        end(buf) {
+          resolve({
+            status: res.statusCode,
+            headers: headersOut,
+            body: Buffer.isBuffer(buf) ? buf.toString('utf8') : String(buf || ''),
+          });
+        },
+      };
+      const req = {
+        method,
+        url: urlPath,
+        headers: { host: 'devtube.vercel.app', 'x-forwarded-proto': 'https' },
+        on() {},
+      };
+      void vercelHandler(req, res);
+    });
+
+  const health = await invokeVercel('/api/index?__path=/api/health');
+  assert.equal(health.status, 200);
+  const healthJson = JSON.parse(health.body);
+  assert.equal(healthJson.status, 'online');
+
+  const sitemap = await invokeVercel('/api/index?__path=/sitemap.xml');
+  assert.equal(sitemap.status, 200);
+  assert.match(sitemap.body, /<urlset/);
+  assert.match(sitemap.body, /https:\/\/devtube\.vercel\.app\//);
 });

@@ -93,6 +93,9 @@ export interface TrackedChannel {
   id: string;
   name: string;
   handle?: string;
+  channelUrl?: string;
+  youtubeChannelId?: string;
+  section?: string;
   avatarUrl?: string;
   domain?: string;
   category?: string;

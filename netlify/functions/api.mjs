@@ -49,8 +49,15 @@ function recordEvent(method, path, status, summary) {
   ].slice(0, 40);
 }
 
+const RUNTIME_PLATFORM = process.env.VERCEL ? 'vercel' : 'netlify';
+const RUNTIME_SERVICE_LABEL = process.env.VERCEL ? 'Vercel' : 'Netlify';
+
 async function resolveLiveVersion(origin) {
-  const fallbackId = process.env.DEPLOY_ID || process.env.COMMIT_REF || 'netlify-live';
+  const fallbackId =
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    process.env.DEPLOY_ID ||
+    process.env.COMMIT_REF ||
+    `${RUNTIME_PLATFORM}-live`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 1200);
   try {
@@ -81,16 +88,16 @@ async function sseSnapshotResponse(streamPath, origin) {
   const isNotifications = streamPath === '/api/notifications/stream';
   const isEvents = streamPath === '/api/events/stream';
   const message = isNotifications
-    ? 'Connected to DevTube Netlify Serverless Notification Stream'
+    ? `Connected to DevTube ${RUNTIME_SERVICE_LABEL} Serverless Notification Stream`
     : isEvents
-    ? 'Subscribed to DevTube Netlify Serverless API Events'
-    : 'Connected to DevTube Netlify Serverless Live Sync';
+    ? `Subscribed to DevTube ${RUNTIME_SERVICE_LABEL} Serverless API Events`
+    : `Connected to DevTube ${RUNTIME_SERVICE_LABEL} Serverless Live Sync`;
 
   const chunks = [
     'retry: 45000\n\n',
     `event: connected\ndata: ${JSON.stringify({
       message,
-      platform: 'netlify',
+      platform: RUNTIME_PLATFORM,
       mode: 'lightweight-sse',
       stream: streamPath,
       version,
@@ -316,11 +323,11 @@ export default async function handler(request) {
     const version = await resolveLiveVersion(url.origin);
     return jsonResponse({
       status: 'online',
-      platform: 'netlify',
+      platform: RUNTIME_PLATFORM,
       sseSupported: false,
       lightweightSse: true,
       sseMode: 'snapshot',
-      service: 'DevTube Netlify Serverless API',
+      service: `DevTube ${RUNTIME_SERVICE_LABEL} Serverless API`,
       buildId: version.buildId,
       liveSig: version.liveSig,
       buildTime: version.buildTime,
@@ -691,11 +698,11 @@ export default async function handler(request) {
     };
 
     let channelPath = '';
-    const urlHandleMatch = rawQ.match(/youtube\.com\/((?:@[^/?#]+)|(?:channel\/[^/?#]+)|(?:c\/[^/?#]+))/i);
+    const urlHandleMatch = rawQ.match(
+      /(?:youtube\.com\/|^\/?)((?:@[^/?#]+)|(?:channel\/[^/?#]+)|(?:c\/[^/?#]+)|(?:user\/[^/?#]+))/i
+    );
     if (urlHandleMatch) {
-      channelPath = `/${urlHandleMatch[1]}`;
-    } else if (rawQ.startsWith('@')) {
-      channelPath = `/${rawQ.split(/[/?#]/)[0]}`;
+      channelPath = `/${urlHandleMatch[1].replace(/^(channel|c|user)\//i, (_, p) => `${p.toLowerCase()}/`)}`;
     } else if (/^UC[a-zA-Z0-9_-]{20,}$/.test(rawQ)) {
       channelPath = `/channel/${rawQ}`;
     } else {
@@ -706,7 +713,7 @@ export default async function handler(request) {
         });
         if (sRes.ok) {
           const sHtml = await sRes.text();
-          const baseMatch = sHtml.match(/"canonicalBaseUrl":"(\/@[^"\\]+|\/channel\/UC[^"\\]+)"/);
+          const baseMatch = sHtml.match(/"canonicalBaseUrl":"(\/@[^"\\]+|\/channel\/UC[^"\\]+|\/c\/[^"\\]+|\/user\/[^"\\]+)"/);
           if (baseMatch) channelPath = baseMatch[1];
         }
       } catch {}

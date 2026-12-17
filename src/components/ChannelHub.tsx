@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Tv,
   Plus,
@@ -33,6 +33,8 @@ import {
   ArrowLeft,
   SlidersHorizontal,
   Map as MapIcon,
+  BookOpen,
+  ExternalLink,
 } from 'lucide-react';
 import { ContentRecord, TrackedChannel, ChannelPlaylist } from '../types';
 import { getAffinityCategories } from '../taxonomy';
@@ -44,7 +46,11 @@ import {
   fetchYouTubeChannelVideos,
   fetchVideoDurationsBatch,
 } from '../universalYouTubeSearch';
-import { DEFAULT_CURATED_CHANNELS, DEFAULT_CURATED_PLAYLISTS } from './curatedChannels';
+import {
+  DEFAULT_CURATED_CHANNELS,
+  DEFAULT_CURATED_PLAYLISTS,
+  AWESOME_RESOURCE_WEBSITES,
+} from './curatedChannels';
 import {
   useWatchHistory,
   getWatchProgress,
@@ -195,77 +201,24 @@ function resolveCreatorAvatar(name: string, handle?: string, currentAvatar?: str
 
 // Curated channels and playlists imported from ./curatedChannels
 
-// Generate an authentic default playlist curriculum for any tracked creator
+// Generate an authentic default playlist curriculum only when real catalog videos match this creator
 function createDefaultCreatorPlaylist(
   channelId: string,
   channelName: string,
-  domain: string,
-  category: string,
-  subcategoryId: number,
+  _domain: string,
+  _category: string,
+  _subcategoryId: number,
   allRecords: ContentRecord[]
-): ChannelPlaylist {
+): ChannelPlaylist | null {
   const matchedVids = allRecords.filter((r) =>
     r.channel.toLowerCase().includes(channelName.toLowerCase())
   );
 
-  let playlistVideos: ContentRecord[] = [];
-  if (matchedVids.length > 0) {
-    playlistVideos = matchedVids.slice(0, 8);
-  } else {
-    playlistVideos = [
-      {
-        id: `pl-${channelId}-ep1`,
-        videoId: '1vsmaEfbnoE',
-        url: 'https://www.youtube.com/watch?v=1vsmaEfbnoE',
-        thumbnailUrl: 'https://i.ytimg.com/vi/1vsmaEfbnoE/hqdefault.jpg',
-        title: `${channelName}: Complete Foundation & Architecture Masterclass`,
-        channel: channelName,
-        domain,
-        category,
-        subcategoryId,
-        duration: 21600,
-        timestamp: Date.now() - 2 * 86400000,
-        source: 'search',
-        viewCount: 540000,
-        likes: 42000,
-        tags: [channelName.toLowerCase(), 'course', 'foundation', '17WoOqgXsRM'],
-      },
-      {
-        id: `pl-${channelId}-ep2`,
-        videoId: 'rV3HJ4LEZ7k',
-        url: 'https://www.youtube.com/watch?v=rV3HJ4LEZ7k',
-        thumbnailUrl: 'https://i.ytimg.com/vi/rV3HJ4LEZ7k/hqdefault.jpg',
-        title: `${channelName}: Advanced Systems, Production & Deployment Pipeline`,
-        channel: channelName,
-        domain,
-        category,
-        subcategoryId,
-        duration: 36000,
-        timestamp: Date.now() - 5 * 86400000,
-        source: 'search',
-        viewCount: 390000,
-        likes: 31000,
-        tags: [channelName.toLowerCase(), 'advanced', 'production', 'systems'],
-      },
-      {
-        id: `pl-${channelId}-ep3`,
-        videoId: 'AzYY5InMTA0',
-        url: 'https://www.youtube.com/watch?v=AzYY5InMTA0',
-        thumbnailUrl: 'https://i.ytimg.com/vi/AzYY5InMTA0/hqdefault.jpg',
-        title: `${channelName}: Deep Dive Implementation & Full Hands-On Walkthrough`,
-        channel: channelName,
-        domain,
-        category,
-        subcategoryId,
-        duration: 18000,
-        timestamp: Date.now() - 10 * 86400000,
-        source: 'search',
-        viewCount: 290000,
-        likes: 24000,
-        tags: [channelName.toLowerCase(), 'implementation', 'BfEjDD8mWYg'],
-      },
-    ];
+  if (matchedVids.length === 0) {
+    return null;
   }
+
+  const playlistVideos = matchedVids.slice(0, 8);
 
   return {
     id: `pl-${channelId}-series`,
@@ -275,7 +228,7 @@ function createDefaultCreatorPlaylist(
     description: `Official structured course playlist, video lectures, and technical deep dives from ${channelName}.`,
     playlistId: `PL_${channelName.replace(/[^a-zA-Z0-9]/g, '_')}`,
     playlistUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(channelName + ' playlist')}`,
-    thumbnailUrl: playlistVideos[0]?.thumbnailUrl || 'https://i.ytimg.com/vi/1vsmaEfbnoE/hqdefault.jpg',
+    thumbnailUrl: playlistVideos[0]?.thumbnailUrl || '',
     videoCount: playlistVideos.length,
     videos: playlistVideos,
   };
@@ -294,7 +247,7 @@ export function ChannelHub({
   onReloadCatalog,
   onOpenFlashcards,
   isSyncingLiveChannels = false,
-  channelsTrackedCount = 55,
+  channelsTrackedCount = DEFAULT_CURATED_CHANNELS.length,
   lastLiveSyncAt = null,
   onRefreshLiveChannels,
 }: ChannelHubProps) {
@@ -333,12 +286,16 @@ export function ChannelHub({
           if (existingIdx === -1) {
             parsed.push(defChan);
           } else {
-            // Keep updated verified avatar and handle
+            // Keep updated verified avatar, handle, and Awesome metadata
             parsed[existingIdx] = {
               ...defChan,
               ...parsed[existingIdx],
               avatarUrl: defChan.avatarUrl,
               handle: defChan.handle,
+              channelUrl: parsed[existingIdx].channelUrl || defChan.channelUrl,
+              youtubeChannelId: parsed[existingIdx].youtubeChannelId || defChan.youtubeChannelId,
+              section: parsed[existingIdx].section || defChan.section,
+              playlistUrl: parsed[existingIdx].playlistUrl || defChan.playlistUrl,
             };
           }
         });
@@ -370,6 +327,9 @@ export function ChannelHub({
   const [lastImportedSeries, setLastImportedSeries] = useState<ChannelPlaylist | null>(null);
   const [showAllGrid, setShowAllGrid] = useState(false);
   const [selectedDomainFilter, setSelectedDomainFilter] = useState<string>('All');
+  const [selectedSectionFilter, setSelectedSectionFilter] = useState<string>('All');
+  const [showAwesomeResources, setShowAwesomeResources] = useState(false);
+  const autoSyncedStudioChannelsRef = useRef<Set<string>>(new Set());
   const [followedChannelIds, setFollowedChannelIds] = useState<string[]>(() => getFollowedChannelIds());
   const [queuedVideoIds, setQueuedVideoIds] = useState<Set<string>>(
     () => new Set(getStudyQueue().items.map((it) => it.videoId))
@@ -782,7 +742,7 @@ export function ChannelHub({
     return allCombinedRecords.filter((r) => isShortVideo(r)).slice(0, 18);
   }, [allCombinedRecords]);
 
-  // Available domain & community filters derived from channels
+  // Available domain, section & community filters derived from channels
   const domainFilters = useMemo(() => {
     const domains = new Set<string>(['All', 'Bharat Hubs', 'Following', 'Global', 'Shorts']);
     channels.forEach((c) => {
@@ -791,7 +751,15 @@ export function ChannelHub({
     return Array.from(domains);
   }, [channels]);
 
-  // Filter channels according to domain/region pill + live search query
+  const awesomeSections = useMemo(() => {
+    const sections = new Set<string>();
+    channels.forEach((c) => {
+      if (c.section) sections.add(c.section);
+    });
+    return Array.from(sections);
+  }, [channels]);
+
+  // Filter channels according to domain/region pill, Awesome section & live search query
   const filteredChannels = useMemo(() => {
     return channels.filter((c) => {
       let matchesDomain = selectedDomainFilter === 'All' || c.domain === selectedDomainFilter;
@@ -809,6 +777,7 @@ export function ChannelHub({
           );
       }
       if (!matchesDomain) return false;
+      if (selectedSectionFilter !== 'All' && c.section !== selectedSectionFilter) return false;
       if (!creatorSearchQuery.trim()) return true;
       const q = creatorSearchQuery.toLowerCase().trim();
       return (
@@ -816,10 +785,11 @@ export function ChannelHub({
         (c.handle && c.handle.toLowerCase().includes(q)) ||
         (c.domain && c.domain.toLowerCase().includes(q)) ||
         (c.category && c.category.toLowerCase().includes(q)) ||
+        (c.section && c.section.toLowerCase().includes(q)) ||
         (c.tags && c.tags.some((t) => t.toLowerCase().includes(q)))
       );
     });
-  }, [channels, creatorSearchQuery, selectedDomainFilter, followedChannelIds]);
+  }, [channels, creatorSearchQuery, selectedDomainFilter, selectedSectionFilter, followedChannelIds]);
 
   // Direct 1-click tracking for any YouTube creator name
   const handleTrackDirectCreator = (creatorNameOrQuery: string) => {
@@ -871,6 +841,9 @@ export function ChannelHub({
       id: channelId,
       name: cleanName,
       handle,
+      channelUrl: matchedMeta?.channelUrl,
+      youtubeChannelId: matchedMeta?.youtubeChannelId,
+      section: matchedMeta?.section,
       avatarUrl: realAvatar,
       domain,
       category,
@@ -892,10 +865,12 @@ export function ChannelHub({
     );
 
     setChannels((prev) => [newChan, ...prev]);
-    setAllPlaylists((prev) => ({
-      ...prev,
-      [channelId]: [autoPlaylist],
-    }));
+    if (autoPlaylist) {
+      setAllPlaylists((prev) => ({
+        ...prev,
+        [channelId]: [autoPlaylist],
+      }));
+    }
     setSelectedChannelId(channelId);
     setSelectedPlaylistId('all');
     setActiveTab('playlists');
@@ -914,7 +889,8 @@ export function ChannelHub({
         c.id.toLowerCase() === raw ||
         c.name.toLowerCase() === raw ||
         c.name.toLowerCase().replace(/[^a-z0-9]/g, '') === rawClean.replace(/[^a-z0-9]/g, '') ||
-        (c.handle && c.handle.toLowerCase().replace(/^@+/, '') === rawClean)
+        (c.handle && c.handle.toLowerCase().replace(/^@+/, '') === rawClean) ||
+        (c.youtubeChannelId && c.youtubeChannelId.toLowerCase() === raw)
     );
     if (match) {
       setSelectedChannelId(match.id);
@@ -959,7 +935,7 @@ export function ChannelHub({
     return channels.find((c) => c.id === selectedChannelId) || channels[0];
   }, [channels, selectedChannelId]);
 
-  // Current channel's playlists (always populated, never empty!)
+  // Current channel's playlists (real matched playlists only — no synthetic placeholder videos)
   const activeChannelPlaylists = useMemo(() => {
     if (!activeChannel) return [];
     // Try exact ID match or by creator name
@@ -973,17 +949,15 @@ export function ChannelHub({
       }
     }
 
-    // Dynamic fallback so every creator has rich playlists immediately
-    return [
-      createDefaultCreatorPlaylist(
-        activeChannel.id,
-        activeChannel.name,
-        activeChannel.domain || 'Software Development',
-        activeChannel.category || 'Software Engineering',
-        activeChannel.subcategoryId || 1,
-        allCombinedRecords
-      ),
-    ];
+    const fallbackPlaylist = createDefaultCreatorPlaylist(
+      activeChannel.id,
+      activeChannel.name,
+      activeChannel.domain || 'Software Development',
+      activeChannel.category || 'Software Engineering',
+      activeChannel.subcategoryId || 1,
+      allCombinedRecords
+    );
+    return fallbackPlaylist ? [fallbackPlaylist] : [];
   }, [activeChannel, allPlaylists, allCombinedRecords]);
 
   // Filtered playlists according to selected playlist pill
@@ -999,9 +973,9 @@ export function ChannelHub({
   const channelVideos = useMemo(() => {
     if (!activeChannel) return [];
     const searchTerms = [
-      activeChannel.name.toLowerCase(),
-      (activeChannel.handle || '').toLowerCase().replace('@', ''),
-    ];
+      activeChannel.name.toLowerCase().trim(),
+      (activeChannel.handle || '').toLowerCase().replace(/^@+/, '').trim(),
+    ].filter((term) => term.length >= 2);
 
     const catalogMatches = allCombinedRecords.filter((r) => {
       const chanLower = r.channel.toLowerCase();
@@ -1026,6 +1000,20 @@ export function ChannelHub({
 
     return [...playlistVids, ...catalogMatches];
   }, [allCombinedRecords, activeChannel, activeChannelPlaylists]);
+
+  // Automatically fetch live uploads once per studio open when a creator has 0 local videos
+  useEffect(() => {
+    if (!studioHandle || !activeChannel) return;
+    if (channelVideos.length > 0) return;
+    if (autoSyncedStudioChannelsRef.current.has(activeChannel.id)) return;
+    autoSyncedStudioChannelsRef.current.add(activeChannel.id);
+    const queryTarget =
+      activeChannel.youtubeChannelId ||
+      activeChannel.channelUrl ||
+      activeChannel.handle ||
+      activeChannel.name;
+    void syncLiveChannelUploads(activeChannel, queryTarget);
+  }, [studioHandle, activeChannel, channelVideos.length]);
 
   // "Same types of video" recommendation logic
   const sameTypesOfVideos = useMemo(() => {
@@ -1203,10 +1191,12 @@ export function ChannelHub({
         subcategoryId,
         allCombinedRecords
       );
-      setAllPlaylists((prev) => ({
-        ...prev,
-        [channelId]: [autoPlaylist],
-      }));
+      if (autoPlaylist) {
+        setAllPlaylists((prev) => ({
+          ...prev,
+          [channelId]: [autoPlaylist],
+        }));
+      }
     }
 
     setChannels((prev) => [newChan, ...prev.filter((c) => c.name.toLowerCase() !== cleanName.toLowerCase())]);
@@ -1218,13 +1208,18 @@ export function ChannelHub({
 
     // Automatically fetch real latest 24 uploads & authentic avatar from YouTube for the tracked channel
     if (!detectedPlId) {
-      void syncLiveChannelUploads(newChan, raw);
+      void syncLiveChannelUploads(newChan, newChan.youtubeChannelId || newChan.channelUrl || raw);
     }
   };
 
-  // Fetch & sync real newest uploads for any creator or @handle via /api/channel/resolve
+  // Fetch & sync real newest uploads for any creator, UC channel ID, channelUrl, or @handle via /api/channel/resolve
   const syncLiveChannelUploads = async (targetChannel: TrackedChannel, queryOverride?: string) => {
-    const query = queryOverride || targetChannel.handle || targetChannel.name;
+    const query =
+      queryOverride ||
+      targetChannel.youtubeChannelId ||
+      targetChannel.channelUrl ||
+      targetChannel.handle ||
+      targetChannel.name;
     if (!query.trim()) return;
     setIsSyncingChannel(true);
     try {
@@ -1256,13 +1251,21 @@ export function ChannelHub({
         savedList.slice(0, 15).forEach((v) => onAddCustomVideo(v));
       }
 
+      const resolvedCleanHandle =
+        res.handle &&
+        !res.handle.startsWith('http') &&
+        !res.handle.includes('/') &&
+        !/^UC[a-zA-Z0-9_-]{20,}$/.test(res.handle)
+          ? `@${res.handle.replace(/^@/, '')}`
+          : targetChannel.handle;
+
       setChannels((prev) =>
         prev.map((c) =>
           c.id === targetChannel.id
             ? {
                 ...c,
                 name: res.channelName || c.name,
-                handle: res.handle ? `@${res.handle.replace(/^@/, '')}` : c.handle,
+                handle: resolvedCleanHandle || c.handle,
                 avatarUrl: res.avatarUrl || c.avatarUrl,
                 subscriberCount: res.subscriberCount || c.subscriberCount,
                 videoCount: Math.max(c.videoCount || 0, savedList.length),
@@ -1276,9 +1279,13 @@ export function ChannelHub({
         channelId: targetChannel.id,
         channelName: res.channelName || targetChannel.name,
         title: `${res.channelName || targetChannel.name}: Latest Uploads (${savedList.length})`,
-        description: `Live-synced newest YouTube uploads from ${res.handle || targetChannel.name}.`,
+        description: `Live-synced newest YouTube uploads from ${resolvedCleanHandle || targetChannel.name}.`,
         playlistId: `LIVE_${targetChannel.id}`,
-        playlistUrl: `https://www.youtube.com/${res.handle ? `@${res.handle.replace(/^@/, '')}` : ''}/videos`,
+        playlistUrl:
+          targetChannel.channelUrl ||
+          (resolvedCleanHandle
+            ? `https://www.youtube.com/${resolvedCleanHandle}/videos`
+            : undefined),
         thumbnailUrl: getVideoThumbnail(savedList[0]),
         videoCount: savedList.length,
         videos: savedList,
@@ -2109,6 +2116,84 @@ export function ChannelHub({
         ))}
       </div>
 
+      {/* Awesome Section Filter + Collapsible DS / AI / ML Websites & Resources Bar */}
+      <div className="rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] p-2.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400">
+              <Layers size={13} strokeWidth={1.75} className="text-[#0D99FF]" />
+              <span>Awesome Section</span>
+            </div>
+            <select
+              value={selectedSectionFilter}
+              onChange={(e) => setSelectedSectionFilter(e.target.value)}
+              aria-label="Filter creators by Awesome section"
+              className="px-2.5 py-1 rounded-md bg-zinc-50 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-xs text-zinc-800 dark:text-zinc-200 outline-none focus:border-[#0D99FF] cursor-pointer"
+            >
+              <option value="All">All Sections ({channels.length})</option>
+              {awesomeSections.map((sec) => (
+                <option key={sec} value={sec}>
+                  {sec}
+                </option>
+              ))}
+            </select>
+            {selectedSectionFilter !== 'All' && (
+              <button
+                type="button"
+                onClick={() => setSelectedSectionFilter('All')}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:border-[#0D99FF]/50 cursor-pointer"
+              >
+                <X size={11} />
+                <span>Reset section</span>
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowAwesomeResources((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+              showAwesomeResources
+                ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
+                : 'bg-zinc-50 dark:bg-[#202026] text-zinc-700 dark:text-zinc-200 border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50'
+            }`}
+          >
+            <BookOpen size={13} strokeWidth={1.75} className={showAwesomeResources ? 'text-white' : 'text-[#0D99FF]'} />
+            <span>Awesome DS / AI / ML Websites &amp; Resources ({AWESOME_RESOURCE_WEBSITES.length})</span>
+            {showAwesomeResources ? <ChevronUp size={12} /> : <ChevronDown size={12} className="opacity-70" />}
+          </button>
+        </div>
+
+        {showAwesomeResources && (
+          <div className="pt-2 border-t border-zinc-200 dark:border-white/[0.08] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {AWESOME_RESOURCE_WEBSITES.map((site) => (
+              <a
+                key={site.id}
+                href={site.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group p-2.5 rounded-md border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#141417] hover:border-[#0D99FF]/60 transition-colors flex flex-col justify-between gap-1.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 group-hover:text-[#0D99FF] truncate">
+                      {site.title}
+                    </div>
+                    <span className="inline-block mt-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-white dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-zinc-600 dark:text-zinc-300">
+                      {site.category}
+                    </span>
+                  </div>
+                  <ExternalLink size={12} strokeWidth={1.75} className="text-zinc-400 group-hover:text-[#0D99FF] shrink-0 mt-0.5" />
+                </div>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-2 leading-snug">
+                  {site.description}
+                </p>
+              </a>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Continue Watching / In-Progress Videos Shelf (Deduplicated against Hero Spotlight) */}
       {secondaryWatchHistory.length > 0 && (
         <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] space-y-2.5">
@@ -2381,6 +2466,11 @@ export function ChannelHub({
                   <span className="px-2 py-0.5 rounded-md bg-[#0D99FF]/10 text-[#0D99FF] font-medium">
                     {activeChannel.category}
                   </span>
+                  {activeChannel.section && (
+                    <span className="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-zinc-600 dark:text-zinc-400 font-medium">
+                      {activeChannel.section}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -2424,7 +2514,15 @@ export function ChannelHub({
               </button>
 
               <button
-                onClick={() => void syncLiveChannelUploads(activeChannel)}
+                onClick={() =>
+                  void syncLiveChannelUploads(
+                    activeChannel,
+                    activeChannel.youtubeChannelId ||
+                      activeChannel.channelUrl ||
+                      activeChannel.handle ||
+                      activeChannel.name
+                  )
+                }
                 disabled={isSyncingChannel}
                 className="px-2.5 py-1.5 rounded-md text-[11px] font-medium text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                 title="Fetch latest uploads live from YouTube channel"
@@ -2520,14 +2618,35 @@ export function ChannelHub({
               )}
 
               {displayedPlaylists.length === 0 ? (
-                <div className="text-center py-10 border border-dashed border-zinc-200 dark:border-white/10 rounded-lg p-6 space-y-2">
+                <div className="text-center py-10 border border-dashed border-zinc-200 dark:border-white/10 rounded-lg p-6 space-y-3">
                   <ListVideo size={24} className="text-zinc-400 mx-auto" />
                   <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    No playlists saved for {activeChannel.name}
+                    {isSyncingChannel
+                      ? `Fetching live videos for ${activeChannel.name}...`
+                      : `No playlists saved yet for ${activeChannel.name}`}
                   </p>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-md mx-auto">
-                    Use &ldquo;Track Channel&rdquo; above with a YouTube playlist link to import episodes.
+                    Fetch {activeChannel.name}&rsquo;s latest real uploads from YouTube or use &ldquo;Import Playlist&rdquo; above.
                   </p>
+                  <div className="flex items-center justify-center pt-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void syncLiveChannelUploads(
+                          activeChannel,
+                          activeChannel.youtubeChannelId ||
+                            activeChannel.channelUrl ||
+                            activeChannel.handle ||
+                            activeChannel.name
+                        )
+                      }
+                      disabled={isSyncingChannel}
+                      className="px-3.5 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] disabled:opacity-50 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <RefreshCw size={13} className={isSyncingChannel ? 'animate-spin' : ''} />
+                      <span>{isSyncingChannel ? 'Fetching Live Videos...' : 'Fetch Live Videos from YouTube'}</span>
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-4">
@@ -2606,14 +2725,35 @@ export function ChannelHub({
           {activeTab === 'creator-videos' && (
             <div>
               {channelVideos.length === 0 ? (
-                <div className="text-center py-10 border border-dashed border-zinc-200 dark:border-white/10 rounded-lg p-6 space-y-2">
+                <div className="text-center py-10 border border-dashed border-zinc-200 dark:border-white/10 rounded-lg p-6 space-y-3">
                   <Tv size={24} className="text-zinc-400 mx-auto" />
                   <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    No videos attached yet for {activeChannel.name}
+                    {isSyncingChannel
+                      ? `Fetching live videos for ${activeChannel.name}...`
+                      : `No videos loaded yet for ${activeChannel.name}`}
                   </p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Paste any YouTube video URL above to add and stream immediately.
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-md mx-auto">
+                    Fetch real uploads directly from {activeChannel.name}&rsquo;s YouTube channel or paste any YouTube video URL above.
                   </p>
+                  <div className="flex items-center justify-center pt-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void syncLiveChannelUploads(
+                          activeChannel,
+                          activeChannel.youtubeChannelId ||
+                            activeChannel.channelUrl ||
+                            activeChannel.handle ||
+                            activeChannel.name
+                        )
+                      }
+                      disabled={isSyncingChannel}
+                      className="px-3.5 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] disabled:opacity-50 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <RefreshCw size={13} className={isSyncingChannel ? 'animate-spin' : ''} />
+                      <span>{isSyncingChannel ? 'Fetching Live Videos...' : 'Fetch Live Videos from YouTube'}</span>
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">

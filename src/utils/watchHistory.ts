@@ -81,7 +81,34 @@ export function getWatchHistory(): WatchProgressItem[] {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
       } catch {}
     }
-    cachedHistory = normalized.sort((a, b) => b.lastWatchedAt - a.lastWatchedAt);
+    cachedHistory = normalized
+      .filter((item) => item && typeof item.videoId === 'string' && item.videoId.length > 0)
+      .map((item) => {
+        const safeDur =
+          typeof item.duration === 'number' && Number.isFinite(item.duration) && item.duration > 0
+            ? item.duration
+            : 600;
+        const safeCur =
+          typeof item.currentTime === 'number' && Number.isFinite(item.currentTime) && item.currentTime >= 0
+            ? item.currentTime
+            : 0;
+        const safePct =
+          typeof item.progressPercent === 'number' && Number.isFinite(item.progressPercent)
+            ? Math.max(0, Math.min(100, item.progressPercent))
+            : Math.min(100, Math.round((safeCur / safeDur) * 100));
+        return {
+          ...item,
+          duration: safeDur,
+          currentTime: safeCur,
+          progressPercent: safePct,
+          completed: typeof item.completed === 'boolean' ? item.completed : safePct >= 90,
+          lastWatchedAt:
+            typeof item.lastWatchedAt === 'number' && Number.isFinite(item.lastWatchedAt)
+              ? item.lastWatchedAt
+              : 0,
+        };
+      })
+      .sort((a, b) => b.lastWatchedAt - a.lastWatchedAt);
     cachedProgressMap = new Map(cachedHistory.map((item) => [item.videoId, item]));
     return cachedHistory;
   } catch (err) {
@@ -117,13 +144,22 @@ export function saveWatchProgress(params: {
   if (typeof window === 'undefined' || !params.videoId) return;
 
   try {
-    const currentList = getWatchHistory();
-    const duration = params.duration && params.duration > 0 ? params.duration : 600;
-    const currentTime = Math.max(0, params.currentTime);
-    const progressPercent = Math.min(100, Math.round((currentTime / duration) * 100));
-    const completed = progressPercent >= 90;
-
+    const currentList = [...getWatchHistory()];
     const existingIndex = currentList.findIndex((item) => item.videoId === params.videoId);
+    const existingItem = existingIndex >= 0 ? currentList[existingIndex] : null;
+
+    const rawDuration = Number(params.duration);
+    const duration =
+      Number.isFinite(rawDuration) && rawDuration > 0
+        ? Math.round(rawDuration)
+        : existingItem && Number.isFinite(existingItem.duration) && existingItem.duration > 0
+        ? existingItem.duration
+        : 600;
+
+    const rawTime = Number(params.currentTime);
+    const currentTime = Number.isFinite(rawTime) ? Math.max(0, rawTime) : 0;
+    const progressPercent = Math.min(100, Math.max(0, Math.round((currentTime / duration) * 100)));
+    const completed = progressPercent >= 90;
 
     const newItem: WatchProgressItem = {
       videoId: params.videoId,
@@ -141,10 +177,9 @@ export function saveWatchProgress(params: {
     };
 
     if (existingIndex >= 0) {
-      currentList[existingIndex] = newItem;
-    } else {
-      currentList.unshift(newItem);
+      currentList.splice(existingIndex, 1);
     }
+    currentList.unshift(newItem);
 
     // Keep up to 60 most recent watched videos
     const trimmed = currentList.slice(0, 60);
@@ -166,12 +201,22 @@ export function patchWatchHistoryDurations(durationMap: Record<string, number>):
   let changed = false;
   const updated = list.map((item) => {
     const resolved = durationMap[item.videoId];
-    if (resolved && resolved > 0 && item.duration !== resolved) {
+    if (
+      typeof resolved === 'number' &&
+      Number.isFinite(resolved) &&
+      resolved > 0 &&
+      item.duration !== resolved
+    ) {
       changed = true;
-      const progressPercent = Math.min(100, Math.round((item.currentTime / resolved) * 100));
+      const safeCurrentTime =
+        typeof item.currentTime === 'number' && Number.isFinite(item.currentTime) && item.currentTime >= 0
+          ? item.currentTime
+          : 0;
+      const progressPercent = Math.min(100, Math.max(0, Math.round((safeCurrentTime / resolved) * 100)));
       return {
         ...item,
         duration: resolved,
+        currentTime: safeCurrentTime,
         progressPercent,
         completed: progressPercent >= 90,
       };
@@ -227,7 +272,7 @@ export function formatDuration(input?: number | string | null): string {
   let totalSeconds = 0;
 
   if (typeof input === 'number') {
-    if (isNaN(input) || input < 0) return '0:00';
+    if (!Number.isFinite(input) || input < 0) return '0:00';
     totalSeconds = Math.round(input);
   } else if (typeof input === 'string') {
     const trimmed = input.trim();

@@ -8,15 +8,18 @@ echo.
 
 cd /d "%~dp0"
 
-echo [1/4] Starting AI ^& Real-Time Backend API (Port 8000)...
-start "DevTube Backend" /min python scripts/realtime_server.py
+echo [0/4] Clearing any stale processes on ports 3000 and 8000...
+for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":8000 " ^| findstr "LISTENING"') do taskkill /F /PID %%a >nul 2>&1
+for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":3000 " ^| findstr "LISTENING"') do taskkill /F /PID %%a >nul 2>&1
 
-timeout /t 2 /nobreak >nul
+echo [1/4] Starting AI ^& Real-Time Backend API (Port 8000)...
+start "DevTube Backend" /min cmd /c "python scripts/realtime_server.py || pause"
 
 echo [2/4] Starting Frontend Web Server (Port 3000)...
-start "DevTube Frontend" /min npm run dev
+start "DevTube Frontend" /min cmd /c "npm run dev || pause"
 
-timeout /t 3 /nobreak >nul
+echo Waiting for local servers to become ready...
+powershell -NoProfile -Command "for ($i=0; $i -lt 25; $i++) { try { $b = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/api/health' -UseBasicParsing -TimeoutSec 2; $f = Invoke-WebRequest -Uri 'http://127.0.0.1:3000/' -UseBasicParsing -TimeoutSec 2; if ($b.StatusCode -eq 200 -and $f.StatusCode -eq 200) { exit 0 } } catch {}; Start-Sleep -Milliseconds 500 }; exit 0"
 
 echo [3/4] Starting Cloudflare Tunnel for Phone ^& Remote Access...
 if exist "cloudflared.exe" (
@@ -25,7 +28,7 @@ if exist "cloudflared.exe" (
     echo [!] cloudflared.exe not found in workspace. Skipping remote tunnel.
 )
 
-timeout /t 3 /nobreak >nul
+timeout /t 2 /nobreak >nul
 
 echo [4/4] Opening Dedicated Desktop App Window...
 if exist "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" (
@@ -40,7 +43,8 @@ echo.
 echo ======================================================================
 echo  DevTube is now running!
 echo  - Local PC App:   http://localhost:3000
-echo  - Same Wi-Fi:     http://10.92.107.204:3000 (check ipconfig if changed)
+echo  - Backend API:    http://127.0.0.1:8000/api/health
+echo  - Same Wi-Fi:     Open "Install App" inside DevTube for your live IP QR
 echo  - Phone / Remote: Check the "DevTube Cloudflare Tunnel" window for
 echo                    your live https://*.trycloudflare.com URL!
 echo ======================================================================

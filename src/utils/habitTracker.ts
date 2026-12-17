@@ -11,6 +11,7 @@ export interface DailyHabitState {
   bestStreak: number;
   lastActiveDate: string;
   totalMinutesWatched: number;
+  totalSecondsWatched?: number;
   /** Map of YYYY-MM-DD -> seconds watched (pruned to recent 14 days) */
   dailyHistory: Record<string, number>;
 }
@@ -45,6 +46,7 @@ const DEFAULT_HABIT: DailyHabitState = {
   bestStreak: 0,
   lastActiveDate: '',
   totalMinutesWatched: 0,
+  totalSecondsWatched: 0,
   dailyHistory: {},
 };
 
@@ -53,7 +55,7 @@ function pruneHistory(history: Record<string, number>): Record<string, number> {
   const cutoffKey = getLocalDateKey(cutoff);
   const cleaned: Record<string, number> = {};
   for (const [k, v] of Object.entries(history)) {
-    if (k >= cutoffKey && typeof v === 'number' && v > 0) {
+    if (k >= cutoffKey && typeof v === 'number' && Number.isFinite(v) && v > 0) {
       cleaned[k] = v;
     }
   }
@@ -78,20 +80,45 @@ export function getDailyHabitState(): DailyHabitState {
       parsed?.dailyHistory && typeof parsed.dailyHistory === 'object'
         ? (parsed.dailyHistory as Record<string, number>)
         : {};
-    const todaySeconds = isSameDay ? Number(parsed?.todaySeconds) || 0 : 0;
+    const rawToday = isSameDay ? Number(parsed?.todaySeconds) : 0;
+    const todaySeconds = Number.isFinite(rawToday) && rawToday > 0 ? Math.round(rawToday) : 0;
+    const rawHistoryToday = Number(rawHistory[today]);
     const mergedHistory = pruneHistory({
       ...rawHistory,
-      ...(todaySeconds > 0 ? { [today]: Math.max(todaySeconds, Number(rawHistory[today]) || 0) } : {}),
+      ...(todaySeconds > 0
+        ? {
+            [today]: Math.max(
+              todaySeconds,
+              Number.isFinite(rawHistoryToday) && rawHistoryToday > 0 ? Math.round(rawHistoryToday) : 0
+            ),
+          }
+        : {}),
     });
 
+    const rawGoal = Number(parsed?.dailyGoalMinutes);
+    const rawStreak = Number(parsed?.currentStreak);
+    const rawBest = Number(parsed?.bestStreak);
+    const rawTotalMins = Number(parsed?.totalMinutesWatched);
+    const safeTotalMins = Number.isFinite(rawTotalMins) && rawTotalMins >= 0 ? rawTotalMins : 0;
+    const rawTotalSecs = Number(parsed?.totalSecondsWatched);
+    const safeTotalSecs =
+      Number.isFinite(rawTotalSecs) && rawTotalSecs >= 0
+        ? Math.round(rawTotalSecs)
+        : Math.round(safeTotalMins * 60);
+
     return {
-      dailyGoalMinutes: Math.max(5, Math.min(180, Number(parsed?.dailyGoalMinutes) || 15)),
+      dailyGoalMinutes: Math.max(5, Math.min(180, Number.isFinite(rawGoal) ? Math.round(rawGoal) : 15)),
       todayDate: today,
       todaySeconds,
-      currentStreak: streakBroken ? 0 : Number(parsed?.currentStreak) || 0,
-      bestStreak: Number(parsed?.bestStreak) || 0,
+      currentStreak: streakBroken
+        ? 0
+        : Number.isFinite(rawStreak) && rawStreak >= 0
+        ? Math.floor(rawStreak)
+        : 0,
+      bestStreak: Number.isFinite(rawBest) && rawBest >= 0 ? Math.floor(rawBest) : 0,
       lastActiveDate: typeof parsed?.lastActiveDate === 'string' ? parsed.lastActiveDate : '',
-      totalMinutesWatched: Number(parsed?.totalMinutesWatched) || 0,
+      totalMinutesWatched: safeTotalMins,
+      totalSecondsWatched: safeTotalSecs,
       dailyHistory: mergedHistory,
     };
   } catch {
@@ -101,7 +128,8 @@ export function getDailyHabitState(): DailyHabitState {
 
 export function setDailyGoalMinutes(minutes: number): DailyHabitState {
   const cur = getDailyHabitState();
-  const clamped = Math.max(5, Math.min(180, Math.round(minutes)));
+  const safeMinutes = Number.isFinite(minutes) ? minutes : cur.dailyGoalMinutes;
+  const clamped = Math.max(5, Math.min(180, Math.round(safeMinutes)));
   const next: DailyHabitState = {
     ...cur,
     dailyGoalMinutes: clamped,
@@ -116,12 +144,22 @@ export function setDailyGoalMinutes(minutes: number): DailyHabitState {
 }
 
 export function recordWatchActivity(deltaSeconds = 6): DailyHabitState {
-  const safeDelta = Math.max(1, Math.min(Number(deltaSeconds) || 6, 120));
+  const cur = getDailyHabitState();
+  const parsedDelta = Number(deltaSeconds);
+  if (!Number.isFinite(parsedDelta) || parsedDelta <= 0) {
+    return cur;
+  }
+  const safeDelta = Math.max(1, Math.min(Math.round(parsedDelta), 120));
   const today = getLocalDateKey();
   const yesterday = getYesterdayKey();
-  const cur = getDailyHabitState();
 
   const nextTodaySeconds = cur.todaySeconds + safeDelta;
+  const baseTotalSeconds =
+    typeof cur.totalSecondsWatched === 'number' && Number.isFinite(cur.totalSecondsWatched)
+      ? cur.totalSecondsWatched
+      : Math.round(cur.totalMinutesWatched * 60);
+  const nextTotalSeconds = baseTotalSeconds + safeDelta;
+
   let nextStreak = cur.currentStreak;
   if (cur.lastActiveDate !== today) {
     nextStreak = cur.lastActiveDate === yesterday || cur.currentStreak > 0 ? cur.currentStreak + 1 : 1;
@@ -141,7 +179,8 @@ export function recordWatchActivity(deltaSeconds = 6): DailyHabitState {
     currentStreak: nextStreak,
     bestStreak: Math.max(cur.bestStreak, nextStreak),
     lastActiveDate: today,
-    totalMinutesWatched: Math.round((cur.totalMinutesWatched + safeDelta / 60) * 10) / 10,
+    totalMinutesWatched: Math.round((nextTotalSeconds / 60) * 10) / 10,
+    totalSecondsWatched: nextTotalSeconds,
     dailyHistory: nextHistory,
   };
 

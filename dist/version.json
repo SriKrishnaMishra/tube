@@ -1,12 +1,12 @@
 {
-  "buildId": "mxp3omiv-nr7zh",
-  "liveSig": "mxp3omiv-nr7zh",
-  "buildTime": 1797363269383,
+  "buildId": "mxruwjua-7hf9x",
+  "liveSig": "mxruwjua-7hf9x",
+  "buildTime": 1797529921138,
   "announcement": {
     "id": "rel-2.7.0",
     "version": "2.7.0",
     "title": "DevTube v2.7: Verified Durations, Clean Domains & Chapter Slices",
     "message": "Batch-hydrated durations, smart non-dev filtering, interactive 20m chapter slices, and 1-click transcript flashcards.",
-    "pushedAt": 1797363269383
+    "pushedAt": 1797529921138
   }
 }

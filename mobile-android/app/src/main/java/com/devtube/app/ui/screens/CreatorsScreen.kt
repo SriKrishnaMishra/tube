@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -37,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +48,7 @@ import coil.compose.AsyncImage
 import com.devtube.app.MainUiState
 import com.devtube.app.data.CreatorChannelDto
 import com.devtube.app.data.VideoItemDto
+import com.devtube.app.ui.components.StudioPill
 import com.devtube.app.ui.components.VideoStudioCard
 import com.devtube.app.ui.theme.LocalStudioPalette
 
@@ -58,7 +62,10 @@ fun CreatorsScreen(
     onToggleLike: (VideoItemDto) -> Unit
 ) {
     val palette = LocalStudioPalette.current
+    val uriHandler = LocalUriHandler.current
     var filterQuery by remember { mutableStateOf("") }
+    var selectedSection by remember { mutableStateOf("All") }
+    var showWebsites by remember { mutableStateOf(false) }
 
     val selectedChannel = uiState.selectedChannel
     if (selectedChannel != null) {
@@ -108,7 +115,11 @@ fun CreatorsScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "${selectedChannel.handle} · ${selectedChannel.subscriberCount}",
+                                    text = listOfNotNull(
+                                        selectedChannel.handle.takeIf { it.isNotBlank() },
+                                        selectedChannel.subscriberCount.takeIf { it.isNotBlank() },
+                                        selectedChannel.section.takeIf { it.isNotBlank() }
+                                    ).joinToString(" · "),
                                     color = palette.textSecondary,
                                     fontSize = 12.sp
                                 )
@@ -155,14 +166,21 @@ fun CreatorsScreen(
         return
     }
 
-    val filtered = remember(uiState.channels, filterQuery) {
+    val sections = remember(uiState.channels) {
+        listOf("All") + uiState.channels.mapNotNull { it.section.takeIf { s -> s.isNotBlank() } }.distinct()
+    }
+
+    val filtered = remember(uiState.channels, filterQuery, selectedSection) {
         val q = filterQuery.trim().lowercase()
-        if (q.isEmpty()) uiState.channels
-        else uiState.channels.filter {
-            it.name.lowercase().contains(q) ||
-                it.domain.lowercase().contains(q) ||
-                it.category.lowercase().contains(q) ||
-                it.tags.any { t -> t.lowercase().contains(q) }
+        uiState.channels.filter { ch ->
+            val matchesSection = selectedSection == "All" || ch.section == selectedSection
+            val matchesQuery = q.isEmpty() ||
+                ch.name.lowercase().contains(q) ||
+                ch.domain.lowercase().contains(q) ||
+                ch.category.lowercase().contains(q) ||
+                ch.section.lowercase().contains(q) ||
+                ch.tags.any { t -> t.lowercase().contains(q) }
+            matchesSection && matchesQuery
         }
     }
 
@@ -186,6 +204,98 @@ fun CreatorsScreen(
                     unfocusedTextColor = palette.textPrimary
                 )
             )
+        }
+
+        if (sections.size > 1) {
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(sections) { sec ->
+                        StudioPill(
+                            label = sec,
+                            selected = selectedSection == sec,
+                            onClick = { selectedSection = sec }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (uiState.websites.isNotEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = palette.surface,
+                    border = BorderStroke(1.dp, palette.hairline)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showWebsites = !showWebsites },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Language,
+                                    contentDescription = null,
+                                    tint = palette.azure,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Awesome DS/AI/ML Websites (${uiState.websites.size})",
+                                    color = palette.textPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Text(
+                                text = if (showWebsites) "Hide" else "Show",
+                                color = palette.azure,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        if (showWebsites) {
+                            uiState.websites.forEach { site ->
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            runCatching { uriHandler.openUri(site.url) }
+                                        },
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = palette.elevated,
+                                    border = BorderStroke(1.dp, palette.hairline)
+                                ) {
+                                    Column(modifier = Modifier.padding(8.dp)) {
+                                        Text(
+                                            text = "${site.title} · ${site.category}",
+                                            color = palette.azure,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (site.description.isNotBlank()) {
+                                            Text(
+                                                text = site.description,
+                                                color = palette.textSecondary,
+                                                fontSize = 11.sp,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         items(filtered, key = { it.id }) { ch ->

@@ -3,6 +3,7 @@ package com.devtube.app
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.devtube.app.data.AwesomeWebsiteDto
 import com.devtube.app.data.CatalogSeedLoader
 import com.devtube.app.data.CoWatchRoomDto
 import com.devtube.app.data.CreatorChannelDto
@@ -53,6 +54,7 @@ data class MainUiState(
     val domains: List<DomainDto> = emptyList(),
     val categories: List<SubCategoryDto> = emptyList(),
     val channels: List<CreatorChannelDto> = emptyList(),
+    val websites: List<AwesomeWebsiteDto> = emptyList(),
     val liveUploads: List<VideoItemDto> = emptyList(),
     val isLoadingLiveUploads: Boolean = false,
     val searchQuery: String = "",
@@ -135,7 +137,8 @@ class DevTubeViewModel(application: Application) : AndroidViewModel(application)
                     isInitialized = true,
                     domains = seed.domains,
                     categories = seed.categories,
-                    channels = seed.channels
+                    channels = seed.channels,
+                    websites = seed.websites
                 )
             }
             CatalogDeltaWorker.schedulePeriodicSync(getApplication())
@@ -295,10 +298,16 @@ class DevTubeViewModel(application: Application) : AndroidViewModel(application)
             _uiState.update {
                 it.copy(selectedChannel = channel, isLoadingChannel = true, channelVideos = emptyList())
             }
-            val handle = channel.handle.ifBlank { channel.name }
+            val handle = channel.youtubeChannelId.ifBlank {
+                channel.channelUrl.ifBlank {
+                    channel.handle.ifBlank { channel.name }
+                }
+            }
             val live = apiClient.fetchChannelUploads(handle)
+            val normHandle = channel.handle.trim().removePrefix("@").lowercase()
             val localMatches = videosFlow.value.filter {
-                it.channel.equals(channel.name, ignoreCase = true)
+                it.channel.equals(channel.name, ignoreCase = true) ||
+                    (normHandle.isNotBlank() && it.tags.any { t -> t.equals(normHandle, ignoreCase = true) })
             }
             val combined = (live + localMatches).distinctBy { it.videoId }
             _uiState.update { it.copy(channelVideos = combined, isLoadingChannel = false) }

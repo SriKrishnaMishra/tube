@@ -192,6 +192,12 @@ export function VideoPlayerModal({
   const prevPlayerStateRef = useRef<number | null>(null);
   const activeRecordRef = useRef<ContentRecord | null>(activeRecord);
   const currentTimeRef = useRef<number>(0);
+  const durationRef = useRef<number>(600);
+  const hasVerifiedDurationRef = useRef<boolean>(false);
+  const isEndedRef = useRef<boolean>(false);
+  const embedErrorCodeRef = useRef<number | null>(null);
+  const lastInfoDeliveryAtRef = useRef<number>(0);
+  const watchedSecondsBufferRef = useRef<number>(0);
 
   // Watch Studio Power Controls: playback rate, stream quality, captions, focus mode & A-B loop
   const [playbackRate, setPlaybackRate] = useState<number>(1);
@@ -302,6 +308,18 @@ export function VideoPlayerModal({
   }, [currentTime]);
 
   useEffect(() => {
+    durationRef.current = duration;
+  }, [duration]);
+
+  useEffect(() => {
+    isEndedRef.current = isEnded;
+  }, [isEnded]);
+
+  useEffect(() => {
+    embedErrorCodeRef.current = embedErrorCode;
+  }, [embedErrorCode]);
+
+  useEffect(() => {
     playbackRateRef.current = playbackRate;
   }, [playbackRate]);
 
@@ -350,34 +368,63 @@ export function VideoPlayerModal({
     setAspectRatio(isShort ? '9:16' : '16:9');
 
     if (typeof nextRecord.startTime === 'number' && nextRecord.startTime >= 0) {
-      setResumeTime(Math.floor(nextRecord.startTime));
-      setCurrentTime(Math.floor(nextRecord.startTime));
+      const startSec = Math.floor(nextRecord.startTime);
+      setResumeTime(startSec);
+      currentTimeRef.current = startSec;
+      setCurrentTime(startSec);
       setHasResumedBanner(false);
     } else if (progress && progress.currentTime > 8 && !progress.completed) {
-      setResumeTime(Math.floor(progress.currentTime));
-      setCurrentTime(Math.floor(progress.currentTime));
+      const progSec = Math.floor(progress.currentTime);
+      setResumeTime(progSec);
+      currentTimeRef.current = progSec;
+      setCurrentTime(progSec);
       setHasResumedBanner(true);
     } else {
       setResumeTime(0);
+      currentTimeRef.current = 0;
       setCurrentTime(0);
       setHasResumedBanner(false);
     }
 
+    isEndedRef.current = false;
     setIsEnded(false);
     setIsPausedOverlayVisible(false);
+    isPlayingRef.current = true;
     setIsPlaying(true);
     prevPlayerStateRef.current = null;
+    embedErrorCodeRef.current = null;
     setEmbedErrorCode(null);
     setAutoPlayCountdown(null);
+    lastInfoDeliveryAtRef.current = 0;
+    watchedSecondsBufferRef.current = 0;
     setLoopStart(null);
     setLoopEnd(null);
     setIsCommunityNote(false);
     setSavedBatchCount(null);
-    setDuration(nextRecord.duration || progress?.duration || 600);
+
+    const recordDur =
+      typeof nextRecord.duration === 'number' && Number.isFinite(nextRecord.duration) && nextRecord.duration > 0
+        ? Math.floor(nextRecord.duration)
+        : 0;
+    const progressDur =
+      progress && typeof progress.duration === 'number' && Number.isFinite(progress.duration) && progress.duration > 0
+        ? Math.floor(progress.duration)
+        : 0;
+    const hasVerified =
+      (recordDur > 0 && recordDur !== 600) || (progressDur > 0 && progressDur !== 600);
+    hasVerifiedDurationRef.current = hasVerified;
+
+    const initialDur =
+      recordDur > 0 && recordDur !== 600
+        ? recordDur
+        : progressDur > 0 && progressDur !== 600
+        ? progressDur
+        : recordDur || progressDur || 600;
+    durationRef.current = initialDur;
+    setDuration(initialDur);
     setNotesDoc(getVideoNotes(vidId, nextRecord.title, nextRecord.channel));
     setAiSummary(null);
     setTranscriptSegments([]);
-    const initialDur = nextRecord.duration || progress?.duration || 600;
     const rawDesc = (nextRecord as ContentRecord & { description?: string }).description;
     setVideoChapters(parseDescriptionChapters(rawDesc, initialDur));
     setTranscriptQuery('');
@@ -406,6 +453,12 @@ export function VideoPlayerModal({
       return;
     }
     if (prevRecordVideoIdRef.current === record.videoId) {
+      if (record.duration && record.duration > 0 && record.duration !== 600 && !hasVerifiedDurationRef.current) {
+        const resolved = Math.floor(record.duration);
+        hasVerifiedDurationRef.current = true;
+        durationRef.current = resolved;
+        setDuration(resolved);
+      }
       setActiveRecord((prev) =>
         prev && prev.videoId === record.videoId
           ? {
@@ -502,18 +555,65 @@ export function VideoPlayerModal({
 
   // YouTube IFrame postMessage listener for real-time playback position, pause, co-watch sync & error auto-failover
   useEffect(() => {
-    const handlePlayerStateTransition = (st: number) => {
+    const handlePlayerStateTransition = (st: number, reportedTime?: number) => {
       if (st === -1 && prevPlayerStateRef.current === null) {
+        isPlayingRef.current = false;
         setIsPlaying(false);
       } else if (st === 0) {
+        isEndedRef.current = true;
+        isPlayingRef.current = false;
         setIsEnded(true);
         setIsPlaying(false);
         setIsPausedOverlayVisible(false);
-        setAutoPlayCountdown(6);
+        setAutoPlayCountdown(nextUpCandidateRef.current ? 6 : null);
+
+        const rec = activeRecordRef.current;
+        if (rec) {
+          const totalDuration = durationRef.current > 0 ? durationRef.current : 600;
+          currentTimeRef.current = totalDuration;
+          setCurrentTime(totalDuration);
+          saveWatchProgress({
+            videoId: rec.videoId,
+            title: rec.title,
+            channel: rec.channel,
+            thumbnailUrl: rec.thumbnailUrl,
+            category: rec.category,
+            domain: rec.domain,
+            duration: totalDuration,
+            currentTime: totalDuration,
+          });
+          const pending = Math.floor(watchedSecondsBufferRef.current);
+          if (pending >= 1) {
+            watchedSecondsBufferRef.current = 0;
+            recordWatchActivity(pending);
+          }
+        }
       } else if (st === 1) {
+        const isTailHeartbeatAfterPreEnd =
+          isEndedRef.current &&
+          prevPlayerStateRef.current === 1 &&
+          (reportedTime === undefined ||
+            (hasVerifiedDurationRef.current && reportedTime >= Math.max(0, durationRef.current - 2)));
+        if (isTailHeartbeatAfterPreEnd) {
+          return;
+        }
+        const wasEnded = prevPlayerStateRef.current === 0 || isEndedRef.current;
+        isPlayingRef.current = true;
+        isEndedRef.current = false;
+        embedErrorCodeRef.current = null;
         setIsPlaying(true);
+        setIsEnded(false);
+        setAutoPlayCountdown(null);
         setIsPausedOverlayVisible(false);
         setEmbedErrorCode(null);
+        const atTail =
+          reportedTime === undefined ||
+          !hasVerifiedDurationRef.current ||
+          reportedTime >= Math.max(0, durationRef.current - 2);
+        if (wasEnded && atTail) {
+          currentTimeRef.current = 0;
+          setCurrentTime(0);
+        }
         if (
           prevPlayerStateRef.current !== 1 &&
           activeRecordRef.current?.studyRoomId &&
@@ -529,8 +629,11 @@ export function VideoPlayerModal({
           );
         }
       } else if (st === 2) {
+        isPlayingRef.current = false;
         setIsPlaying(false);
-        setIsPausedOverlayVisible(true);
+        if (!isEndedRef.current) {
+          setIsPausedOverlayVisible(true);
+        }
         if (
           prevPlayerStateRef.current !== 2 &&
           activeRecordRef.current?.studyRoomId &&
@@ -553,14 +656,22 @@ export function VideoPlayerModal({
       try {
         const data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
         if (data && data.event === 'infoDelivery' && data.info) {
-          if (typeof data.info.currentTime === 'number') {
-            setCurrentTime(Math.floor(data.info.currentTime));
+          let reportedTime: number | undefined;
+          if (typeof data.info.currentTime === 'number' && Number.isFinite(data.info.currentTime)) {
+            lastInfoDeliveryAtRef.current = Date.now();
+            const nextTime = Math.max(0, Math.floor(data.info.currentTime));
+            reportedTime = nextTime;
+            currentTimeRef.current = nextTime;
+            setCurrentTime(nextTime);
           }
-          if (typeof data.info.duration === 'number' && data.info.duration > 0) {
-            setDuration(Math.floor(data.info.duration));
+          if (typeof data.info.duration === 'number' && Number.isFinite(data.info.duration) && data.info.duration > 0) {
+            const nextDur = Math.floor(data.info.duration);
+            hasVerifiedDurationRef.current = true;
+            durationRef.current = nextDur;
+            setDuration(nextDur);
           }
           if (typeof data.info.playerState === 'number') {
-            handlePlayerStateTransition(data.info.playerState);
+            handlePlayerStateTransition(data.info.playerState, reportedTime);
           }
         } else if (data && (data.event === 'onStateChange' || data.event === 'stateChange')) {
           const st = Number(data.info ?? data.data);
@@ -571,9 +682,13 @@ export function VideoPlayerModal({
           const errCode = Number(data.info ?? data.data ?? 150);
           setPlayerMode((prevMode) => {
             if (prevMode === 'standard-yt') {
+              setResumeTime(Math.floor(currentTimeRef.current));
+              lastInfoDeliveryAtRef.current = 0;
+              prevPlayerStateRef.current = null;
               setIframeKey((k) => k + 1);
               return 'clean-yt';
             }
+            embedErrorCodeRef.current = errCode;
             setEmbedErrorCode(errCode);
             return prevMode;
           });
@@ -610,22 +725,32 @@ export function VideoPlayerModal({
         if (event.state === 'seek' && typeof event.currentTime === 'number') {
           if (drift >= 1.5) {
             const target = Math.max(0, Math.floor(event.currentTime));
+            currentTimeRef.current = target;
             setCurrentTime(target);
+            isEndedRef.current = false;
             setIsEnded(false);
+            setAutoPlayCountdown(null);
             sendIframeCommand('seekTo', [target, true]);
           }
+          isPlayingRef.current = true;
           setIsPlaying(true);
           sendIframeCommand('playVideo', []);
         } else if (event.state === 'play') {
           if (typeof event.currentTime === 'number' && drift >= 1.5) {
             const target = Math.max(0, Math.floor(event.currentTime));
+            currentTimeRef.current = target;
             setCurrentTime(target);
             sendIframeCommand('seekTo', [target, true]);
           }
+          isEndedRef.current = false;
+          isPlayingRef.current = true;
+          setIsEnded(false);
+          setAutoPlayCountdown(null);
           setIsPlaying(true);
           setIsPausedOverlayVisible(false);
           sendIframeCommand('playVideo', []);
         } else if (event.state === 'pause') {
+          isPlayingRef.current = false;
           setIsPlaying(false);
           setIsPausedOverlayVisible(true);
           sendIframeCommand('pauseVideo', []);
@@ -651,37 +776,107 @@ export function VideoPlayerModal({
     };
   }, [activeRecord?.studyRoomId, activeRecord?.videoId, sendIframeCommand]);
 
-  // Time-based completion detection (triggers end-screen 2 seconds before end if player doesn't fire event)
+  // Time-based completion detection (only when duration is verified; triggers end-screen 2 seconds before end if player doesn't fire event)
   useEffect(() => {
-    if (currentTime > 10 && duration > 0 && currentTime >= duration - 2) {
-      if (!isEnded) {
-        setIsEnded(true);
-        setAutoPlayCountdown(6);
+    if (
+      hasVerifiedDurationRef.current &&
+      currentTime > 10 &&
+      duration > 0 &&
+      currentTime >= duration - 2 &&
+      isPlayingRef.current &&
+      !isEnded
+    ) {
+      isEndedRef.current = true;
+      isPlayingRef.current = false;
+      setIsEnded(true);
+      setIsPlaying(false);
+      setIsPausedOverlayVisible(false);
+      setAutoPlayCountdown(nextUpCandidateRef.current ? 6 : null);
+
+      const rec = activeRecordRef.current;
+      if (rec) {
+        saveWatchProgress({
+          videoId: rec.videoId,
+          title: rec.title,
+          channel: rec.channel,
+          thumbnailUrl: rec.thumbnailUrl,
+          category: rec.category,
+          domain: rec.domain,
+          duration,
+          currentTime: duration,
+        });
+        const pending = Math.floor(watchedSecondsBufferRef.current);
+        if (pending >= 1) {
+          watchedSecondsBufferRef.current = 0;
+          recordWatchActivity(pending);
+        }
       }
     }
   }, [currentTime, duration, isEnded]);
 
+  // Fallback 1-second playback ticker for Proxy / No-Cookie / delayed infoDelivery + accurate elapsed watch-time tracking
+  useEffect(() => {
+    if (!activeRecord?.videoId) return;
+    let lastActiveTickAt: number | null = null;
+    const ticker = setInterval(() => {
+      if (!isPlayingRef.current || isEndedRef.current || embedErrorCodeRef.current !== null) {
+        lastActiveTickAt = null;
+        return;
+      }
+      const now = Date.now();
+      const dt =
+        lastActiveTickAt === null
+          ? 1
+          : Math.max(1, Math.min(5, Math.round((now - lastActiveTickAt) / 1000)));
+      lastActiveTickAt = now;
+      watchedSecondsBufferRef.current += dt;
+
+      // If YouTube infoDelivery hasn't updated currentTime within the last ~1.5s, advance local playback time
+      if (now - lastInfoDeliveryAtRef.current >= 1500) {
+        const verifiedDur = hasVerifiedDurationRef.current && durationRef.current > 0 ? durationRef.current : 0;
+        const nextTime =
+          verifiedDur > 0
+            ? Math.min(verifiedDur, currentTimeRef.current + dt)
+            : currentTimeRef.current + dt;
+        if (nextTime !== currentTimeRef.current) {
+          currentTimeRef.current = nextTime;
+          setCurrentTime(nextTime);
+        }
+      }
+    }, 1000);
+
+    return () => clearInterval(ticker);
+  }, [activeRecord?.videoId]);
+
   // Periodic watch progress auto-save (every 6 seconds while actively watching)
   useEffect(() => {
-    if (!activeRecord) return;
+    if (!activeRecord?.videoId) return;
     const interval = setInterval(() => {
-      if (currentTime > 0 && isPlayingRef.current) {
+      const rec = activeRecordRef.current;
+      if (!rec) return;
+      const t = currentTimeRef.current;
+      const d = durationRef.current;
+      if (t > 0 && isPlayingRef.current && !isEndedRef.current && embedErrorCodeRef.current === null) {
         saveWatchProgress({
-          videoId: activeRecord.videoId,
-          title: activeRecord.title,
-          channel: activeRecord.channel,
-          thumbnailUrl: activeRecord.thumbnailUrl,
-          category: activeRecord.category,
-          domain: activeRecord.domain,
-          duration,
-          currentTime,
+          videoId: rec.videoId,
+          title: rec.title,
+          channel: rec.channel,
+          thumbnailUrl: rec.thumbnailUrl,
+          category: rec.category,
+          domain: rec.domain,
+          duration: d,
+          currentTime: t,
         });
-        recordWatchActivity(6);
+        const elapsed = Math.floor(watchedSecondsBufferRef.current);
+        if (elapsed >= 1) {
+          watchedSecondsBufferRef.current = 0;
+          recordWatchActivity(elapsed);
+        }
       }
     }, 6000);
 
     return () => clearInterval(interval);
-  }, [activeRecord, currentTime, duration]);
+  }, [activeRecord?.videoId]);
 
   // Close Share dropdown on outside click
   useEffect(() => {
@@ -697,19 +892,34 @@ export function VideoPlayerModal({
 
   // Save on modal close or unmount
   const saveCurrentProgress = useCallback(() => {
-    if (activeRecord && currentTime > 3) {
+    const rec = activeRecordRef.current;
+    if (!rec) return;
+    const t = currentTimeRef.current;
+    const d = durationRef.current;
+    if (t > 3) {
       saveWatchProgress({
-        videoId: activeRecord.videoId,
-        title: activeRecord.title,
-        channel: activeRecord.channel,
-        thumbnailUrl: activeRecord.thumbnailUrl,
-        category: activeRecord.category,
-        domain: activeRecord.domain,
-        duration,
-        currentTime,
+        videoId: rec.videoId,
+        title: rec.title,
+        channel: rec.channel,
+        thumbnailUrl: rec.thumbnailUrl,
+        category: rec.category,
+        domain: rec.domain,
+        duration: d,
+        currentTime: t,
       });
     }
-  }, [activeRecord, currentTime, duration]);
+    const pending = Math.floor(watchedSecondsBufferRef.current);
+    if (pending >= 1) {
+      watchedSecondsBufferRef.current = 0;
+      recordWatchActivity(pending);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      saveCurrentProgress();
+    };
+  }, [saveCurrentProgress]);
 
   const handleClose = useCallback(() => {
     saveCurrentProgress();
@@ -720,6 +930,9 @@ export function VideoPlayerModal({
   const seekToTimestamp = useCallback(
     (seconds: number, broadcastSync = true) => {
       const targetSeconds = Math.max(0, Math.floor(seconds));
+      currentTimeRef.current = targetSeconds;
+      isEndedRef.current = false;
+      isPlayingRef.current = true;
       setCurrentTime(targetSeconds);
       setIsEnded(false);
       setAutoPlayCountdown(null);
@@ -801,22 +1014,23 @@ export function VideoPlayerModal({
   );
 
   const handleMarkVideoCompleted = useCallback(() => {
-    if (!activeRecord) return;
-    const total = duration > 0 ? duration : 600;
+    const rec = activeRecordRef.current;
+    if (!rec) return;
+    const total = durationRef.current > 0 ? durationRef.current : 600;
     saveWatchProgress({
-      videoId: activeRecord.videoId,
-      title: activeRecord.title,
-      channel: activeRecord.channel,
-      thumbnailUrl: activeRecord.thumbnailUrl,
-      category: activeRecord.category,
-      domain: activeRecord.domain,
+      videoId: rec.videoId,
+      title: rec.title,
+      channel: rec.channel,
+      thumbnailUrl: rec.thumbnailUrl,
+      category: rec.category,
+      domain: rec.domain,
       duration: total,
       currentTime: total,
     });
     recordWatchActivity(60);
     setActionLoggedToast('Marked Completed (+1m logged)');
     setTimeout(() => setActionLoggedToast(null), 2400);
-  }, [activeRecord, duration]);
+  }, []);
 
   // A-B Segment Loop: auto-seek back to A whenever playback reaches B
   useEffect(() => {
@@ -1290,9 +1504,9 @@ export function VideoPlayerModal({
     [activeRecord, transcriptSegments, videoChapters, transcriptLoadedFor, duration]
   );
 
-  // Auto-generate flashcards once when user reaches >= 80% watch completion
+  // Auto-generate flashcards once when user reaches >= 80% verified watch completion
   useEffect(() => {
-    if (!activeRecord?.videoId || duration <= 30) return;
+    if (!activeRecord?.videoId || !hasVerifiedDurationRef.current || duration <= 30) return;
     const pct = currentTime / duration;
     if (pct >= 0.8 && !autoCardsTriggeredForRef.current.has(activeRecord.videoId)) {
       autoCardsTriggeredForRef.current.add(activeRecord.videoId);
@@ -1438,6 +1652,10 @@ export function VideoPlayerModal({
   }, [activeRecord, studyQueue.items]);
 
   const nextUpCandidate = nextQueuedVideo || relatedVideos[0] || null;
+  const nextUpCandidateRef = useRef<ContentRecord | null>(nextUpCandidate);
+  useEffect(() => {
+    nextUpCandidateRef.current = nextUpCandidate;
+  }, [nextUpCandidate]);
 
   // Save all currently loaded recommended videos onto the website library & sync to connected devices
   const handleSaveAllRelatedToSite = useCallback(() => {
@@ -1465,6 +1683,7 @@ export function VideoPlayerModal({
       if (!inLocalCatalog || String(newRec.id || '').startsWith('yt-related-')) {
         saveCustomVideo(newRec);
       }
+      isEndedRef.current = false;
       setIsEnded(false);
       setIsPausedOverlayVisible(false);
       setAutoPlayCountdown(null);
@@ -1509,6 +1728,7 @@ export function VideoPlayerModal({
       } else if (lower === 'k' || e.key === ' ') {
         e.preventDefault();
         const nextPlay = !isPlaying;
+        isPlayingRef.current = nextPlay;
         setIsPlaying(nextPlay);
         setIsPausedOverlayVisible(!nextPlay);
         sendIframeCommand(nextPlay ? 'playVideo' : 'pauseVideo', []);
@@ -1558,10 +1778,12 @@ export function VideoPlayerModal({
   // Auto-play countdown timer when video reaches the end (declared BEFORE early return to obey Rules of Hooks)
   useEffect(() => {
     if (!activeRecord || !isEnded || autoPlayCountdown === null) return;
+    if (!nextUpCandidate) {
+      setAutoPlayCountdown(null);
+      return;
+    }
     if (autoPlayCountdown <= 0) {
-      if (nextUpCandidate) {
-        handlePlayRelated(nextUpCandidate);
-      }
+      handlePlayRelated(nextUpCandidate);
       return;
     }
     const timer = setTimeout(() => {
@@ -1569,6 +1791,28 @@ export function VideoPlayerModal({
     }, 1000);
     return () => clearTimeout(timer);
   }, [activeRecord, isEnded, autoPlayCountdown, nextUpCandidate, handlePlayRelated]);
+
+  // Switch stream mode while preserving playback position & resetting iframe handshake state
+  const switchPlayerMode = useCallback(
+    (nextMode: 'standard-yt' | 'clean-yt' | 'adfree') => {
+      if (nextMode === playerMode) return;
+      const savedSec = Math.max(0, Math.floor(currentTimeRef.current));
+      setResumeTime(savedSec);
+      lastInfoDeliveryAtRef.current = 0;
+      prevPlayerStateRef.current = null;
+      embedErrorCodeRef.current = null;
+      setEmbedErrorCode(null);
+      isEndedRef.current = false;
+      setIsEnded(false);
+      setAutoPlayCountdown(null);
+      isPlayingRef.current = true;
+      setIsPlaying(true);
+      setIsPausedOverlayVisible(false);
+      setPlayerMode(nextMode);
+      setIframeKey((k) => k + 1);
+    },
+    [playerMode]
+  );
 
   // Active spoken transcript segment matching currentTime
   const activeTranscriptStart = useMemo(() => {
@@ -1591,12 +1835,14 @@ export function VideoPlayerModal({
 
   if (!activeRecord) return null;
 
+  const proxyStartParam = resumeTime > 0 ? `&t=${resumeTime}` : '';
+  const pipedStartParam = resumeTime > 0 ? `?t=${resumeTime}` : '';
   const PROXY_MIRRORS = [
-    `https://piped.video/embed/${activeRecord.videoId}`,
-    `https://yewtu.be/embed/${activeRecord.videoId}?autoplay=1`,
-    `https://invidious.nerdvpn.de/embed/${activeRecord.videoId}?autoplay=1`,
-    `https://inv.tux.pizza/embed/${activeRecord.videoId}?autoplay=1`,
-    `https://invidious.privacyredirect.com/embed/${activeRecord.videoId}?autoplay=1&quality=dash`,
+    `https://piped.video/embed/${activeRecord.videoId}${pipedStartParam}`,
+    `https://yewtu.be/embed/${activeRecord.videoId}?autoplay=1${proxyStartParam}`,
+    `https://invidious.nerdvpn.de/embed/${activeRecord.videoId}?autoplay=1${proxyStartParam}`,
+    `https://inv.tux.pizza/embed/${activeRecord.videoId}?autoplay=1${proxyStartParam}`,
+    `https://invidious.privacyredirect.com/embed/${activeRecord.videoId}?autoplay=1&quality=dash${proxyStartParam}`,
   ];
 
   const youtubeUrl = activeRecord.url || `https://www.youtube.com/watch?v=${activeRecord.videoId}`;
@@ -1628,6 +1874,11 @@ export function VideoPlayerModal({
       : proxyUrl;
 
   const rotateMirror = () => {
+    setResumeTime(Math.max(0, Math.floor(currentTimeRef.current)));
+    lastInfoDeliveryAtRef.current = 0;
+    prevPlayerStateRef.current = null;
+    isPlayingRef.current = true;
+    setIsPlaying(true);
     setMirrorIndex((prev) => (prev + 1) % PROXY_MIRRORS.length);
     setIframeKey((k) => k + 1);
   };
@@ -1775,7 +2026,7 @@ export function VideoPlayerModal({
             {/* Stream Mode Selector */}
             <div className="flex items-center rounded-md bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] p-0.5 text-[11px]">
               <button
-                onClick={() => setPlayerMode('standard-yt')}
+                onClick={() => switchPlayerMode('standard-yt')}
                 className={`px-2 sm:px-2.5 py-1 rounded-[5px] font-medium transition-colors flex items-center gap-1 cursor-pointer ${
                   playerMode === 'standard-yt'
                     ? 'bg-[#0D99FF] text-white'
@@ -1787,7 +2038,7 @@ export function VideoPlayerModal({
                 <span>HD</span>
               </button>
               <button
-                onClick={() => setPlayerMode('clean-yt')}
+                onClick={() => switchPlayerMode('clean-yt')}
                 className={`px-2 sm:px-2.5 py-1 rounded-[5px] font-medium transition-colors flex items-center gap-1 cursor-pointer ${
                   playerMode === 'clean-yt'
                     ? 'bg-emerald-600 text-white'
@@ -1799,10 +2050,7 @@ export function VideoPlayerModal({
                 <span className="hidden sm:inline">No-Cookie</span>
               </button>
               <button
-                onClick={() => {
-                  setPlayerMode('adfree');
-                  setIframeKey((k) => k + 1);
-                }}
+                onClick={() => switchPlayerMode('adfree')}
                 className={`hidden sm:flex px-2.5 py-1 rounded-[5px] font-medium transition-colors items-center gap-1 cursor-pointer ${
                   playerMode === 'adfree'
                     ? 'bg-zinc-900 dark:bg-zinc-700 text-white'
@@ -2080,6 +2328,7 @@ export function VideoPlayerModal({
 
                       <button
                         onClick={() => {
+                          isEndedRef.current = false;
                           setIsEnded(false);
                           setAutoPlayCountdown(null);
                         }}
@@ -2206,7 +2455,9 @@ export function VideoPlayerModal({
                       )}
                       <button
                         onClick={() => {
+                          isEndedRef.current = false;
                           setIsEnded(false);
+                          setAutoPlayCountdown(null);
                           setActiveTab('related');
                         }}
                         className="px-3 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] text-white font-medium transition-colors cursor-pointer flex items-center gap-1"
@@ -2221,7 +2472,7 @@ export function VideoPlayerModal({
 
               {/* DevTube In-Portal Pause Shelf Overlay */}
               {isPausedOverlayVisible && !isEnded && relatedVideos.length > 0 && (
-                <div className="absolute bottom-0 left-0 right-0 z-20 bg-[#141417]/95 border-t border-white/[0.08] pt-2.5 pb-2.5 px-3 sm:px-4 text-white">
+                <div className="absolute bottom-12 left-0 right-0 z-20 bg-[#141417]/95 border-y border-white/[0.08] pt-2.5 pb-2.5 px-3 sm:px-4 text-white">
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-400">
                       <ShieldCheck size={13} className="shrink-0" />
@@ -2281,7 +2532,13 @@ export function VideoPlayerModal({
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                     <button
                       onClick={() => {
+                        embedErrorCodeRef.current = null;
                         setEmbedErrorCode(null);
+                        setResumeTime(Math.max(0, Math.floor(currentTimeRef.current)));
+                        lastInfoDeliveryAtRef.current = 0;
+                        prevPlayerStateRef.current = null;
+                        isPlayingRef.current = true;
+                        setIsPlaying(true);
                         setPlayerMode('adfree');
                         rotateMirror();
                       }}
@@ -2527,6 +2784,7 @@ export function VideoPlayerModal({
                 type="button"
                 onClick={() => {
                   const nextPlay = !isPlaying;
+                  isPlayingRef.current = nextPlay;
                   setIsPlaying(nextPlay);
                   setIsPausedOverlayVisible(!nextPlay);
                   sendIframeCommand(nextPlay ? 'playVideo' : 'pauseVideo', []);
@@ -2710,7 +2968,11 @@ export function VideoPlayerModal({
 
               <button
                 onClick={() => {
-                  setIsEnded((prev) => !prev);
+                  setIsEnded((prev) => {
+                    const next = !prev;
+                    isEndedRef.current = next;
+                    return next;
+                  });
                   setAutoPlayCountdown(null);
                 }}
                 className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors flex items-center gap-1 cursor-pointer ${

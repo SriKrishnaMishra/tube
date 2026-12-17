@@ -44,6 +44,7 @@ import { shareVideoWithNativeOrCopy } from '../utils/shareLink';
 import { getWatchLaterIds, toggleWatchLaterId, HABIT_UPDATED_EVENT } from '../utils/habitTracker';
 import { quickAddVideoToRoadmap } from '../utils/roadmapStorage';
 import { generateFlashcardsForVideo } from '../utils/flashcardGenerator';
+import { DEFAULT_CURATED_CHANNELS } from './curatedChannels';
 
 interface ContentBrowserProps {
   records: ContentRecord[];
@@ -81,7 +82,7 @@ export function ContentBrowser({
   onRestoreRecord,
   isSyncingLiveChannels = false,
   liveUploadsCount = 0,
-  channelsTrackedCount = 55,
+  channelsTrackedCount = DEFAULT_CURATED_CHANNELS.length,
   lastLiveSyncAt = null,
   onRefreshLiveChannels,
 }: ContentBrowserProps) {

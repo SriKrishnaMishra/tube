@@ -139,10 +139,12 @@ object DevTubePlayerController {
         fun onPlayerState(stateCode: Int, currentTime: Double, duration: Double) {
             // YouTube IFrame API: 1 = PLAYING, 2 = PAUSED, 0 = ENDED
             val playing = stateCode == 1
+            val safeDuration = if (duration > 1.0) duration else _state.value.durationSec
+            val effectiveTime = if (stateCode == 0 && safeDuration > 1.0) safeDuration else currentTime
             _state.update { cur ->
                 cur.copy(
                     isPlaying = playing,
-                    currentTimeSec = if (currentTime >= 0.0) currentTime else cur.currentTimeSec,
+                    currentTimeSec = if (effectiveTime >= 0.0) effectiveTime else cur.currentTimeSec,
                     durationSec = if (duration > 1.0) duration else cur.durationSec
                 )
             }
@@ -151,7 +153,8 @@ object DevTubePlayerController {
             if (vid != null && (now - lastPersistTimestampMs > 4000L || stateCode == 2 || stateCode == 0)) {
                 lastPersistTimestampMs = now
                 val d = if (duration > 1.0) duration.toInt() else maxOf(vid.duration, 60)
-                onProgressPersist?.invoke(vid, currentTime.toInt().coerceAtLeast(0), d)
+                val persistedSec = if (stateCode == 0) d else effectiveTime.toInt().coerceAtLeast(0)
+                onProgressPersist?.invoke(vid, persistedSec, d)
             }
         }
 

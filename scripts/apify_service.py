@@ -28,7 +28,7 @@ DEFAULT_QUEUE_ID = os.environ.get("APIFY_QUEUE_ID", "")
 UA = {"User-Agent": "RecTracker-Apify/1.0"}
 
 # In-memory high-speed cache for instant sub-millisecond responses
-_DATASET_CACHE: dict[str, Any] = {"items": [], "cached_at": 0}
+_DATASET_CACHE: dict[str, Any] = {"items": [], "cached_at": 0, "error_until": 0.0}
 CACHE_TTL_SECONDS = 300  # 5 minutes cache
 
 
@@ -52,16 +52,24 @@ def get_dataset_items(dataset_id: Optional[str] = None, limit: int = 100, force_
     """Fetch scraped video items from Apify dataset with high-speed memory caching."""
     global _DATASET_CACHE
 
-    did = dataset_id or DEFAULT_DATASET_ID
-    # Return from memory cache instantly if fresh
-    if not force_refresh and _DATASET_CACHE["items"] and (time.time() - _DATASET_CACHE["cached_at"] < CACHE_TTL_SECONDS):
-        return _DATASET_CACHE["items"]
+    did = (dataset_id or DEFAULT_DATASET_ID or "").strip()
+    if not did or not APIFY_TOKEN.strip():
+        return []
+
+    now_s = time.time()
+    # Return from memory cache instantly if fresh or in negative-cache backoff
+    if not force_refresh:
+        if _DATASET_CACHE["items"] and (now_s - _DATASET_CACHE["cached_at"] < CACHE_TTL_SECONDS):
+            return _DATASET_CACHE["items"]
+        if now_s < float(_DATASET_CACHE.get("error_until") or 0.0):
+            return _DATASET_CACHE["items"]
 
     url = f"https://api.apify.com/v2/datasets/{did}/items?limit={limit}"
     try:
         raw_items = _api_get(url)
     except Exception as e:
         print(f"[Apify] Error fetching dataset items: {e}")
+        _DATASET_CACHE["error_until"] = now_s + 60.0
         # Return stale cache if available rather than failing
         return _DATASET_CACHE["items"] if _DATASET_CACHE["items"] else []
 

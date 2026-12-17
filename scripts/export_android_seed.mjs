@@ -9,7 +9,7 @@ const outPath = path.join(root, 'mobile-android', 'app', 'src', 'main', 'assets'
 const entryCode = `
   import { DOMAINS, SUBCATEGORIES } from './src/taxonomy.ts';
   import { TAXONOMY_VIDEOS } from './src/taxonomyVideos.ts';
-  import { DEFAULT_CURATED_CHANNELS } from './src/components/curatedChannels.ts';
+  import { DEFAULT_CURATED_CHANNELS, AWESOME_RESOURCE_WEBSITES } from './src/components/curatedChannels.ts';
   import { DEFAULT_ROADMAPS } from './src/utils/roadmapStorage.ts';
   import { getFlashcards } from './src/utils/flashcardStorage.ts';
 
@@ -35,6 +35,10 @@ const entryCode = `
     id: ch.id,
     name: ch.name,
     handle: ch.handle || '',
+    channelUrl: ch.channelUrl || '',
+    youtubeChannelId: ch.youtubeChannelId || '',
+    section: ch.section || '',
+    playlistUrl: ch.playlistUrl || '',
     avatarUrl: ch.avatarUrl || '',
     domain: ch.domain || 'Software Engineering Practice',
     category: ch.category || 'Core Engineering',
@@ -43,6 +47,14 @@ const entryCode = `
     description: ch.description || '',
     videoCount: ch.videoCount || 0,
     tags: ch.tags || [],
+  }));
+
+  const websites = AWESOME_RESOURCE_WEBSITES.map(w => ({
+    id: w.id,
+    title: w.title,
+    url: w.url,
+    category: w.category || '',
+    description: w.description || '',
   }));
 
   const seenVid = new Set();
@@ -107,11 +119,12 @@ const entryCode = `
   }));
 
   export const SEED_PAYLOAD = {
-    version: 1,
+    version: 2,
     generatedAt: Date.now(),
     domains,
     categories,
     channels,
+    websites,
     videos,
     roadmaps,
     flashcards,

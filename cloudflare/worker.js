@@ -917,16 +917,17 @@ export default {
         return p[0] || 600;
       };
       let channelPath = "";
-      const urlMatch = rawQ.match(/youtube\.com\/((?:@[^/?#]+)|(?:channel\/[^/?#]+)|(?:c\/[^/?#]+))/i);
-      if (urlMatch) channelPath = `/${urlMatch[1]}`;
-      else if (rawQ.startsWith("@")) channelPath = `/${rawQ.split(/[/?#]/)[0]}`;
+      const urlMatch = rawQ.match(
+        /(?:youtube\.com\/|^\/?)((?:@[^/?#]+)|(?:channel\/[^/?#]+)|(?:c\/[^/?#]+)|(?:user\/[^/?#]+))/i
+      );
+      if (urlMatch) channelPath = `/${urlMatch[1].replace(/^(channel|c|user)\//i, (_, p) => `${p.toLowerCase()}/`)}`;
       else if (/^UC[a-zA-Z0-9_-]{20,}$/.test(rawQ)) channelPath = `/channel/${rawQ}`;
       else {
         try {
           const sr = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(rawQ)}&sp=EgIQAg%253D%253D`, { headers: ytHeaders });
           if (sr.ok) {
             const sh = await sr.text();
-            const bm = sh.match(/"canonicalBaseUrl":"(\/@[^"\\]+|\/channel\/UC[^"\\]+)"/);
+            const bm = sh.match(/"canonicalBaseUrl":"(\/@[^"\\]+|\/channel\/UC[^"\\]+|\/c\/[^"\\]+|\/user\/[^"\\]+)"/);
             if (bm) channelPath = bm[1];
           }
         } catch (_) {}

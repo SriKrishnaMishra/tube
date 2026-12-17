@@ -19,6 +19,7 @@ import {
   USER_PREFS_UPDATED_EVENT,
   UserPreferences,
 } from '../utils/userPreferences';
+import { DEFAULT_CURATED_CHANNELS } from './curatedChannels';
 
 export interface LiveTodayFeedShelfProps {
   records: ContentRecord[];
@@ -33,7 +34,7 @@ export function LiveTodayFeedShelf({
   records,
   onPlayInModal,
   isSyncingLiveChannels = false,
-  channelsTrackedCount = 55,
+  channelsTrackedCount = DEFAULT_CURATED_CHANNELS.length,
   lastLiveSyncAt = null,
   onRefreshLiveChannels,
 }: LiveTodayFeedShelfProps) {

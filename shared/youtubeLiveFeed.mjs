@@ -19,6 +19,18 @@ export const DEFAULT_LIVE_CHANNEL_HANDLES = [
   '@TechWorldwithNana',
   '@NetworkChuck',
   '@hnasr',
+  '@umarjamilai',
+  '@YannicKilcher',
+  '@LangChain',
+  '@aiDotEngineer',
+  '@ColeMedin',
+  '@HuggingFace',
+  '@anthropic-ai',
+  '@OpenAI',
+  '@AsliEngineering',
+  '@LowLevelTV',
+  '@jonhoo',
+  '@takeUforward',
 ];
 
 const VALID_YT_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
@@ -70,16 +82,17 @@ export function parseDurationAny(input) {
 }
 
 const CHANNEL_PRIORS = [
-  { pattern: /krish\s*naik|karpathy|sam\s*witteveen|cole\s*medin|dave\s*ebbelaar|deeplearning|statquest|3blue1brown|two\s*minute|yannic|ai\s*explained|sentdex|nicholas\s*renotte|codebasics|prompt\s*engineering/i, domain: 'AI & Machine Learning' },
-  { pattern: /piyush\s*garg|bytebytego|hussein\s*nasser|hnasr|techworld|nana|networkchuck|jeff\s*geerling|stephane\s*maarek|continuous\s*delivery|dave\s*farley|gkcs|ibm\s*technology/i, domain: 'Cloud & DevOps' },
-  { pattern: /primeagen|primetime|theprimetimeagen|ddd\s*europe|neetcode|take\s*u\s*forward|striver|kunal\s*kushwaha/i, domain: 'Software Engineering Practice' },
-  { pattern: /kevin\s*powell|web\s*dev\s*simplified|t3\.gg|theo|traversy|net\s*ninja|javascript\s*mastery|designcourse|codevolution|lama\s*dev|developedbyed|ania\s*kubow|florin\s*pop|academind|fireship/i, domain: 'Web Development' },
-  { pattern: /chai\s*aur\s*code|hitesh\s*choudhary|codewithharry|freecodecamp|programming\s*with\s*mosh|bro\s*code|apna\s*college|telusko|coding\s*train/i, domain: 'Programming Languages' },
-  { pattern: /computerphile|simplilearn|alex\s*the\s*analyst|luke\s*barousse|guy\s*in\s*a\s*cube/i, domain: 'Security & Data' },
+  { pattern: /krish\s*naik|karpathy|sam\s*witteveen|cole\s*medin|dave\s*ebbelaar|deeplearning|statquest|3blue1brown|two\s*minute|yannic|ai\s*explained|sentdex|nicholas\s*renotte|codebasics|prompt\s*engineering|umar\s*jamil|welch\s*labs|machine\s*learning\s*street|dwarkesh|lex\s*fridman|stanford|mit\s*opencourseware|alexander\s*amini|serrano|arxiv\s*insights|codeemporium|henry\s*ai|discover\s*ai|bycloud|ai\s*coffee|canziani|deep\s*mind|langchain|ai\s*engineer|assemblyai|ai\s*jason|kamradt|llamaindex|hugging\s*face|weights\s*&\s*biases|anthropic|open\s*ai|shaw\s*talebi|mervin\s*praison|campusx|aladdin\s*persson|daniel\s*bourke|mlops|data\s*science|statistics|pydata|kaggle|pytorch|tensorflow/i, domain: 'AI & Machine Learning' },
+  { pattern: /piyush\s*garg|bytebytego|hussein\s*nasser|hnasr|techworld|nana|networkchuck|jeff\s*geerling|stephane\s*maarek|continuous\s*delivery|dave\s*farley|gkcs|ibm\s*technology|jordan\s*has\s*no\s*life|arpit\s*bhayani|kleppmann|tech\s*dummies|codekarle|infoq|goto|christian\s*lempa|coding\s*tech|cloudflare|google\s*cloud|system\s*design\s*fight/i, domain: 'Cloud & DevOps' },
+  { pattern: /primeagen|primetime|theprimetimeagen|ddd\s*europe|neetcode|take\s*u\s*forward|striver|kunal\s*kushwaha|abdul\s*bari|errichto|williamfiset|ndc\s*conferences|cs50/i, domain: 'Software Engineering Practice' },
+  { pattern: /kevin\s*powell|web\s*dev\s*simplified|t3\.gg|theo|traversy|net\s*ninja|javascript\s*mastery|designcourse|codevolution|lama\s*dev|developedbyed|ania\s*kubow|florin\s*pop|academind|fireship|hitesh\s*choudhary/i, domain: 'Web Development' },
+  { pattern: /chai\s*aur\s*code|codewithharry|freecodecamp|programming\s*with\s*mosh|bro\s*code|apna\s*college|telusko|coding\s*train|low\s*level|tsoding|casey\s*muratori|molly\s*rocket|jonathan\s*blow|the\s*cherno|cppcon|no\s*boilerplate|jon\s*gjengset|lets\s*get\s*rusty|mcoding|arjancodes|corey\s*schafer|dreams\s*of\s*code|anthonygg|ben\s*eater|julia|ruby|audio\s*program|\bdsp\b|\bjuce\b/i, domain: 'Programming Languages' },
+  { pattern: /flutter|react\s*native|swiftui|hacking\s*with\s*swift|sean\s*allen|philipp\s*lackner|resocoder/i, domain: 'Mobile Development' },
+  { pattern: /computerphile|simplilearn|alex\s*the\s*analyst|luke\s*barousse|guy\s*in\s*a\s*cube|cmu\s*database|seattle\s*data|confluent|planetscale|liveoverflow|rstats|tidyverse|databricks/i, domain: 'Security & Data' },
 ];
 
 const DEV_ALLOW_RE =
-  /\b(ai|ml|llm|gpt|claude|gemini|open\s*ai|langchain|langgraph|rag|agent|agentic|neural|transformer|deep\s*learning|machine\s*learning|computer\s*science|programming|software|developer|coding|code|algorithm|data\s*structure|leetcode|dsa|python|javascript|typescript|rust|golang|java|c\+\+|kotlin|swift|react|next\.?js|vue|svelte|node\.?js|fastapi|django|spring|html|css|tailwind|api|graphql|grpc|docker|kubernetes|k8s|terraform|devops|sre|ci\/cd|github|git|linux|cloud|aws|azure|gcp|database|sql|postgres|mysql|mongodb|redis|kafka|spark|cybersecurity|cryptography|oauth|jwt|sso|system\s*design|distributed|microservice|backend|frontend|fullstack|full-stack|mobile|flutter|react\s*native|ios|android|webassembly|wasm|figma|ui\/ux|open\s*source|terminal|cli|bash|vim|neovim|harness|testing|qa|compiler|operating\s*system)\b/i;
+  /\b(ai|ml|llm|gpt|claude|gemini|open\s*ai|deep\s*mind|anthropic|langchain|langgraph|rag|agent|agentic|neural|transformer|deep\s*learning|machine\s*learning|data\s*science|statistics|pydata|rstats|tidyverse|kaggle|databricks|hugging\s*face|pytorch|tensorflow|computer\s*science|programming|audio\s*programming|dsp|juce|software|developer|coding|code|algorithm|data\s*structure|leetcode|dsa|python|javascript|typescript|rust|golang|java|c\+\+|kotlin|swift|julia|ruby|react|next\.?js|vue|svelte|node\.?js|fastapi|django|spring|html|css|tailwind|api|graphql|grpc|docker|kubernetes|k8s|terraform|devops|sre|ci\/cd|github|git|linux|cloud|aws|azure|gcp|database|sql|postgres|mysql|mongodb|redis|kafka|spark|cybersecurity|cryptography|oauth|jwt|sso|system\s*design|distributed|microservice|backend|frontend|fullstack|full-stack|mobile|flutter|react\s*native|ios|android|webassembly|wasm|figma|ui\/ux|open\s*source|terminal|cli|bash|vim|neovim|harness|testing|qa|compiler|operating\s*system)\b/i;
 
 const NON_DEV_BLOCK_RE =
   /\b(us\s+government|world\s+history|american\s+history|european\s+history|civics|constitution|supreme\s+court|congress|presidential\s+election|senate|federalism|biology|anatomy|physiology|organic\s+chemistry|astronomy|mythology|theology|philosophy\s+#\d+|psychology\s+#\d+|literature|lets\s+catch\s+up|let'?s\s+catch\s+up|live\s+streaming|i\s+am\s+game\s+dev|we\s+make\s+unreal\s+game|chill\s+stream|q\s*&\s*a\s+stream)\b/i;
@@ -403,15 +416,59 @@ export async function fetchVideoDurationsMap(
   return durations;
 }
 
+export function parseYouTubeChannelInput(handleOrId) {
+  const raw = String(handleOrId || '').trim();
+  if (!raw) return { raw: '', channelPath: '', channelId: '', handleLabel: '', isPlaylist: false };
+
+  if (/(?:^|youtube\.com\/)playlist(?:[/?#]|$)/i.test(raw) || /[?&]list=/.test(raw)) {
+    return { raw, channelPath: '', channelId: '', handleLabel: '', isPlaylist: true };
+  }
+
+  const pathMatch = raw.match(
+    /(?:youtube\.com\/|^\/?)((?:@[^/?#]+)|(?:channel\/[^/?#]+)|(?:c\/[^/?#]+)|(?:user\/[^/?#]+))/i
+  );
+  if (pathMatch) {
+    const seg = pathMatch[1].replace(/^(channel|c|user)\//i, (_, prefix) => `${prefix.toLowerCase()}/`);
+    const channelPath = `/${seg}`;
+    const handleLabel = seg.startsWith('@') ? seg : '';
+    const cidMatch = seg.match(/^channel\/(UC[a-zA-Z0-9_-]{20,})$/);
+    const channelId = cidMatch ? cidMatch[1] : '';
+    return { raw, channelPath, channelId, handleLabel, isPlaylist: false };
+  }
+
+  if (/^UC[a-zA-Z0-9_-]{20,}$/.test(raw)) {
+    return { raw, channelPath: `/channel/${raw}`, channelId: raw, handleLabel: '', isPlaylist: false };
+  }
+
+  const legacyUrlMatch = raw.match(/youtube\.com\/([a-zA-Z0-9_.-]+)(?:[/?#]|$)/i);
+  if (
+    legacyUrlMatch &&
+    !['watch', 'playlist', 'results', 'shorts', 'feed', 'feeds', 'embed', 'live', 'channel', 'c', 'user', 'redirect'].includes(
+      legacyUrlMatch[1].toLowerCase()
+    )
+  ) {
+    return { raw, channelPath: `/${legacyUrlMatch[1]}`, channelId: '', handleLabel: '', isPlaylist: false };
+  }
+
+  return {
+    raw,
+    channelPath: `/@${raw.replace(/[^a-zA-Z0-9_.-]/g, '')}`,
+    channelId: '',
+    handleLabel: '',
+    isPlaylist: false,
+  };
+}
+
 export async function fetchSingleChannelLiveUploads(
   handleOrId,
   { perChannelLimit = 4, channelIdCache = null, youtubeApiKey = '', fetchImpl = fetch } = {}
 ) {
-  const raw = String(handleOrId || '').trim();
-  if (!raw) return [];
+  const parsed = parseYouTubeChannelInput(handleOrId);
+  if (!parsed.raw || parsed.isPlaylist) return [];
+  const raw = parsed.raw;
   const key = raw.toLowerCase();
-  const handleLabel = raw.startsWith('@') ? raw : '';
-  const directCid = /^UC[a-zA-Z0-9_-]{20,}$/.test(raw) ? raw : channelIdCache?.get(key) || '';
+  const handleLabel = parsed.handleLabel;
+  const directCid = parsed.channelId || channelIdCache?.get(key) || '';
 
   // Quota-safe YouTube Data API v3 upload playlist fetch (UU... costs 1 unit vs 100 units for search.list) with ETag caching
   if (directCid && youtubeApiKey) {
@@ -496,11 +553,7 @@ export async function fetchSingleChannelLiveUploads(
     } catch {}
   }
 
-  const channelPath = directCid
-    ? `/channel/${directCid}`
-    : raw.startsWith('@')
-    ? `/${raw.split(/[/?#]/)[0]}`
-    : `/@${raw.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const channelPath = directCid ? `/channel/${directCid}` : parsed.channelPath;
 
   const items = [];
   const seen = new Set();

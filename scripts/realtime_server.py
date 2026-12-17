@@ -18,6 +18,7 @@ import asyncio
 import json
 import os
 import re
+import socket
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -28,8 +29,25 @@ from typing import Any, Optional
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
+
+# Prefer IPv4 for external HTTPS lookups on Windows networks where IPv6 stalls before fallback
+_ORIG_GETADDRINFO = socket.getaddrinfo
+
+
+def _ipv4_first_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+    if family == socket.AF_UNSPEC and host not in ("localhost", "127.0.0.1", "::1", None):
+        try:
+            res = _ORIG_GETADDRINFO(host, port, socket.AF_INET, type, proto, flags)
+            if res:
+                return res
+        except OSError:
+            pass
+    return _ORIG_GETADDRINFO(host, port, family, type, proto, flags)
+
+
+socket.getaddrinfo = _ipv4_first_getaddrinfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from taxonomy import get_taxonomy  # noqa: E402
@@ -165,19 +183,99 @@ async def _watch_workspace_changes() -> None:
         await asyncio.sleep(2.5)
 
 
+_NOTIFIED_UPLOAD_IDS: set[str] = set()
+_UPLOAD_WATCHER_INITIALIZED = False
+
+
+async def _watch_live_channel_uploads() -> None:
+    """Polls tracked YouTube channels periodically and pushes real-time SSE notifications on new uploads."""
+    global _UPLOAD_WATCHER_INITIALIZED
+    # Seed seen IDs from disk cache first so server startup never spams old videos
+    for ch_entry in list(_PER_CHANNEL_UPLOADS_CACHE.values()):
+        for it in ch_entry.get("items") or []:
+            vid = str(it.get("videoId") or "").strip()
+            if vid:
+                _NOTIFIED_UPLOAD_IDS.add(vid)
+    _UPLOAD_WATCHER_INITIALIZED = True
+
+    await asyncio.sleep(15.0)
+    while True:
+        try:
+            handles = list(_DEFAULT_LIVE_CHANNEL_HANDLES)
+            payload = await asyncio.to_thread(_collect_live_feed_sync, handles, 180, "live_watcher", False)
+            uploads = list(payload.get("uploads") or [])
+            new_items = []
+            for it in uploads:
+                vid = str(it.get("videoId") or "").strip()
+                if vid and vid not in _NOTIFIED_UPLOAD_IDS:
+                    _NOTIFIED_UPLOAD_IDS.add(vid)
+                    new_items.append(it)
+            if len(_NOTIFIED_UPLOAD_IDS) > 2000:
+                # Keep bounded memory
+                trimmed = set(list(_NOTIFIED_UPLOAD_IDS)[-1500:])
+                _NOTIFIED_UPLOAD_IDS.clear()
+                _NOTIFIED_UPLOAD_IDS.update(trimmed)
+
+            for item in new_items[:5]:
+                vid = str(item.get("videoId") or "")
+                ch = str(item.get("channel") or "DevTube Creator")
+                title = str(item.get("title") or "New Developer Video")
+                cat = str(item.get("category") or item.get("domain") or "Software Engineering")
+                notif_title = f"New Video from {ch}"
+                notif_msg = f"{title} • {cat}"
+                await _emit_api_event(
+                    method="WATCH",
+                    path="/api/feeds/live-uploads",
+                    status=200,
+                    duration_ms=0.0,
+                    summary=f"{ch}: {title}",
+                    notify_title=notif_title,
+                    notify_message=notif_msg,
+                    notify_type="video",
+                )
+                await _push_sync_event(
+                    "notification",
+                    {
+                        "id": f"upload_{vid}",
+                        "title": notif_title,
+                        "message": notif_msg,
+                        "type": "video",
+                        "url": f"/?v={vid}",
+                        "videoId": vid,
+                        "timestamp": int(time.time() * 1000),
+                    },
+                )
+            if new_items:
+                await _push_sync_event(
+                    "CATALOG_DELTA",
+                    {
+                        "count": len(new_items),
+                        "videoIds": [str(x.get("videoId") or "") for x in new_items[:12]],
+                        "timestamp": int(time.time() * 1000),
+                    },
+                )
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            print(f"[UploadWatcher] {exc}")
+        await asyncio.sleep(180.0)
+
+
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI):
     watcher_task = asyncio.create_task(_watch_workspace_changes())
+    upload_watcher_task = asyncio.create_task(_watch_live_channel_uploads())
     import threading
     threading.Thread(
         target=_collect_live_feed_sync,
-        args=(list(_DEFAULT_LIVE_CHANNEL_HANDLES), 140, "startup"),
+        args=(list(_DEFAULT_LIVE_CHANNEL_HANDLES), 180, "startup"),
         daemon=True,
     ).start()
     try:
         yield
     finally:
         watcher_task.cancel()
+        upload_watcher_task.cancel()
 
 
 app = FastAPI(
@@ -499,16 +597,17 @@ def _parse_views_text(view_str: str) -> int:
 
 
 _CHANNEL_DOMAIN_PRIORS = [
-    (re.compile(r"krish\s*naik|karpathy|sam\s*witteveen|cole\s*medin|dave\s*ebbelaar|deeplearning|statquest|3blue1brown|two\s*minute|yannic|ai\s*explained|sentdex|nicholas\s*renotte|codebasics|prompt\s*engineering", re.I), "AI & Machine Learning"),
-    (re.compile(r"piyush\s*garg|bytebytego|hussein\s*nasser|hnasr|techworld|nana|networkchuck|jeff\s*geerling|stephane\s*maarek|continuous\s*delivery|dave\s*farley|gkcs|ibm\s*technology", re.I), "Cloud & DevOps"),
-    (re.compile(r"primeagen|primetime|theprimetimeagen|ddd\s*europe|neetcode|take\s*u\s*forward|striver|kunal\s*kushwaha", re.I), "Software Engineering Practice"),
-    (re.compile(r"kevin\s*powell|web\s*dev\s*simplified|t3\.gg|theo|traversy|net\s*ninja|javascript\s*mastery|designcourse|codevolution|lama\s*dev|developedbyed|ania\s*kubow|florin\s*pop|academind|fireship", re.I), "Web Development"),
-    (re.compile(r"chai\s*aur\s*code|hitesh\s*choudhary|codewithharry|freecodecamp|programming\s*with\s*mosh|bro\s*code|apna\s*college|telusko|coding\s*train", re.I), "Programming Languages"),
-    (re.compile(r"computerphile|simplilearn|alex\s*the\s*analyst|luke\s*barousse|guy\s*in\s*a\s*cube", re.I), "Security & Data"),
+    (re.compile(r"krish\s*naik|karpathy|sam\s*witteveen|cole\s*medin|dave\s*ebbelaar|deeplearning|statquest|3blue1brown|two\s*minute|yannic|ai\s*explained|sentdex|nicholas\s*renotte|codebasics|prompt\s*engineering|umar\s*jamil|welch\s*labs|machine\s*learning\s*street|dwarkesh|lex\s*fridman|stanford|mit\s*opencourseware|alexander\s*amini|serrano|arxiv\s*insights|codeemporium|henry\s*ai|discover\s*ai|bycloud|ai\s*coffee|canziani|deep\s*mind|langchain|ai\s*engineer|assemblyai|ai\s*jason|kamradt|llamaindex|hugging\s*face|weights\s*&\s*biases|anthropic|open\s*ai|shaw\s*talebi|mervin\s*praison|campusx|aladdin\s*persson|daniel\s*bourke|mlops|data\s*science|statistics|pydata|kaggle|pytorch|tensorflow", re.I), "AI & Machine Learning"),
+    (re.compile(r"piyush\s*garg|bytebytego|hussein\s*nasser|hnasr|techworld|nana|networkchuck|jeff\s*geerling|stephane\s*maarek|continuous\s*delivery|dave\s*farley|gkcs|ibm\s*technology|jordan\s*has\s*no\s*life|arpit\s*bhayani|kleppmann|tech\s*dummies|codekarle|infoq|goto|christian\s*lempa|coding\s*tech|cloudflare|google\s*cloud|system\s*design\s*fight", re.I), "Cloud & DevOps"),
+    (re.compile(r"primeagen|primetime|theprimetimeagen|ddd\s*europe|neetcode|take\s*u\s*forward|striver|kunal\s*kushwaha|abdul\s*bari|errichto|williamfiset|ndc\s*conferences|cs50", re.I), "Software Engineering Practice"),
+    (re.compile(r"kevin\s*powell|web\s*dev\s*simplified|t3\.gg|theo|traversy|net\s*ninja|javascript\s*mastery|designcourse|codevolution|lama\s*dev|developedbyed|ania\s*kubow|florin\s*pop|academind|fireship|hitesh\s*choudhary", re.I), "Web Development"),
+    (re.compile(r"chai\s*aur\s*code|codewithharry|freecodecamp|programming\s*with\s*mosh|bro\s*code|apna\s*college|telusko|coding\s*train|low\s*level|tsoding|casey\s*muratori|molly\s*rocket|jonathan\s*blow|the\s*cherno|cppcon|no\s*boilerplate|jon\s*gjengset|lets\s*get\s*rusty|mcoding|arjancodes|corey\s*schafer|dreams\s*of\s*code|anthonygg|ben\s*eater|julia|ruby|audio\s*program|\bdsp\b|\bjuce\b", re.I), "Programming Languages"),
+    (re.compile(r"flutter|react\s*native|swiftui|hacking\s*with\s*swift|sean\s*allen|philipp\s*lackner|resocoder", re.I), "Mobile Development"),
+    (re.compile(r"computerphile|simplilearn|alex\s*the\s*analyst|luke\s*barousse|guy\s*in\s*a\s*cube|cmu\s*database|seattle\s*data|confluent|planetscale|liveoverflow|rstats|tidyverse|databricks", re.I), "Security & Data"),
 ]
 
 _DEV_ALLOW_RE = re.compile(
-    r"\b(ai|ml|llm|gpt|claude|gemini|open\s*ai|anthropic|langchain|langgraph|rag|agent|agentic|neural|transformer|deep\s*learning|machine\s*learning|computer\s*science|programming|software|developer|coding|code|algorithm|data\s*structure|leetcode|dsa|python|javascript|typescript|rust|golang|java|c\+\+|kotlin|swift|react|next\.?js|vue|svelte|node\.?js|fastapi|django|spring|html|css|tailwind|api|graphql|grpc|docker|kubernetes|k8s|terraform|devops|sre|ci/cd|github|git|linux|cloud|aws|azure|gcp|database|sql|postgres|mysql|mongodb|redis|kafka|spark|cybersecurity|cryptography|oauth|jwt|sso|system\s*design|distributed|microservice|backend|frontend|fullstack|full-stack|mobile|flutter|react\s*native|ios|android|webassembly|wasm|figma|ui/ux|open\s*source|terminal|cli|bash|vim|neovim|harness|testing|qa|compiler|operating\s*system)\b",
+    r"\b(ai|ml|llm|gpt|claude|gemini|open\s*ai|deep\s*mind|anthropic|langchain|langgraph|rag|agent|agentic|neural|transformer|deep\s*learning|machine\s*learning|data\s*science|statistics|pydata|rstats|tidyverse|kaggle|databricks|hugging\s*face|pytorch|tensorflow|computer\s*science|programming|audio\s*programming|dsp|juce|software|developer|coding|code|algorithm|data\s*structure|leetcode|dsa|python|javascript|typescript|rust|golang|java|c\+\+|kotlin|swift|julia|ruby|react|next\.?js|vue|svelte|node\.?js|fastapi|django|spring|html|css|tailwind|api|graphql|grpc|docker|kubernetes|k8s|terraform|devops|sre|ci/cd|github|git|linux|cloud|aws|azure|gcp|database|sql|postgres|mysql|mongodb|redis|kafka|spark|cybersecurity|cryptography|oauth|jwt|sso|system\s*design|distributed|microservice|backend|frontend|fullstack|full-stack|mobile|flutter|react\s*native|ios|android|webassembly|wasm|figma|ui/ux|open\s*source|terminal|cli|bash|vim|neovim|harness|testing|qa|compiler|operating\s*system)\b",
     re.I,
 )
 
@@ -740,6 +839,9 @@ def _extract_yt_search_matches_from_html(
     return results
 
 
+_LIVE_SEARCH_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+
+
 @app.get("/api/search")
 def api_search_videos(q: str = "", limit: int = 12):
     """Real-time fuzzy video search with ranked token scoring + live YouTube search parity."""
@@ -817,22 +919,34 @@ def api_search_videos(q: str = "", limit: int = 12):
         import urllib.request
 
         existing_vids = {str(m.get("videoId") or m.get("id")) for m in top}
-        try:
-            search_url = f"https://www.youtube.com/results?search_query={urllib.parse.quote(q)}&sp=EgIQAQ%253D%253D"
-            req = urllib.request.Request(
-                search_url,
-                headers={
-                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
-                    "Accept-Language": "en-US,en;q=0.9",
-                    "Cookie": "SOCS=CAI",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=8) as r:
-                html = r.read().decode("utf-8", errors="ignore")
-            live_matches = _extract_yt_search_matches_from_html(html, safe_limit - len(top), existing_vids)
-            top.extend(live_matches)
-        except Exception as exc:
-            print(f"[LiveYouTubeSearch] {exc}")
+        cached_live = _LIVE_SEARCH_CACHE.get(clean_q)
+        if cached_live and (time.time() - cached_live[0]) < 300:
+            for item in cached_live[1]:
+                if len(top) >= safe_limit:
+                    break
+                vid = str(item.get("videoId") or "")
+                if vid and vid not in existing_vids:
+                    existing_vids.add(vid)
+                    top.append(item)
+        else:
+            try:
+                search_url = f"https://www.youtube.com/results?search_query={urllib.parse.quote(q)}&sp=EgIQAQ%253D%253D"
+                req = urllib.request.Request(
+                    search_url,
+                    headers={
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
+                        "Accept-Language": "en-US,en;q=0.9",
+                        "Cookie": "SOCS=CAI",
+                    },
+                )
+                with urllib.request.urlopen(req, timeout=12) as r:
+                    html = r.read().decode("utf-8", errors="ignore")
+                live_matches = _extract_yt_search_matches_from_html(html, safe_limit - len(top), existing_vids)
+                if live_matches:
+                    _LIVE_SEARCH_CACHE[clean_q] = (time.time(), live_matches)
+                top.extend(live_matches)
+            except Exception as exc:
+                print(f"[LiveYouTubeSearch] {exc}")
 
     return {"query": q, "total": len(top), "matches": top}
 
@@ -1040,11 +1154,14 @@ def api_resolve_youtube_channel(q: str = "", handle: str = ""):
     }
 
     channel_path = ""
-    um = re.search(r"youtube\.com/((?:@[^/?#]+)|(?:channel/[^/?#]+)|(?:c/[^/?#]+))", raw_q, re.I)
+    um = re.search(
+        r"(?:youtube\.com/|^/?)((?:@[^/?#]+)|(?:channel/[^/?#]+)|(?:c/[^/?#]+)|(?:user/[^/?#]+))",
+        raw_q,
+        re.I,
+    )
     if um:
-        channel_path = f"/{um.group(1)}"
-    elif raw_q.startswith("@"):
-        channel_path = f"/{raw_q.split('/')[0].split('?')[0]}"
+        seg = re.sub(r"^(channel|c|user)/", lambda m: f"{m.group(1).lower()}/", um.group(1), flags=re.I)
+        channel_path = f"/{seg}"
     elif re.match(r"^UC[a-zA-Z0-9_-]{20,}$", raw_q):
         channel_path = f"/channel/{raw_q}"
     else:
@@ -1052,7 +1169,7 @@ def api_resolve_youtube_channel(q: str = "", handle: str = ""):
             s_url = f"https://www.youtube.com/results?search_query={urllib.parse.quote(raw_q)}&sp=EgIQAg%253D%253D"
             with urllib.request.urlopen(urllib.request.Request(s_url, headers=yt_headers), timeout=8) as r:
                 s_html = r.read().decode("utf-8", errors="ignore")
-            bm = re.search(r'"canonicalBaseUrl":"(/@[^"\\]+|/channel/UC[^"\\]+)"', s_html)
+            bm = re.search(r'"canonicalBaseUrl":"(/@[^"\\]+|/channel/UC[^"\\]+|/c/[^"\\]+|/user/[^"\\]+)"', s_html)
             if bm:
                 channel_path = bm.group(1)
         except Exception:
@@ -2617,36 +2734,118 @@ def api_post_social_comments(payload: dict[str, Any]):
 
 
 _DEFAULT_LIVE_CHANNEL_HANDLES: list[str] = [
-    # AI & Agent Builders
-    "@krishnaik06",
+    # AI Research, LLMs & Deep Learning Papers
     "@AndrejKarpathy",
-    "@daveebbelaar",
-    "@PromptEngineering",
-    "@samwitteveenai",
-    "@ColeMedin",
-    "@DeepLearningAI",
-    "@AIExplained",
-    "@AICoffeeBreak",
     "@YannicKilcher",
-    "@TheAIEpiphany",
-    "@sentdex",
-    "@statquest",
+    "@umarjamilai",
     "@3blue1brown",
+    "@statquest",
     "@TwoMinutePapers",
+    "UConVfxXodg78Tzh5nNu85Ew",  # Welch Labs
+    "@MachineLearningStreetTalk",
+    "@DwarkeshPatel",
+    "@lexfridman",
+    "@stanfordonline",
+    "@mitocw",
+    "@AAmini",
+    "@DeepLearningAI",
+    "@SerranoAcademy",
+    "@ArxivInsights",
+    "@aiexplained-official",
+    "@CodeEmporium",
+    "@HenryAILabs",
+    "UC7BMgW-QspNzAnOLKO9TEYw",  # Discover AI
+    "@bycloudAI",
+    "@AICoffeeBreak",
+    "@AlfredoCanziani",
+    "@GoogleDeepMind",
+    "UC8hYZGEkI2dDO8scT8C5UQA",  # CMU Deep Learning
+    # AI Agent Developers, RAG & Applied AI Engineering
+    "@LangChain",
+    "@aiDotEngineer",
+    "@ColeMedin",
+    "@samwitteveenai",
+    "@AssemblyAI",
+    "@AIJasonZ",
+    "@DataIndependent",
+    "@LlamaIndex",
+    "@HuggingFace",
+    "@WeightsBiases",
+    "@anthropic-ai",
+    "@OpenAI",
+    "@ShawhinTalebi",
+    "@MervinPraison",
+    "@krishnaik06",
+    "@campusx-official",
     "@NicholasRenotte",
+    "@AladdinPersson",
+    "@mrdbourke",
+    "@sentdex",
+    "@IBMTechnology",
+    "@googlecloudtech",
+    "@daveebbelaar",
+    "@engineerprompt",
+    "@PromptEngineering",
+    "@MLOpsCommunity",
+    "@TheAIEpiphany",
     "@codebasics",
-    # Backend Developers & System Design
-    "@piyushgargdev",
+    # System Design, Backend Internals & Distributed Systems
     "@hnasr",
-    "@ByteByteGo",
     "@gkcs",
+    "@ByteByteGo",
+    "@jordanhasnolife5163",
+    "@AsliEngineering",
+    "@kleppmann",
+    "@CMUDatabaseGroup",
+    "@SeattleDataGuy",
+    "@TechDummiesNarendraL",
+    "@CodeKarle",
+    "@infoq",
+    "@GOTO-",
+    "@NDC",
+    "@piyushgargdev",
+    "@HiteshCodeLab",
+    "@TechWorldwithNana",
+    "@NetworkChuck",
+    "@christianlempa",
+    "@dreamsofcode",
+    "@anthonygg_",
+    "@CodingTech",
+    "@Confluent",
+    "@cloudflare",
+    "@PlanetScale",
+    "@SDFC",
     "@ContinuousDelivery",
+    "@DddEurope",
+    # Core Coding, Low-Level Systems & Algorithms
     "@ThePrimeagen",
     "@ThePrimeTimeagen",
-    "@DddEurope",
-    "@IBMTechnology",
-    # Frontend & Full-Stack Developers
+    "@LowLevelTV",
+    "@TsodingDaily",
+    "@MollyRocket",
+    "@jblow888",
+    "@TheCherno",
+    "@CppCon",
+    "@NoBoilerplate",
+    "@jonhoo",
+    "@letsgetrusty",
+    "@mCoding",
+    "@ArjanCodes",
+    "@coreyms",
+    "@NeetCode",
+    "@abdul_bari",
+    "@takeUforward",
+    "@Errichto",
+    "@WilliamFiset-videos",
+    "@BenEater",
+    "@LiveOverflow",
+    "@Fireship",
+    "@freecodecamp",
+    "@cs50",
+    "@Computerphile",
+    # Frontend, Full-Stack & Cloud Essentials
     "@chaiaurcode",
+    "@CodeWithHarry",
     "@t3dotgg",
     "@WebDevSimplified",
     "@KevinPowell",
@@ -2661,17 +2860,10 @@ _DEFAULT_LIVE_CHANNEL_HANDLES: list[str] = [
     "@NetNinja",
     "@TraversyMedia",
     "@academind",
-    # Software Developers, DSA & Cloud/DevOps
-    "@Fireship",
-    "@CodeWithHarry",
-    "@freecodecamp",
-    "@NeetCode",
     "@programmingwithmosh",
     "@BroCodez",
     "@ProgrammingKnowledge",
     "@KunalKushwaha",
-    "@TechWorldwithNana",
-    "@NetworkChuck",
     "@JeffGeerling",
     "@StephaneMaarek",
     "@edurekaIN",
@@ -2913,8 +3105,23 @@ def _fetch_channel_live_uploads(handle_or_id: str, per_channel_limit: int = 4, f
         "Cookie": "SOCS=CAI",
     }
 
-    chan_id = raw if re.match(r"^UC[a-zA-Z0-9_-]{20,}$", raw) else _CHANNEL_ID_CACHE.get(key, "")
-    handle_label = raw if raw.startswith("@") else ""
+    if re.search(r"(?:^|youtube\.com/)playlist(?:[/?#]|$)", raw, re.I) or re.search(r"[?&]list=", raw):
+        return []
+
+    um = re.search(
+        r"(?:youtube\.com/|^/?)((?:@[^/?#]+)|(?:channel/[^/?#]+)|(?:c/[^/?#]+)|(?:user/[^/?#]+))",
+        raw,
+        re.I,
+    )
+    parsed_seg = re.sub(r"^(channel|c|user)/", lambda m: f"{m.group(1).lower()}/", um.group(1), flags=re.I) if um else ""
+    cid_match = re.match(r"^channel/(UC[a-zA-Z0-9_-]{20,})$", parsed_seg) if parsed_seg else None
+
+    chan_id = (
+        raw
+        if re.match(r"^UC[a-zA-Z0-9_-]{20,}$", raw)
+        else (cid_match.group(1) if cid_match else _CHANNEL_ID_CACHE.get(key, ""))
+    )
+    handle_label = parsed_seg if parsed_seg.startswith("@") else (raw if raw.startswith("@") else "")
 
     if chan_id:
         try:
@@ -2931,8 +3138,12 @@ def _fetch_channel_live_uploads(handle_or_id: str, per_channel_limit: int = 4, f
                 return list(stale["items"])[:per_channel_limit]
             return []
 
-    # Discover channelId + latest uploads directly from the @handle/videos HTML page
-    channel_path = f"/channel/{chan_id}" if chan_id else (f"/{raw.split('/')[0]}" if raw.startswith("@") else f"/@{re.sub(r'[^a-zA-Z0-9_-]', '', raw)}")
+    # Discover channelId + latest uploads directly from the channel's /videos HTML page
+    channel_path = (
+        f"/channel/{chan_id}"
+        if chan_id
+        else (f"/{parsed_seg}" if parsed_seg else f"/@{re.sub(r'[^a-zA-Z0-9_.-]', '', raw)}")
+    )
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
     now_ms = int(time.time() * 1000)
@@ -3115,12 +3326,52 @@ def _refresh_live_feed_background(dedup_handles: list[str], safe_limit: int, cac
         _LIVE_FEED_REFRESHING.discard(cache_key)
 
 
+def _assemble_warm_uploads_payload(dedup_handles: list[str], safe_limit: int) -> Optional[dict[str, Any]]:
+    """Assembles an immediate non-blocking feed from disk/memory caches while live refresh runs in background."""
+    all_uploads: list[dict[str, Any]] = []
+    seen_vids: set[str] = set()
+    wanted = {h.lower() for h in dedup_handles}
+    for ch_key, entry in list(_PER_CHANNEL_UPLOADS_CACHE.items()):
+        if wanted and ch_key not in wanted:
+            continue
+        for item in entry.get("items") or []:
+            vid = item.get("videoId")
+            if vid and vid not in seen_vids:
+                seen_vids.add(vid)
+                all_uploads.append(dict(item))
+    if not all_uploads:
+        return None
+    all_uploads.sort(key=lambda x: int(x.get("timestamp") or 0), reverse=True)
+    trimmed = all_uploads[:safe_limit]
+    return {
+        "success": True,
+        "cached": True,
+        "refreshing": True,
+        "fetchedAt": int(time.time() * 1000),
+        "channelsChecked": len(dedup_handles),
+        "total": len(trimmed),
+        "uploads": trimmed,
+    }
+
+
+def _trigger_background_live_refresh(dedup_handles: list[str], safe_limit: int, cache_key: str) -> None:
+    if cache_key in _LIVE_FEED_REFRESHING:
+        return
+    import threading
+    _LIVE_FEED_REFRESHING.add(cache_key)
+    threading.Thread(
+        target=_refresh_live_feed_background,
+        args=(dedup_handles, safe_limit, cache_key),
+        daemon=True,
+    ).start()
+
+
 @app.get("/api/feeds/live-uploads")
 def api_live_channel_uploads(handles: str = "", limit: int = 80, force: bool = False):
     """Fetches newest real-time uploads across all tracked YouTube channels with exact publish timestamps."""
     raw_list = [h.strip() for h in handles.split(",") if h.strip()] if handles.strip() else list(_DEFAULT_LIVE_CHANNEL_HANDLES)
-    dedup_handles = list(dict.fromkeys(raw_list))[:65]
-    safe_limit = max(1, min(limit, 160))
+    dedup_handles = list(dict.fromkeys(raw_list))[:150]
+    safe_limit = max(1, min(limit, 220))
     cache_key = f"{','.join(dedup_handles)}|{safe_limit}"
     now_s = time.time()
 
@@ -3130,15 +3381,19 @@ def api_live_channel_uploads(handles: str = "", limit: int = 80, force: bool = F
             age = now_s - cached["ts"]
             if age < 90:
                 return {**cached["payload"], "cached": True}
-            if cache_key not in _LIVE_FEED_REFRESHING:
-                import threading
-                _LIVE_FEED_REFRESHING.add(cache_key)
-                threading.Thread(
-                    target=_refresh_live_feed_background,
-                    args=(dedup_handles, safe_limit, cache_key),
-                    daemon=True,
-                ).start()
+            _trigger_background_live_refresh(dedup_handles, safe_limit, cache_key)
             return {**cached["payload"], "cached": True, "refreshing": True}
+
+        warm = _assemble_warm_uploads_payload(dedup_handles, safe_limit)
+        if warm:
+            _LIVE_FEED_CACHE[cache_key] = {"ts": now_s - 75, "payload": warm}
+            _trigger_background_live_refresh(dedup_handles, safe_limit, cache_key)
+            return warm
+
+    # Fast cold fallback: fetch first 8 channels immediately instead of blocking on all 65
+    if not force and len(dedup_handles) > 8:
+        _trigger_background_live_refresh(dedup_handles, safe_limit, cache_key)
+        return _collect_live_feed_sync(dedup_handles[:8], safe_limit, f"fast|{safe_limit}", False)
 
     return _collect_live_feed_sync(dedup_handles, safe_limit, cache_key, force)
 
@@ -3166,7 +3421,12 @@ def api_recommendations_ranked(request: Request, domain: str = "", limit: int = 
     cached = _LIVE_FEED_CACHE.get(cache_key)
     uploads = list((cached or {}).get("payload", {}).get("uploads") or [])
     if not uploads:
-        uploads = list(_collect_live_feed_sync(dedup_handles, safe_limit, cache_key, False).get("uploads") or [])
+        warm = _assemble_warm_uploads_payload(dedup_handles, safe_limit)
+        if warm:
+            uploads = list(warm.get("uploads") or [])
+            _trigger_background_live_refresh(dedup_handles, safe_limit, cache_key)
+        else:
+            uploads = list(_collect_live_feed_sync(dedup_handles[:8], safe_limit, f"fast_ranked|{safe_limit}", False).get("uploads") or [])
 
     custom_items = _load_custom_videos()
     pool = custom_items + uploads

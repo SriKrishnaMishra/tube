@@ -27,15 +27,26 @@ SRC_DIR = ROOT / "src"
 VIDEO_ID_PATTERN = re.compile(
     r"""(?:videoId|suggestedVideoId):\s*['"]([a-zA-Z0-9_-]{11})['"]|youtube\.com/watch\?v=([a-zA-Z0-9_-]{11})|ytimg\.com/vi/([a-zA-Z0-9_-]{11})"""
 )
+KNOWN_CATALOG_ID_PATTERN = re.compile(r"""^\s*id:\s*['"]([a-zA-Z0-9_-]{11})['"]""", re.MULTILINE)
+KNOWN_CATALOG_BLOCK_PATTERN = re.compile(
+    r"""export\s+const\s+KNOWN_VIDEO_CATALOG\b.*?=\s*\[(.*?)\n\];""",
+    re.DOTALL,
+)
 
 
 def collect_video_ids() -> dict[str, set[str]]:
     id_sources: dict[str, set[str]] = {}
     for file_path in SRC_DIR.rglob("*.ts*"):
+        rel = str(file_path.relative_to(ROOT)).replace("\\", "/")
         text = file_path.read_text(encoding="utf-8", errors="ignore")
         for match in VIDEO_ID_PATTERN.finditer(text):
             vid = match.group(1) or match.group(2) or match.group(3)
-            id_sources.setdefault(vid, set()).add(str(file_path.relative_to(ROOT)).replace("\\", "/"))
+            id_sources.setdefault(vid, set()).add(rel)
+        if rel == "src/store.ts":
+            block_match = KNOWN_CATALOG_BLOCK_PATTERN.search(text)
+            if block_match:
+                for id_match in KNOWN_CATALOG_ID_PATTERN.finditer(block_match.group(1)):
+                    id_sources.setdefault(id_match.group(1), set()).add(rel)
     return id_sources
 
 

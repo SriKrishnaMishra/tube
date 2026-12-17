@@ -40,21 +40,89 @@ interface SeenUploadsState {
   lastCheckedAt: number;
 }
 
-export function getTrackedLiveChannelHandles(): string[] {
+const MAX_POLL_CHANNELS_PER_SYNC = 45;
+
+export function getTrackedLiveChannelHandles(
+  rotationIndex = 0,
+  maxHandles = MAX_POLL_CHANNELS_PER_SYNC
+): string[] {
   const followedIds = new Set(getFollowedChannelIds());
-  const byId = new Map(DEFAULT_CURATED_CHANNELS.map((ch) => [ch.id, ch.handle]));
-  const followedHandles: string[] = [];
+  const byId = new Map(DEFAULT_CURATED_CHANNELS.map((ch) => [ch.id, ch]));
+  const seenKeys = new Set<string>();
 
-  for (const id of followedIds) {
-    const h = byId.get(id);
-    if (h) followedHandles.push(h);
-  }
+  const registerChannel = (ch?: { handle?: string; youtubeChannelId?: string }) => {
+    if (!ch) return;
+    if (ch.youtubeChannelId?.trim()) seenKeys.add(ch.youtubeChannelId.trim().toLowerCase());
+    if (ch.handle?.trim()) seenKeys.add(ch.handle.trim().toLowerCase().replace(/^@+/, ''));
+  };
 
-  const allCuratedHandles = DEFAULT_CURATED_CHANNELS.map((ch) => ch.handle).filter(
-    (h): h is string => Boolean(h && h.trim() && h.toLowerCase() !== '@crashcourse')
+  const isExcluded = (val?: string) => !val || !val.trim() || val.trim().toLowerCase() === '@crashcourse';
+
+  const byHandle = new Map(
+    DEFAULT_CURATED_CHANNELS.filter((ch) => ch.handle).map((ch) => [
+      ch.handle!.toLowerCase().replace(/^@+/, ''),
+      ch,
+    ])
   );
 
-  return Array.from(new Set([...followedHandles, ...PRIORITY_HANDLES, ...allCuratedHandles]));
+  const prioritized: string[] = [];
+
+  const pushUnique = (rawKey?: string, ch?: { handle?: string; youtubeChannelId?: string }) => {
+    if (isExcluded(rawKey)) return;
+    const key = rawKey!.trim();
+    const norm = key.toLowerCase().replace(/^@+/, '');
+    if (seenKeys.has(norm)) return;
+    if (ch?.youtubeChannelId && seenKeys.has(ch.youtubeChannelId.trim().toLowerCase())) return;
+    if (ch?.handle && seenKeys.has(ch.handle.trim().toLowerCase().replace(/^@+/, ''))) return;
+    seenKeys.add(norm);
+    registerChannel(ch);
+    prioritized.push(key);
+  };
+
+  for (const id of followedIds) {
+    const ch = byId.get(id);
+    if (ch) {
+      pushUnique(ch.youtubeChannelId || ch.handle, ch);
+    }
+  }
+
+  for (const pHandle of PRIORITY_HANDLES) {
+    const matched = byHandle.get(pHandle.toLowerCase().replace(/^@+/, ''));
+    pushUnique(matched?.youtubeChannelId || matched?.handle || pHandle, matched);
+  }
+
+  const remaining: string[] = [];
+  for (const ch of DEFAULT_CURATED_CHANNELS) {
+    const candidate = ch.youtubeChannelId || ch.handle;
+    if (isExcluded(candidate)) continue;
+    const normCand = candidate!.trim().toLowerCase().replace(/^@+/, '');
+    const normHandle = (ch.handle || '').trim().toLowerCase().replace(/^@+/, '');
+    const normYtId = (ch.youtubeChannelId || '').trim().toLowerCase();
+    if (seenKeys.has(normCand) || (normHandle && seenKeys.has(normHandle)) || (normYtId && seenKeys.has(normYtId))) {
+      continue;
+    }
+    seenKeys.add(normCand);
+    registerChannel(ch);
+    remaining.push(candidate!.trim());
+  }
+
+  const cap = Math.max(1, maxHandles);
+  if (prioritized.length >= cap || remaining.length === 0) {
+    return prioritized.slice(0, cap);
+  }
+
+  const remainingBudget = cap - prioritized.length;
+  if (remaining.length <= remainingBudget) {
+    return [...prioritized, ...remaining];
+  }
+
+  const startOffset = ((rotationIndex % remaining.length) * remainingBudget) % remaining.length;
+  const rotatingSlice: string[] = [];
+  for (let i = 0; i < remainingBudget; i++) {
+    rotatingSlice.push(remaining[(startOffset + i) % remaining.length]);
+  }
+
+  return [...prioritized, ...rotatingSlice];
 }
 
 export function getCachedLiveChannelUploads(): ContentRecord[] {
@@ -191,7 +259,7 @@ function writeSeenState(state: SeenUploadsState): void {
       SEEN_UPLOADS_STORAGE_KEY,
       JSON.stringify({
         initialized: true,
-        seenIds: state.seenIds.slice(-300),
+        seenIds: state.seenIds.slice(-600),
         lastCheckedAt: state.lastCheckedAt,
       })
     );
@@ -250,6 +318,7 @@ export function useLiveChannelWatcher(onUploadsReady: (uploads: ContentRecord[])
 
   const isRunningRef = useRef(false);
   const lastSyncRef = useRef(0);
+  const pollBatchRef = useRef(0);
 
   const syncLiveChannels = useCallback(async (force = false) => {
     if (typeof window === 'undefined' || isRunningRef.current) return;
@@ -262,8 +331,9 @@ export function useLiveChannelWatcher(onUploadsReady: (uploads: ContentRecord[])
     setIsSyncingLiveChannels(true);
 
     try {
-      const handles = getTrackedLiveChannelHandles();
-      const result = await fetchLiveChannelUploads(handles, { limit: 140, force });
+      const handles = getTrackedLiveChannelHandles(pollBatchRef.current);
+      pollBatchRef.current += 1;
+      const result = await fetchLiveChannelUploads(handles, { limit: 200, force });
       if (result.uploads.length > 0) {
         saveCachedLiveChannelUploads(result.uploads);
         await backfillCachedDurations();
@@ -335,7 +405,7 @@ export function useLiveChannelWatcher(onUploadsReady: (uploads: ContentRecord[])
     isSyncingLiveChannels,
     lastLiveSyncAt,
     liveUploadsCount,
-    channelsTrackedCount: getTrackedLiveChannelHandles().length,
+    channelsTrackedCount: DEFAULT_CURATED_CHANNELS.length,
     refreshLiveChannels: () => syncLiveChannels(true),
   };
 }

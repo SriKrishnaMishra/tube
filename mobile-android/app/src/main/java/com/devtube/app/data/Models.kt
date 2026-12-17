@@ -27,6 +27,10 @@ data class CreatorChannelDto(
     val id: String,
     val name: String,
     val handle: String = "",
+    val channelUrl: String = "",
+    val youtubeChannelId: String = "",
+    val section: String = "",
+    val playlistUrl: String = "",
     val avatarUrl: String = "",
     val domain: String = "Software Engineering Practice",
     val category: String = "Core Engineering",
@@ -35,6 +39,15 @@ data class CreatorChannelDto(
     val description: String = "",
     val videoCount: Int = 0,
     val tags: List<String> = emptyList()
+)
+
+@Serializable
+data class AwesomeWebsiteDto(
+    val id: String,
+    val title: String,
+    val url: String,
+    val category: String = "",
+    val description: String = ""
 )
 
 @Serializable
@@ -102,11 +115,12 @@ data class FlashcardDto(
 
 @Serializable
 data class CatalogSeedPayload(
-    val version: Int = 1,
+    val version: Int = 2,
     val generatedAt: Long = 0,
     val domains: List<DomainDto> = emptyList(),
     val categories: List<SubCategoryDto> = emptyList(),
     val channels: List<CreatorChannelDto> = emptyList(),
+    val websites: List<AwesomeWebsiteDto> = emptyList(),
     val videos: List<VideoItemDto> = emptyList(),
     val roadmaps: List<RoadmapDto> = emptyList(),
     val flashcards: List<FlashcardDto> = emptyList()
