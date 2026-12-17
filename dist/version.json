@@ -1,12 +1,12 @@
 {
-  "buildId": "mxruwjua-7hf9x",
-  "liveSig": "mxruwjua-7hf9x",
-  "buildTime": 1797529921138,
+  "buildId": "mxrvllfs-chpnp",
+  "liveSig": "mxrvllfs-chpnp",
+  "buildTime": 1797531089608,
   "announcement": {
-    "id": "rel-2.7.0",
-    "version": "2.7.0",
-    "title": "DevTube v2.7: Verified Durations, Clean Domains & Chapter Slices",
-    "message": "Batch-hydrated durations, smart non-dev filtering, interactive 20m chapter slices, and 1-click transcript flashcards.",
-    "pushedAt": 1797529921138
+    "id": "rel-3.1.0",
+    "version": "3.1.0",
+    "title": "DevTube v3.1: 281 Awesome DS/AI/ML Channels, Watch-Time Fix & Android APK",
+    "message": "Added 180+ Awesome DS/AI/ML channels & websites, fixed watch-time & post-video playback, verified 381 videos, and released Android APK v3.1.0.",
+    "pushedAt": 1797531089608
   }
 }
