@@ -4,8 +4,11 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.devtube.app.data.AwesomeWebsiteDto
+import com.devtube.app.data.BlockRuleDto
+import com.devtube.app.data.BlockRuleMatcher
 import com.devtube.app.data.CatalogSeedLoader
 import com.devtube.app.data.CoWatchRoomDto
+import com.devtube.app.data.CommunityPostDto
 import com.devtube.app.data.CreatorChannelDto
 import com.devtube.app.data.DevTubeLocalStore
 import com.devtube.app.data.DomainDto
@@ -14,10 +17,16 @@ import com.devtube.app.data.GroqCurateResponseDto
 import com.devtube.app.data.NotificationEntity
 import com.devtube.app.data.RoadmapDto
 import com.devtube.app.data.RoleTrackFilter
+import com.devtube.app.data.SocialProfileDto
+import com.devtube.app.data.StudyQueueItemDto
 import com.devtube.app.data.StudyStreakDto
 import com.devtube.app.data.SubCategoryDto
+import com.devtube.app.data.SupabaseConfigDto
 import com.devtube.app.data.TranscriptResponseDto
+import com.devtube.app.data.VaultImportResult
+import com.devtube.app.data.VideoDiscussionCommentDto
 import com.devtube.app.data.VideoItemDto
+import com.devtube.app.data.VideoNoteVaultDto
 import com.devtube.app.data.VideoSummaryResponseDto
 import com.devtube.app.data.WatchProgressDto
 import com.devtube.app.data.toDto
@@ -26,21 +35,64 @@ import com.devtube.app.network.CatalogDeltaWorker
 import com.devtube.app.network.DevTubeApiClient
 import com.devtube.app.network.RealtimeConnectionState
 import com.devtube.app.network.RealtimeSyncManager
+import com.devtube.app.network.RealtimeTransportMode
 import com.devtube.app.player.DevTubeMediaService
 import com.devtube.app.player.DevTubePlayerController
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
+import kotlin.math.roundToInt
+
+data class DomainMetricItem(
+    val domain: String,
+    val count: Int,
+    val watchedCount: Int
+)
+
+data class DailyActivityPoint(
+    val label: String,
+    val isoDate: String,
+    val count: Int
+)
+
+data class CreatorMetricItem(
+    val channel: String,
+    val count: Int
+)
+
+data class AnalyticsSummary(
+    val videosStudied: Int,
+    val streakDays: Int,
+    val totalReviews: Int,
+    val masteredCards: Int,
+    val totalCards: Int,
+    val completedSteps: Int,
+    val totalSteps: Int,
+    val readinessPct: Int,
+    val domainBreakdown: List<DomainMetricItem>,
+    val weeklyActivity: List<DailyActivityPoint>,
+    val topCreators: List<CreatorMetricItem>,
+    val continueWatching: List<WatchProgressDto>,
+    val readinessMarkdown: String
+)
 
 data class MainUiState(
     val isInitialized: Boolean = false,
@@ -69,19 +121,29 @@ data class MainUiState(
     val activeSummary: VideoSummaryResponseDto? = null,
     val isLoadingSummary: Boolean = false,
     val relatedVideos: List<VideoItemDto> = emptyList(),
+    val isLoadingComments: Boolean = false,
     val coWatchRoom: CoWatchRoomDto? = null,
     val isCoWatchHost: Boolean = false,
     val studyStreak: StudyStreakDto = StudyStreakDto(),
+    val socialProfile: SocialProfileDto = SocialProfileDto(),
+    val supabaseConfig: SupabaseConfigDto = SupabaseConfigDto(),
+    val isSupabaseBusy: Boolean = false,
+    val supabaseStatusMessage: String? = null,
     val statusBanner: String? = null,
     val showNotificationsSheet: Boolean = false
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class DevTubeViewModel(application: Application) : AndroidViewModel(application) {
     val localStore = DevTubeLocalStore(application)
     val apiClient = DevTubeApiClient(localStore)
     val syncManager = RealtimeSyncManager(localStore)
 
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+        encodeDefaults = true
+    }
 
     private val _uiState = MutableStateFlow(
         MainUiState(
@@ -89,12 +151,15 @@ class DevTubeViewModel(application: Application) : AndroidViewModel(application)
             backgroundAudioEnabled = localStore.isBackgroundAudioEnabled(),
             liveSiteUrl = localStore.getLiveSiteUrl(),
             syncCode = localStore.getSyncCode(),
-            studyStreak = localStore.getStudyStreak()
+            studyStreak = localStore.getStudyStreak(),
+            socialProfile = localStore.getSocialProfile(),
+            supabaseConfig = localStore.getSupabaseConfigStatus()
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     val connectionState: StateFlow<RealtimeConnectionState> = syncManager.connectionState
+    val transportMode: StateFlow<RealtimeTransportMode> = syncManager.transportMode
 
     val videosFlow: StateFlow<List<VideoItemDto>> = localStore.db.videoDao().observeAll()
         .map { list -> list.map { it.toDto(json) } }
@@ -115,6 +180,31 @@ class DevTubeViewModel(application: Application) : AndroidViewModel(application)
     val notificationsFlow: StateFlow<List<NotificationEntity>> = localStore.db.notificationDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val communityPostsFlow: StateFlow<List<CommunityPostDto>> = localStore.observeCommunityPosts()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val blockRulesFlow: StateFlow<List<BlockRuleDto>> = localStore.observeBlockRules()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val studyQueueFlow: StateFlow<List<StudyQueueItemDto>> = localStore.observeStudyQueue()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val activeVideoIdFlow = DevTubePlayerController.state
+        .map { it.activeVideo?.videoId.orEmpty() }
+        .distinctUntilChanged()
+
+    val currentVideoNoteFlow: StateFlow<VideoNoteVaultDto?> = activeVideoIdFlow
+        .flatMapLatest { vid ->
+            if (vid.isBlank()) flowOf(null) else localStore.observeVideoNote(vid)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val currentVideoCommentsFlow: StateFlow<List<VideoDiscussionCommentDto>> = activeVideoIdFlow
+        .flatMapLatest { vid ->
+            if (vid.isBlank()) flowOf(emptyList()) else localStore.observeVideoComments(vid)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private var coWatchPollingJob: Job? = null
 
     init {
@@ -132,13 +222,16 @@ class DevTubeViewModel(application: Application) : AndroidViewModel(application)
 
         viewModelScope.launch {
             val seed = CatalogSeedLoader.loadAndSeedDatabase(getApplication(), localStore)
+            localStore.ensureCommunitySeeds()
             _uiState.update {
                 it.copy(
                     isInitialized = true,
                     domains = seed.domains,
                     categories = seed.categories,
                     channels = seed.channels,
-                    websites = seed.websites
+                    websites = seed.websites,
+                    supabaseConfig = localStore.getSupabaseConfigStatus(),
+                    socialProfile = localStore.getSocialProfile()
                 )
             }
             CatalogDeltaWorker.schedulePeriodicSync(getApplication())
@@ -226,12 +319,13 @@ class DevTubeViewModel(application: Application) : AndroidViewModel(application)
             DevTubePlayerController.openVideo(video, resumeSec, expand = true)
             DevTubeMediaService.ensureStarted(getApplication())
 
-            // Load chapters, transcript & related videos in parallel
+            // Load chapters, transcript, related videos & Q&A comments in parallel
             _uiState.update {
                 it.copy(
                     activeTranscript = null,
                     activeSummary = null,
-                    relatedVideos = emptyList()
+                    relatedVideos = emptyList(),
+                    isLoadingComments = true
                 )
             }
             launch {
@@ -241,6 +335,10 @@ class DevTubeViewModel(application: Application) : AndroidViewModel(application)
             launch {
                 val rel = apiClient.fetchRelatedVideos(video.videoId)
                 _uiState.update { it.copy(relatedVideos = rel) }
+            }
+            launch {
+                apiClient.fetchVideoComments(video.videoId)
+                _uiState.update { it.copy(isLoadingComments = false) }
             }
             if (_uiState.value.isCoWatchHost && _uiState.value.coWatchRoom != null) {
                 publishHostCoWatchState("PLAYING", resumeSec.toDouble(), video.videoId)
@@ -281,7 +379,6 @@ class DevTubeViewModel(application: Application) : AndroidViewModel(application)
     fun searchYouTube(query: String) {
         val clean = query.trim()
         if (clean.isEmpty()) return
-        // If user pasted a direct YouTube URL/ID into search, play immediately!
         if (apiClient.extractYouTubeVideoId(clean) != null) {
             playVideoByUrlOrId(clean)
             return
@@ -391,6 +488,443 @@ class DevTubeViewModel(application: Application) : AndroidViewModel(application)
             val updated = roadmap.copy(steps = updatedSteps, updatedAt = System.currentTimeMillis())
             localStore.db.roadmapDao().upsert(updated.toEntity(json))
         }
+    }
+
+    // --- Video Notes & Timestamp Bookmarks ---
+    fun saveVideoNote(video: VideoItemDto, content: String) {
+        viewModelScope.launch {
+            localStore.saveVideoNoteContent(
+                videoId = video.videoId,
+                videoTitle = video.title,
+                channel = video.channel,
+                content = content
+            )
+        }
+    }
+
+    fun addTimestampBookmark(
+        video: VideoItemDto,
+        timestampSec: Int,
+        text: String,
+        codeSnippet: String? = null
+    ) {
+        viewModelScope.launch {
+            localStore.addVideoTimestampBookmark(
+                videoId = video.videoId,
+                videoTitle = video.title,
+                channel = video.channel,
+                timestampSec = timestampSec,
+                text = text,
+                codeSnippet = codeSnippet
+            )
+            _uiState.update { it.copy(statusBanner = "Saved timestamp bookmark.") }
+        }
+    }
+
+    fun deleteTimestampBookmark(videoId: String, bookmarkId: String) {
+        viewModelScope.launch {
+            localStore.deleteVideoTimestampBookmark(videoId, bookmarkId)
+        }
+    }
+
+    fun exportVideoNoteMarkdown(doc: VideoNoteVaultDto): String =
+        localStore.exportVideoNoteAsMarkdown(doc)
+
+    // --- Video Q&A Comments ---
+    fun loadVideoComments(videoId: String) {
+        if (videoId.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingComments = true) }
+            apiClient.fetchVideoComments(videoId)
+            _uiState.update { it.copy(isLoadingComments = false) }
+        }
+    }
+
+    fun postVideoComment(
+        videoId: String,
+        text: String,
+        timestampSeconds: Int? = null,
+        codeSnippet: String? = null,
+        isCommunityNote: Boolean = false
+    ) {
+        val cleanText = text.trim()
+        if (videoId.isBlank() || cleanText.isEmpty()) return
+        viewModelScope.launch {
+            val localComment = localStore.addLocalVideoComment(
+                videoId = videoId,
+                text = cleanText,
+                timestampSeconds = timestampSeconds,
+                codeSnippet = codeSnippet,
+                isCommunityNote = isCommunityNote
+            )
+            apiClient.postVideoComment(localComment)
+            _uiState.update { it.copy(statusBanner = "Posted comment to video Q&A.") }
+        }
+    }
+
+    fun toggleUpvoteVideoComment(commentId: String) {
+        viewModelScope.launch {
+            localStore.toggleUpvoteVideoComment(commentId)
+        }
+    }
+
+    // --- Community Feed ---
+    fun ensureCommunitySeeds() {
+        viewModelScope.launch {
+            localStore.ensureCommunitySeeds()
+        }
+    }
+
+    fun createCommunityPost(
+        type: String,
+        title: String,
+        body: String,
+        videoIdOrUrl: String? = null,
+        codeSnippet: String? = null,
+        cityTag: String? = null,
+        languageTag: String? = null
+    ) {
+        val cleanTitle = title.trim()
+        val cleanBody = body.trim()
+        if (cleanTitle.isEmpty() || cleanBody.isEmpty()) {
+            _uiState.update { it.copy(statusBanner = "Title and description are required.") }
+            return
+        }
+        val extractedVid = videoIdOrUrl?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            apiClient.extractYouTubeVideoId(it)
+        }
+        viewModelScope.launch {
+            localStore.createCommunityPost(
+                type = type,
+                title = cleanTitle,
+                body = cleanBody,
+                videoId = extractedVid,
+                codeSnippet = codeSnippet,
+                cityTag = cityTag,
+                languageTag = languageTag
+            )
+            _uiState.update { it.copy(statusBanner = "Published to Community Feed.") }
+        }
+    }
+
+    fun toggleUpvoteCommunityPost(postId: String) {
+        viewModelScope.launch {
+            localStore.toggleUpvoteCommunityPost(postId)
+        }
+    }
+
+    // --- Content Blocking Rules ---
+    fun addBlockRule(type: String, value: String) {
+        val clean = value.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val added = localStore.addBlockRule(type, clean)
+            if (added != null) {
+                _uiState.update { it.copy(statusBanner = "Blocked ${added.type}: ${added.value}") }
+            }
+        }
+    }
+
+    fun deleteBlockRule(ruleId: String) {
+        viewModelScope.launch {
+            localStore.deleteBlockRule(ruleId)
+        }
+    }
+
+    fun filterBlockedVideos(videos: List<VideoItemDto>, rules: List<BlockRuleDto>): List<VideoItemDto> =
+        BlockRuleMatcher.filterVideos(videos, rules)
+
+    // --- Study Queue ---
+    fun addToStudyQueue(video: VideoItemDto, playNext: Boolean = false) {
+        val activeVid = DevTubePlayerController.state.value.activeVideo?.videoId
+        viewModelScope.launch {
+            val added = localStore.addToStudyQueue(video, playNext = playNext, afterVideoId = activeVid)
+            _uiState.update {
+                it.copy(
+                    statusBanner = if (added) {
+                        if (playNext) "Queued to play next: ${video.title}" else "Added to Study Queue"
+                    } else {
+                        "Already in Study Queue"
+                    }
+                )
+            }
+        }
+    }
+
+    fun removeFromStudyQueue(videoId: String) {
+        viewModelScope.launch {
+            localStore.removeFromStudyQueue(videoId)
+        }
+    }
+
+    fun moveStudyQueueItem(videoId: String, moveUp: Boolean) {
+        viewModelScope.launch {
+            localStore.moveStudyQueueItem(videoId, moveUp)
+        }
+    }
+
+    fun clearStudyQueue() {
+        viewModelScope.launch {
+            localStore.clearStudyQueue()
+            _uiState.update { it.copy(statusBanner = "Cleared Study Queue.") }
+        }
+    }
+
+    fun playQueueItem(item: StudyQueueItemDto) {
+        playVideo(
+            VideoItemDto(
+                id = "queue-${item.videoId}",
+                videoId = item.videoId,
+                title = item.title,
+                channel = item.channel,
+                domain = item.domain,
+                category = item.category,
+                duration = item.duration,
+                thumbnailUrl = item.thumbnailUrl
+            )
+        )
+    }
+
+    // --- JSON Vault Backup ---
+    suspend fun exportVaultJson(): String = localStore.exportVaultJson()
+
+    fun importVaultJson(raw: String, onDone: ((VaultImportResult) -> Unit)? = null) {
+        viewModelScope.launch {
+            val res = localStore.importVaultJson(raw)
+            _uiState.update {
+                it.copy(
+                    isDarkTheme = localStore.isDarkTheme(),
+                    studyStreak = localStore.getStudyStreak(),
+                    statusBanner = if (res.success) {
+                        "Vault restored: ${res.notesCount} notes, ${res.flashcardsCount} cards, ${res.historyCount} watched, ${res.blockRulesCount} rules."
+                    } else {
+                        res.error ?: "Invalid DevTube vault JSON."
+                    }
+                )
+            }
+            onDone?.invoke(res)
+        }
+    }
+
+    // --- Social Profile & Optional Supabase Cloud Auth/Sync ---
+    fun saveSocialProfile(profile: SocialProfileDto) {
+        localStore.saveSocialProfile(profile)
+        val saved = localStore.getSocialProfile()
+        _uiState.update {
+            it.copy(socialProfile = saved, statusBanner = "Saved builder profile (${saved.handle}).")
+        }
+    }
+
+    fun saveSupabaseSettings(url: String, anonKey: String) {
+        localStore.setSupabaseUrl(url)
+        localStore.setSupabaseAnonKey(anonKey)
+        val cfg = localStore.getSupabaseConfigStatus()
+        _uiState.update {
+            it.copy(
+                supabaseConfig = cfg,
+                supabaseStatusMessage = if (cfg.configured) {
+                    "Supabase endpoint saved. Sign in or send magic link."
+                } else {
+                    "Local-only mode: enter valid https:// URL and anon key to enable cloud sync."
+                }
+            )
+        }
+    }
+
+    fun signInSupabaseWithPassword(email: String, password: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSupabaseBusy = true, supabaseStatusMessage = null) }
+            val res = apiClient.signInSupabaseWithPassword(email, password)
+            _uiState.update {
+                it.copy(
+                    isSupabaseBusy = false,
+                    supabaseConfig = localStore.getSupabaseConfigStatus(),
+                    supabaseStatusMessage = if (res.ok) res.message else (res.error ?: "Sign-in failed."),
+                    statusBanner = if (res.ok) res.message else res.error
+                )
+            }
+        }
+    }
+
+    fun signUpSupabaseWithPassword(email: String, password: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSupabaseBusy = true, supabaseStatusMessage = null) }
+            val res = apiClient.signUpSupabaseWithPassword(email, password)
+            _uiState.update {
+                it.copy(
+                    isSupabaseBusy = false,
+                    supabaseConfig = localStore.getSupabaseConfigStatus(),
+                    supabaseStatusMessage = if (res.ok) res.message else (res.error ?: "Sign-up failed."),
+                    statusBanner = if (res.ok) res.message else res.error
+                )
+            }
+        }
+    }
+
+    fun sendSupabaseMagicLink(email: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSupabaseBusy = true, supabaseStatusMessage = null) }
+            val res = apiClient.sendSupabaseMagicLink(email)
+            _uiState.update {
+                it.copy(
+                    isSupabaseBusy = false,
+                    supabaseConfig = localStore.getSupabaseConfigStatus(),
+                    supabaseStatusMessage = if (res.ok) res.message else (res.error ?: "Magic link failed."),
+                    statusBanner = if (res.ok) res.message else res.error
+                )
+            }
+        }
+    }
+
+    fun signOutSupabase() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSupabaseBusy = true) }
+            val res = apiClient.signOutSupabase()
+            _uiState.update {
+                it.copy(
+                    isSupabaseBusy = false,
+                    supabaseConfig = localStore.getSupabaseConfigStatus(),
+                    supabaseStatusMessage = res.message,
+                    statusBanner = res.message
+                )
+            }
+        }
+    }
+
+    fun pushSupabaseCloudSync() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSupabaseBusy = true, supabaseStatusMessage = null) }
+            val res = apiClient.pushSupabaseCloudSync()
+            _uiState.update {
+                it.copy(
+                    isSupabaseBusy = false,
+                    supabaseConfig = localStore.getSupabaseConfigStatus(),
+                    supabaseStatusMessage = if (res.ok) res.message else (res.error ?: res.message),
+                    statusBanner = if (res.ok) res.message else (res.error ?: res.message)
+                )
+            }
+        }
+    }
+
+    fun pullSupabaseCloudSync() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSupabaseBusy = true, supabaseStatusMessage = null) }
+            val res = apiClient.pullSupabaseCloudSync()
+            _uiState.update {
+                it.copy(
+                    isSupabaseBusy = false,
+                    supabaseConfig = localStore.getSupabaseConfigStatus(),
+                    socialProfile = localStore.getSocialProfile(),
+                    supabaseStatusMessage = if (res.ok) res.message else (res.error ?: res.message),
+                    statusBanner = if (res.ok) res.message else (res.error ?: res.message)
+                )
+            }
+        }
+    }
+
+    // --- Analytics Computation (matches Dashboard.tsx) ---
+    fun buildAnalyticsSummary(
+        videos: List<VideoItemDto>,
+        watchHistory: List<WatchProgressDto>,
+        flashcards: List<FlashcardDto>,
+        roadmaps: List<RoadmapDto>,
+        studyStreak: StudyStreakDto
+    ): AnalyticsSummary {
+        val masteredCards = flashcards.count { it.status.equals("mastered", ignoreCase = true) }
+        val completedSteps = roadmaps.sumOf { rm -> rm.steps.count { it.completed } }
+        val totalSteps = roadmaps.sumOf { it.steps.size }
+        val readinessPct = minOf(
+            100,
+            (
+                ((masteredCards.toDouble() / maxOf(1, flashcards.size).toDouble()) * 0.5 +
+                    (completedSteps.toDouble() / maxOf(1, totalSteps).toDouble()) * 0.5) *
+                    100.0
+                ).roundToInt()
+        )
+
+        val watchedIds = watchHistory.map { it.videoId }.toHashSet()
+        val domainCounts = LinkedHashMap<String, Pair<Int, Int>>()
+        for (v in videos) {
+            val dom = v.domain.ifBlank { "Software Engineering Practice" }
+            val prev = domainCounts[dom] ?: (0 to 0)
+            val watchedAdd = if (watchedIds.contains(v.videoId)) 1 else 0
+            domainCounts[dom] = (prev.first + 1) to (prev.second + watchedAdd)
+        }
+        for (wp in watchHistory) {
+            val dom = wp.domain.ifBlank { "Software Engineering Practice" }
+            if (!domainCounts.containsKey(dom)) {
+                domainCounts[dom] = 1 to 1
+            }
+        }
+        val domainBreakdown = domainCounts.entries
+            .map { DomainMetricItem(it.key, it.value.first, it.value.second) }
+            .sortedByDescending { it.watchedCount * 10 + it.count }
+            .take(8)
+
+        val isoFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val labelFmt = SimpleDateFormat("EEE", Locale.US)
+        val cal = Calendar.getInstance()
+        val dayBuckets = LinkedHashMap<String, DailyActivityPoint>()
+        val dayKeys = mutableListOf<String>()
+        for (offset in 6 downTo 0) {
+            val c = cal.clone() as Calendar
+            c.add(Calendar.DAY_OF_YEAR, -offset)
+            val iso = isoFmt.format(c.time)
+            val label = labelFmt.format(c.time)
+            dayKeys.add(iso)
+            dayBuckets[iso] = DailyActivityPoint(label = label, isoDate = iso, count = 0)
+        }
+        for (wp in watchHistory) {
+            if (wp.lastWatchedAt <= 0L) continue
+            val iso = isoFmt.format(Date(wp.lastWatchedAt))
+            val existing = dayBuckets[iso]
+            if (existing != null) {
+                dayBuckets[iso] = existing.copy(count = existing.count + 1)
+            }
+        }
+        val weeklyActivity = dayKeys.mapNotNull { dayBuckets[it] }
+
+        val creatorCounts = LinkedHashMap<String, Int>()
+        for (wp in watchHistory) {
+            val ch = wp.channel.ifBlank { "YouTube Creator" }
+            creatorCounts[ch] = (creatorCounts[ch] ?: 0) + 2
+        }
+        for (v in videos.take(120)) {
+            val ch = v.channel.ifBlank { "YouTube Creator" }
+            creatorCounts[ch] = (creatorCounts[ch] ?: 0) + 1
+        }
+        val topCreators = creatorCounts.entries
+            .map { CreatorMetricItem(it.key, it.value) }
+            .sortedByDescending { it.count }
+            .take(6)
+
+        val continueWatching = watchHistory
+            .filter { !it.completed && it.progressPercent in 3..95 }
+            .ifEmpty { watchHistory }
+            .take(10)
+
+        val readinessMarkdown = buildString {
+            appendLine("### DevTube Engineering Readiness")
+            appendLine("![DevTube Streak](https://img.shields.io/badge/DevTube_Streak-${studyStreak.streakDays}_days-0D99FF?style=flat-square) ![Readiness](https://img.shields.io/badge/Readiness-${readinessPct}%25-10B981?style=flat-square)")
+            appendLine("- **Videos Studied:** ${watchHistory.size} | **Total Reviews:** ${studyStreak.totalReviews}")
+            append("- **Flashcards Mastered:** $masteredCards/${flashcards.size} | **Roadmap Steps Completed:** $completedSteps/$totalSteps")
+        }
+
+        return AnalyticsSummary(
+            videosStudied = watchHistory.size,
+            streakDays = studyStreak.streakDays,
+            totalReviews = studyStreak.totalReviews,
+            masteredCards = masteredCards,
+            totalCards = flashcards.size,
+            completedSteps = completedSteps,
+            totalSteps = totalSteps,
+            readinessPct = readinessPct,
+            domainBreakdown = domainBreakdown,
+            weeklyActivity = weeklyActivity,
+            topCreators = topCreators,
+            continueWatching = continueWatching,
+            readinessMarkdown = readinessMarkdown
+        )
     }
 
     // --- Co-Watch Study Rooms ---
@@ -525,7 +1059,7 @@ class DevTubeViewModel(application: Application) : AndroidViewModel(application)
         return room.anchorPositionSec + (elapsedSec * room.playbackRate)
     }
 
-    // --- Cross-Device Cloud Sync ---
+    // --- Cross-Device Cloud Sync (6-char codes + Portable Sync Token) ---
     fun pushCloudSync(codeInput: String) {
         val code = codeInput.trim().uppercase().ifBlank {
             "DT-${UUID.randomUUID().toString().take(4).uppercase()}"
@@ -540,7 +1074,7 @@ class DevTubeViewModel(application: Application) : AndroidViewModel(application)
                     statusBanner = if (ok) {
                         "Synced profile to cloud under code $code"
                     } else {
-                        "Cloud push failed — use Portable Sync Token below."
+                        "Cloud push failed — use Portable Sync Token or JSON Vault below."
                     }
                 )
             }

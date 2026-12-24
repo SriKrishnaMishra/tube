@@ -10,6 +10,27 @@ import {
   buildAgentVideoItem,
   buildSitemapXml,
 } from '../../shared/agentCatalog.mjs';
+import { dispatchPushBroadcast, getPushCredentialStatus } from '../../shared/pushDispatch.mjs';
+import {
+  getCustomVideos,
+  saveCustomVideo,
+  deleteCustomVideo,
+  setCustomVideosList,
+  getRecentEvents,
+  appendEvent,
+  getRecentNotifications,
+  appendNotification,
+  setSyncProfile,
+  getSyncProfile,
+  getRoomState,
+  setRoomState,
+  getVideoComments,
+  addVideoComment,
+  registerFcmToken,
+  saveWebPushSub,
+  listPushTargets,
+  getStoreBackendInfo,
+} from '../../shared/serverlessStore.mjs';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -20,33 +41,25 @@ const CORS_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate',
 };
 
-let memoryCustomVideos = [];
-let memoryEvents = [];
 const liveChannelIdCache = new Map();
 const liveFeedCache = new Map();
-
-const memorySyncProfiles = new Map();
-const memorySocialComments = new Map();
 
 function jsonResponse(data, status = 200, cacheControl) {
   const headers = cacheControl ? { ...CORS_HEADERS, 'Cache-Control': cacheControl } : CORS_HEADERS;
   return new Response(JSON.stringify(data), { status, headers });
 }
 
-function recordEvent(method, path, status, summary) {
-  memoryEvents = [
-    {
-      id: `netlify_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      method,
-      path,
-      status,
-      durationMs: 1,
-      summary,
-      timestamp: Date.now(),
-      isMutation: method === 'POST' || method === 'DELETE',
-    },
-    ...memoryEvents,
-  ].slice(0, 40);
+async function recordEvent(method, path, status, summary) {
+  await appendEvent({
+    id: `${RUNTIME_PLATFORM}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    method,
+    path,
+    status,
+    durationMs: 1,
+    summary,
+    timestamp: Date.now(),
+    isMutation: method === 'POST' || method === 'DELETE',
+  });
 }
 
 const RUNTIME_PLATFORM = process.env.VERCEL ? 'vercel' : 'netlify';
@@ -84,7 +97,9 @@ async function resolveLiveVersion(origin) {
 async function sseSnapshotResponse(streamPath, origin) {
   const now = Date.now();
   const version = await resolveLiveVersion(origin);
-  const recent = memoryEvents.slice(0, 10);
+  const allEvents = await getRecentEvents();
+  const recent = allEvents.slice(0, 10);
+  const recentNotifications = (await getRecentNotifications()).slice(0, 10);
   const isNotifications = streamPath === '/api/notifications/stream';
   const isEvents = streamPath === '/api/events/stream';
   const message = isNotifications
@@ -106,13 +121,19 @@ async function sseSnapshotResponse(streamPath, origin) {
       buildTime: version.buildTime,
       serverTime: now,
       productionUrl: origin,
-      recentCount: memoryEvents.length,
+      recentCount: allEvents.length,
       recentEvents: recent,
+      recentNotifications,
     })}\n\n`,
   ];
 
   for (const evt of [...recent].reverse()) {
     chunks.push(`event: api_event\ndata: ${JSON.stringify(evt)}\n\n`);
+  }
+  if (isNotifications) {
+    for (const notif of [...recentNotifications].reverse()) {
+      chunks.push(`event: notification\ndata: ${JSON.stringify(notif)}\n\n`);
+    }
   }
 
   chunks.push(
@@ -321,6 +342,8 @@ export default async function handler(request) {
   if (apiPath === '/api/health') {
     const now = Date.now();
     const version = await resolveLiveVersion(url.origin);
+    const pushCreds = getPushCredentialStatus(process.env);
+    const storeInfo = getStoreBackendInfo(process.env);
     return jsonResponse({
       status: 'online',
       platform: RUNTIME_PLATFORM,
@@ -333,6 +356,13 @@ export default async function handler(request) {
       buildTime: version.buildTime,
       serverTime: now,
       timestamp: now,
+      capabilities: {
+        durableObject: false,
+        kvPersistence: false,
+        pushVapidConfigured: pushCreds.vapidConfigured,
+        pushFcmConfigured: pushCreds.fcmConfigured,
+        externalStoreConfigured: storeInfo.externalStoreConfigured,
+      },
     });
   }
 
@@ -358,7 +388,7 @@ export default async function handler(request) {
         if (r.ok) {
           const data = await r.json();
           if (data?.title) {
-            recordEvent('GET', apiPath, 200, `Resolved ${vid}`);
+            await recordEvent('GET', apiPath, 200, `Resolved ${vid}`);
             return jsonResponse({
               videoId: vid,
               title: data.title,
@@ -492,7 +522,7 @@ export default async function handler(request) {
     }
 
     const videos = fullVideos.length >= rssVideos.length && fullVideos.length > 0 ? fullVideos : rssVideos;
-    recordEvent('GET', apiPath, 200, `Resolved playlist ${playlistId} (${videos.length} videos)`);
+    await recordEvent('GET', apiPath, 200, `Resolved playlist ${playlistId} (${videos.length} videos)`);
     return jsonResponse(
       {
         success: videos.length > 0,
@@ -534,7 +564,7 @@ export default async function handler(request) {
         });
       }
     } catch {}
-    recordEvent('GET', apiPath, 200, `Fetched ${videos.length} related videos for ${vid}`);
+    await recordEvent('GET', apiPath, 200, `Fetched ${videos.length} related videos for ${vid}`);
     return jsonResponse(
       { success: videos.length > 0, videoId: vid, total: videos.length, videos },
       200,
@@ -570,7 +600,7 @@ export default async function handler(request) {
       }
     } catch {}
 
-    recordEvent('GET', apiPath, 200, `Searched YouTube for "${q}" (${matches.length} videos)`);
+    await recordEvent('GET', apiPath, 200, `Searched YouTube for "${q}" (${matches.length} videos)`);
     return jsonResponse(
       { query: q, total: matches.length, matches },
       200,
@@ -810,7 +840,7 @@ export default async function handler(request) {
       }
     } catch {}
 
-    recordEvent('GET', apiPath, 200, `Synced channel ${channelName} (${videos.length} uploads)`);
+    await recordEvent('GET', apiPath, 200, `Synced channel ${channelName} (${videos.length} uploads)`);
     return jsonResponse(
       {
         success: videos.length > 0,
@@ -930,7 +960,7 @@ export default async function handler(request) {
       } catch {}
     }
 
-    recordEvent('GET', apiPath, 200, `Loaded transcript for ${vid} (${segments.length} lines, ${chapters.length} chapters)`);
+    await recordEvent('GET', apiPath, 200, `Loaded transcript for ${vid} (${segments.length} lines, ${chapters.length} chapters)`);
     return jsonResponse({
       success: segments.length > 0 || chapters.length > 0,
       videoId: vid,
@@ -944,19 +974,18 @@ export default async function handler(request) {
   // 4. Custom Videos Sync API
   if (apiPath === '/api/custom-videos') {
     if (request.method === 'GET') {
-      return jsonResponse({ total: memoryCustomVideos.length, items: memoryCustomVideos });
+      const items = await getCustomVideos();
+      return jsonResponse({ total: items.length, items });
     }
     if (request.method === 'POST') {
       try {
         const video = await request.json();
+        let items = await getCustomVideos();
         if (video?.videoId) {
-          memoryCustomVideos = [
-            video,
-            ...memoryCustomVideos.filter((v) => v.videoId !== video.videoId),
-          ].slice(0, 100);
-          recordEvent('POST', apiPath, 200, `Saved ${video.title || video.videoId}`);
+          items = await saveCustomVideo(video, 100);
+          await recordEvent('POST', apiPath, 200, `Saved ${video.title || video.videoId}`);
         }
-        return jsonResponse({ success: true, item: video, total: memoryCustomVideos.length });
+        return jsonResponse({ success: true, item: video, total: items.length });
       } catch (e) {
         return jsonResponse({ error: e.message }, 400);
       }
@@ -965,9 +994,9 @@ export default async function handler(request) {
 
   if (apiPath.startsWith('/api/custom-videos/') && request.method === 'DELETE') {
     const id = decodeURIComponent(apiPath.replace('/api/custom-videos/', '')).trim();
-    memoryCustomVideos = memoryCustomVideos.filter((v) => v.videoId !== id && v.id !== id);
-    recordEvent('DELETE', apiPath, 200, `Deleted ${id}`);
-    return jsonResponse({ success: true, total: memoryCustomVideos.length });
+    const items = await deleteCustomVideo(id);
+    await recordEvent('DELETE', apiPath, 200, `Deleted ${id}`);
+    return jsonResponse({ success: true, total: items.length });
   }
 
   // 5. Apify Dataset (optional env vars)
@@ -1047,7 +1076,7 @@ export default async function handler(request) {
               (r) => validIds.has(String(r?.videoId || ''))
             );
             if (cleanRecs.length > 0) {
-              recordEvent('POST', apiPath, 200, `Groq curated ${cleanRecs.length} items`);
+              await recordEvent('POST', apiPath, 200, `Groq curated ${cleanRecs.length} items`);
               return jsonResponse({
                 success: true,
                 engine: 'netlify-groq-qwen3.8-27b',
@@ -1102,7 +1131,7 @@ export default async function handler(request) {
         curriculumStep: `Step ${idx + 1}: ${v.category || 'Core Mastery'}`,
       }));
 
-      recordEvent('POST', apiPath, 200, 'Curated via Netlify fallback');
+      await recordEvent('POST', apiPath, 200, 'Curated via Netlify fallback');
       return jsonResponse({
         success: true,
         engine: 'netlify-edge-curate',
@@ -1293,14 +1322,21 @@ export default async function handler(request) {
     const now = Date.now();
     const version = await resolveLiveVersion(url.origin);
     const limit = Math.min(60, Math.max(1, Number(url.searchParams.get('limit')) || 30));
+    const since = Math.max(0, Number(url.searchParams.get('since')) || 0);
+    const allEvents = await getRecentEvents();
+    const allNotifications = await getRecentNotifications();
+    const filteredEvents = (since > 0 ? allEvents.filter((e) => Number(e.timestamp || 0) > since) : allEvents).slice(0, limit);
+    const filteredNotifications = (since > 0 ? allNotifications.filter((n) => Number(n.timestamp || 0) > since) : allNotifications).slice(0, limit);
     return jsonResponse({
-      total: memoryEvents.length,
-      events: memoryEvents.slice(0, limit),
+      total: allEvents.length,
+      events: filteredEvents,
+      notifications: filteredNotifications,
       buildId: version.buildId,
       liveSig: version.liveSig,
       buildTime: version.buildTime,
       serverTime: now,
-      platform: 'netlify',
+      platform: RUNTIME_PLATFORM,
+      sseSupported: false,
     });
   }
   if (apiPath === '/api/cloudflare/status') {
@@ -1309,7 +1345,7 @@ export default async function handler(request) {
       productionUrl: url.origin,
       active: true,
       tunnelExeExists: false,
-      platform: 'netlify',
+      platform: RUNTIME_PLATFORM,
     });
   }
   if (apiPath === '/api/network-info') {
@@ -1325,25 +1361,43 @@ export default async function handler(request) {
     });
   }
   if (apiPath === '/api/live-sync/reload' && request.method === 'POST') {
-    recordEvent('POST', apiPath, 200, 'Triggered clean reload');
-    return jsonResponse({ success: true, reason: 'Netlify clean cache refresh', timestamp: Date.now() });
+    await recordEvent('POST', apiPath, 200, 'Triggered clean reload');
+    return jsonResponse({ success: true, reason: `${RUNTIME_SERVICE_LABEL} clean cache refresh`, timestamp: Date.now() });
   }
   if (apiPath === '/api/notifications/broadcast' && request.method === 'POST') {
     let payload = {};
     try {
       payload = await request.json();
     } catch {}
-    recordEvent('POST', apiPath, 200, payload.title || 'Broadcast sent');
+    const notification = {
+      id: String(payload.id || `notif_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`),
+      title: String(payload.title || 'DevTube Alert'),
+      message: String(payload.message || payload.body || 'Update dispatched cleanly'),
+      type: String(payload.type || 'info'),
+      url: payload.url || null,
+      metadata: payload.metadata && typeof payload.metadata === 'object' ? payload.metadata : {},
+      timestamp: Number(payload.timestamp) || Date.now(),
+    };
+    await appendNotification(notification);
+    await recordEvent('POST', apiPath, 200, notification.title || 'Broadcast sent');
+    const { fcmTokens, webPushSubs } = await listPushTargets(process.env);
+    const { webPush, fcm } = await dispatchPushBroadcast({
+      webPushSubs,
+      fcmTokens,
+      notification,
+      env: process.env,
+    });
+    const totalDelivered = 1 + (webPush.sent || 0) + (fcm.sent || 0);
     return jsonResponse({
       success: true,
-      delivered: 1,
-      notification: {
-        id: `notif_${Date.now()}`,
-        title: payload.title || 'DevTube Alert',
-        message: payload.message || 'Update dispatched cleanly',
-        type: payload.type || 'info',
-        timestamp: Date.now(),
+      delivered: {
+        sse: 0,
+        ws: 0,
+        webPush,
+        fcm,
+        total: totalDelivered,
       },
+      notification,
     });
   }
 
@@ -1355,26 +1409,27 @@ export default async function handler(request) {
       if (!code || !body.snapshot) {
         return jsonResponse({ success: false, error: 'Missing sync code or snapshot' }, 400);
       }
-      memorySyncProfiles.set(code, body.snapshot);
-      recordEvent('POST', apiPath, 200, `Synced profile ${code}`);
-      return jsonResponse({ success: true, code });
+      const { storage } = await setSyncProfile(code, body.snapshot);
+      await recordEvent('POST', apiPath, 200, `Synced profile ${code}`);
+      return jsonResponse({ success: true, code, storage });
     } catch (e) {
       return jsonResponse({ success: false, error: e.message }, 400);
     }
   }
   if (apiPath === '/api/sync/pull') {
     const code = (url.searchParams.get('code') || '').trim().toUpperCase();
-    if (code && memorySyncProfiles.has(code)) {
-      return jsonResponse({ success: true, code, snapshot: memorySyncProfiles.get(code) });
+    const snapshot = code ? await getSyncProfile(code) : null;
+    if (code && snapshot !== null) {
+      return jsonResponse({ success: true, code, snapshot });
     }
-    return jsonResponse({ success: false, error: 'Sync code not found in serverless memory; use Portable Sync Link instead.' }, 404);
+    return jsonResponse({ success: false, error: 'Sync code not found in serverless store; use Portable Sync Link instead.' }, 404);
   }
 
   // 8c. Community Discussions & Timestamp Q&A (/api/social/comments)
   if (apiPath === '/api/social/comments') {
     if (request.method === 'GET') {
       const vid = (url.searchParams.get('v') || '').trim();
-      const list = vid ? (memorySocialComments.get(vid) || []) : [];
+      const list = vid ? await getVideoComments(vid) : [];
       return jsonResponse({ success: true, videoId: vid, comments: list });
     }
     if (request.method === 'POST') {
@@ -1384,10 +1439,8 @@ export default async function handler(request) {
         if (!vid || !body.text) {
           return jsonResponse({ success: false, error: 'Missing videoId or comment text' }, 400);
         }
-        const cur = memorySocialComments.get(vid) || [];
-        const updated = [body, ...cur.filter((c) => c.id !== body.id)].slice(0, 80);
-        memorySocialComments.set(vid, updated);
-        recordEvent('POST', apiPath, 200, `Posted Q&A note on ${vid}`);
+        const updated = await addVideoComment(vid, body);
+        await recordEvent('POST', apiPath, 200, `Posted Q&A note on ${vid}`);
         return jsonResponse({ success: true, videoId: vid, comments: updated });
       } catch (e) {
         return jsonResponse({ success: false, error: e.message }, 400);
@@ -1398,7 +1451,7 @@ export default async function handler(request) {
   if (apiPath === '/api/rooms/sync') {
     if (request.method === 'GET') {
       const roomId = (url.searchParams.get('roomId') || '').trim();
-      const state = roomId ? memorySyncProfiles.get(`room_${roomId}`) || null : null;
+      const state = roomId ? await getRoomState(roomId) : null;
       return jsonResponse({ success: Boolean(state), serverTime: Date.now(), room: state });
     }
     if (request.method === 'POST') {
@@ -1407,7 +1460,7 @@ export default async function handler(request) {
         const roomId = String(body.roomId || '').trim();
         if (!roomId) return jsonResponse({ success: false, error: 'Missing roomId' }, 400);
         const nowMs = Date.now();
-        const cur = memorySyncProfiles.get(`room_${roomId}`);
+        const cur = await getRoomState(roomId);
         const incomingSeq = Number(body.sequence || 0);
         if (cur && incomingSeq > 0 && incomingSeq < Number(cur.sequence || 0)) {
           return jsonResponse({ success: true, ignoredStale: true, serverTime: nowMs, room: cur });
@@ -1424,7 +1477,7 @@ export default async function handler(request) {
           activeParticipants: Math.max(1, Number(body.activeParticipants || 1)),
           sequence: nextSeq,
         };
-        memorySyncProfiles.set(`room_${roomId}`, state);
+        await setRoomState(roomId, state);
         return jsonResponse({ success: true, serverTime: nowMs, room: state });
       } catch (e) {
         return jsonResponse({ success: false, error: e.message }, 400);
@@ -1437,13 +1490,40 @@ export default async function handler(request) {
       const body = await request.json();
       const token = String(body.token || '').trim();
       if (!token) return jsonResponse({ success: false, error: 'Missing FCM token' }, 400);
-      memorySyncProfiles.set(`fcm_${token.slice(0, 32)}`, {
-        token,
-        deviceId: String(body.deviceId || ''),
-        platform: String(body.platform || 'android'),
-        updatedAt: Date.now(),
+      const result = await registerFcmToken(
+        {
+          token,
+          deviceId: String(body.deviceId || ''),
+          platform: String(body.platform || 'android'),
+        },
+        process.env
+      );
+      return jsonResponse({
+        success: true,
+        registered: true,
+        storedBackend: result.storedBackend,
+        totalTokens: result.totalTokens,
       });
-      return jsonResponse({ success: true, registered: true });
+    } catch (e) {
+      return jsonResponse({ success: false, error: e.message }, 400);
+    }
+  }
+
+  if ((apiPath === '/api/push/subscribe' || url.pathname === '/push/subscribe') && request.method === 'POST') {
+    try {
+      const sub = await request.json();
+      const endpoint = String(sub?.endpoint || '').trim();
+      if (!endpoint) {
+        return jsonResponse({ success: false, error: 'Missing push subscription endpoint' }, 400);
+      }
+      const result = await saveWebPushSub({ ...sub, endpoint }, process.env);
+      return jsonResponse({
+        success: true,
+        subscribed: true,
+        message: 'Subscription saved',
+        storedBackend: result.storedBackend,
+        totalSubscriptions: result.totalSubscriptions,
+      });
     } catch (e) {
       return jsonResponse({ success: false, error: e.message }, 400);
     }
@@ -1458,7 +1538,7 @@ export default async function handler(request) {
   }
 
   // 8d. Real-Time Channel Live Uploads Feed & WebSub Webhook
-  if (apiPath === '/api/feeds/live-uploads') {
+  if (apiPath === '/api/feeds/live-uploads' || apiPath === '/api/live-feeds') {
     const handlesParam = url.searchParams.get('handles') || url.searchParams.get('channels') || '';
     const limit = parseInt(url.searchParams.get('limit') || '24', 10) || 24;
     const force = url.searchParams.get('force') === '1' || url.searchParams.get('force') === 'true';
@@ -1482,7 +1562,8 @@ export default async function handler(request) {
       channelIdCache: liveChannelIdCache,
       youtubeApiKey: process.env.YOUTUBE_API_KEY || '',
     });
-    const pool = [...memoryCustomVideos, ...(feedData.uploads || [])];
+    const storedVideos = await getCustomVideos();
+    const pool = [...storedVideos, ...(feedData.uploads || [])];
     const batch = buildRankedRecommendationsBatch(pool, { domain, strictTechOnly, limit });
     const ifNoneMatch = (request.headers.get('If-None-Match') || '').trim();
     if (ifNoneMatch && ifNoneMatch === batch.etag) {
@@ -1507,19 +1588,23 @@ export default async function handler(request) {
         return jsonResponse({ success: false, ingested: 0, error: 'No valid YouTube Atom entries found' }, 400);
       }
       liveFeedCache.clear();
-      const existingIds = new Set(memoryCustomVideos.map((v) => v.videoId));
+      let storedVideos = await getCustomVideos();
+      const existingIds = new Set(storedVideos.map((v) => v.videoId));
       const ingested = [];
       for (const entry of entries) {
         if (!existingIds.has(entry.videoId)) {
           existingIds.add(entry.videoId);
-          memoryCustomVideos = [entry, ...memoryCustomVideos].slice(0, 200);
+          storedVideos = [entry, ...storedVideos].slice(0, 200);
           ingested.push(entry);
-          recordEvent('POST', apiPath, 200, `New Video from ${entry.channel}: ${entry.title}`);
+          await recordEvent('POST', apiPath, 200, `New Video from ${entry.channel}: ${entry.title}`);
         }
+      }
+      if (ingested.length > 0) {
+        await setCustomVideosList(storedVideos);
       }
       return jsonResponse({ success: true, ingested: ingested.length, entries });
     }
   }
 
-  return jsonResponse({ status: 'ok', path: apiPath, platform: 'netlify' });
+  return jsonResponse({ status: 'ok', path: apiPath, platform: RUNTIME_PLATFORM });
 }

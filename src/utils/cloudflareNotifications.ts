@@ -34,6 +34,86 @@ function buildNotificationEventKey(notif: Partial<AppNotification>): string {
   return `${titleNorm}::${msgNorm}`;
 }
 
+export interface PolledEventsResponse {
+  notifications?: Array<
+    Partial<AppNotification> & {
+      id?: string;
+      timestamp?: number;
+      url?: string | null;
+      metadata?: Record<string, unknown>;
+    }
+  >;
+  serverTime?: number;
+  buildId?: string;
+  liveSig?: string;
+}
+
+export interface ExtractPolledNotificationsResult {
+  notifications: AppNotification[];
+  nextSinceMs: number;
+}
+
+export function extractNewPolledNotifications(
+  data: PolledEventsResponse | null | undefined,
+  sinceMs = 0,
+  seenIds?: { has(id: string): boolean } | null
+): ExtractPolledNotificationsResult {
+  const safeSinceMs =
+    typeof sinceMs === 'number' && Number.isFinite(sinceMs) && sinceMs > 0 ? sinceMs : 0;
+  const nextSinceMs =
+    typeof data?.serverTime === 'number' && Number.isFinite(data.serverTime) && data.serverTime > 0
+      ? Math.max(safeSinceMs, data.serverTime)
+      : safeSinceMs;
+
+  const rawList = Array.isArray(data?.notifications) ? data!.notifications : [];
+  const batchSeen = new Set<string>();
+  const notifications: AppNotification[] = [];
+
+  for (const raw of rawList) {
+    if (!raw || typeof raw !== 'object') continue;
+    const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+    const ts =
+      typeof raw.timestamp === 'number' && Number.isFinite(raw.timestamp)
+        ? raw.timestamp
+        : nextSinceMs || 0;
+
+    if (!id && safeSinceMs > 0 && ts <= safeSinceMs) continue;
+    if (id && (batchSeen.has(id) || (seenIds && typeof seenIds.has === 'function' && seenIds.has(id)))) {
+      continue;
+    }
+
+    const normalized: AppNotification = {
+      id: id || `notif_${ts}_${notifications.length}`,
+      title: typeof raw.title === 'string' && raw.title.trim() ? raw.title : 'DevTube Alert',
+      message: typeof raw.message === 'string' ? raw.message : '',
+      type:
+        raw.type === 'success' ||
+        raw.type === 'warning' ||
+        raw.type === 'alert' ||
+        raw.type === 'video' ||
+        raw.type === 'info'
+          ? raw.type
+          : 'info',
+      timestamp: ts,
+      url: typeof raw.url === 'string' && raw.url.trim() ? raw.url : undefined,
+      read: Boolean(raw.read),
+      eventKey: raw.eventKey,
+      repeatCount: raw.repeatCount,
+    };
+
+    if (isInternalTelemetryNotification(normalized)) continue;
+    if (id) batchSeen.add(id);
+    notifications.push(normalized);
+  }
+
+  notifications.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+
+  return {
+    notifications,
+    nextSinceMs,
+  };
+}
+
 export function useCloudflareNotifications() {
   const [notifications, setNotifications] = useState<AppNotification[]>(() => {
     try {
@@ -209,11 +289,34 @@ export function useCloudflareNotifications() {
     let pollInterval: any = null;
     let retryCount = 0;
     let isDisposed = false;
+    let lastPollServerTimeMs = 0;
+    const polledSeenIds = new Set<string>();
 
     const checkPollHealthNow = async () => {
       try {
-        const res = await fetch(resolveSyncApiUrl('/api/events/recent?limit=4'), { cache: 'no-store' });
-        if (res.ok && !isDisposed) setIsConnected(true);
+        const res = await fetch(
+          resolveSyncApiUrl(`/api/events/recent?limit=12&since=${lastPollServerTimeMs}`),
+          { cache: 'no-store' }
+        );
+        if (!res.ok || isDisposed) return;
+        setIsConnected(true);
+        const data: PolledEventsResponse = await res.json();
+        const { notifications: newNotifs, nextSinceMs } = extractNewPolledNotifications(
+          data,
+          lastPollServerTimeMs,
+          polledSeenIds
+        );
+        lastPollServerTimeMs = nextSinceMs;
+        for (const notif of newNotifs) {
+          if (notif.id) {
+            polledSeenIds.add(notif.id);
+            if (polledSeenIds.size > 200) {
+              const oldest = polledSeenIds.values().next().value;
+              if (oldest) polledSeenIds.delete(oldest);
+            }
+          }
+          handleIncomingNotification(notif);
+        }
       } catch {}
     };
 
@@ -224,13 +327,27 @@ export function useCloudflareNotifications() {
       pollInterval = setInterval(async () => {
         if (isDisposed || (typeof document !== 'undefined' && document.visibilityState !== 'visible')) return;
         await checkPollHealthNow();
-      }, 22000);
+      }, 15000);
     };
+
+    const onVisibilityOrFocus = () => {
+      if (
+        !isDisposed &&
+        pollInterval &&
+        (typeof document === 'undefined' || document.visibilityState === 'visible')
+      ) {
+        void checkPollHealthNow();
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', onVisibilityOrFocus);
+      document.addEventListener('visibilitychange', onVisibilityOrFocus);
+    }
 
     const connect = async () => {
       if (isDisposed) return;
 
-      // On serverless Netlify (sseSupported === false), keep Notification Center connected with lightweight polling
+      // On serverless Netlify / Vercel (sseSupported === false), keep Notification Center connected with lightweight polling
       if (!((import.meta as any).env?.VITE_CLOUDFLARE_NOTIFY_URL)) {
         try {
           const hRes = await fetch(resolveSyncApiUrl('/api/health'), { cache: 'no-store' });
@@ -254,9 +371,23 @@ export function useCloudflareNotifications() {
           setIsConnected(true);
         };
 
-        es.addEventListener('connected', () => {
+        es.addEventListener('connected', (e: MessageEvent) => {
           retryCount = 0;
           setIsConnected(true);
+          try {
+            const payload = JSON.parse(e.data);
+            if (
+              payload?.serverless === true ||
+              payload?.mode === 'snapshot' ||
+              payload?.mode === 'lightweight-sse'
+            ) {
+              es.close();
+              if (eventSourceRef.current === es) {
+                eventSourceRef.current = null;
+              }
+              startServerlessPolling();
+            }
+          } catch {}
         });
 
         es.addEventListener('ping', () => {
@@ -303,6 +434,10 @@ export function useCloudflareNotifications() {
 
     return () => {
       isDisposed = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', onVisibilityOrFocus);
+        document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+      }
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
       }

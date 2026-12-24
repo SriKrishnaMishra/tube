@@ -42,6 +42,26 @@ import { useLiveSync } from './utils/liveSync';
 import { useLiveChannelWatcher, getCachedLiveChannelUploads } from './utils/liveChannelWatcher';
 import { Menu, RotateCcw, Sun, Moon, Tv, Map, Search, Sparkles, Link2, Radio, Brain, Users } from 'lucide-react';
 
+const VALID_TAB_IDS: ReadonlySet<TabId> = new Set<TabId>([
+  'channels',
+  'community',
+  'roadmaps',
+  'flashcards',
+  'browser',
+  'recommendations',
+  'dashboard',
+  'settings',
+  'landing',
+]);
+
+export function resolveShortcutTabParam(rawTab: string | null): TabId | null {
+  if (!rawTab) return null;
+  const normalized = rawTab.trim().toLowerCase();
+  if (!normalized) return null;
+  if (normalized === 'study') return 'roadmaps';
+  return VALID_TAB_IDS.has(normalized as TabId) ? (normalized as TabId) : null;
+}
+
 const mobileBottomNavItems: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'channels', label: 'Studios', icon: <Tv size={16} strokeWidth={1.75} /> },
   { id: 'community', label: 'Community', icon: <Users size={16} strokeWidth={1.75} /> },
@@ -243,6 +263,44 @@ export default function App() {
     window.addEventListener('devtube-native-deeplink', onNativeDeepLink);
     return () => window.removeEventListener('devtube-native-deeplink', onNativeDeepLink);
   }, [loadAllCatalogRecords, records]);
+
+  const shortcutParamsHandledRef = useRef(false);
+
+  // One-shot mount handling for PWA shortcut query params (?tab= and ?action=paste)
+  useEffect(() => {
+    if (typeof window === 'undefined' || shortcutParamsHandledRef.current) return;
+    shortcutParamsHandledRef.current = true;
+    const url = new URL(window.location.href);
+    const rawTab = url.searchParams.get('tab');
+    const rawAction = url.searchParams.get('action');
+    let modified = false;
+
+    if (rawTab !== null) {
+      const resolvedTab = resolveShortcutTabParam(rawTab);
+      if (resolvedTab) {
+        setActiveTab(resolvedTab);
+        if (resolvedTab !== 'channels') {
+          setStudioHandle(null);
+        }
+      }
+      url.searchParams.delete('tab');
+      modified = true;
+    }
+
+    if (rawAction !== null) {
+      if (rawAction.trim().toLowerCase() === 'paste') {
+        setIsPasteModalOpen(true);
+      }
+      url.searchParams.delete('action');
+      modified = true;
+    }
+
+    if (modified) {
+      const remaining = url.searchParams.toString();
+      const nextUrl = url.pathname + (remaining ? `?${remaining}` : '') + url.hash;
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, []);
 
   const deepLinkHandledRef = useRef(false);
 
@@ -696,6 +754,9 @@ export default function App() {
             isCloudflare={liveSync.isCloudflare}
             apiEvents={liveSync.apiEvents}
             onRefreshApiEvents={liveSync.refreshApiEvents}
+            transportMode={liveSync.transportMode}
+            mobileAlertsEnabled={liveSync.mobileAlertsEnabled}
+            onToggleMobileAlerts={liveSync.toggleMobileAlerts}
           />
         </Suspense>
       )}

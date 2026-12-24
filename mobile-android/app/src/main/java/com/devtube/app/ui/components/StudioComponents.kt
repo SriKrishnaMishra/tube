@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,29 +18,42 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,6 +62,8 @@ import coil.compose.AsyncImage
 import com.devtube.app.data.VideoItemDto
 import com.devtube.app.player.PlayerUiState
 import com.devtube.app.ui.theme.LocalStudioPalette
+import kotlinx.coroutines.delay
+import java.util.Locale
 
 fun formatDurationSeconds(seconds: Int): String {
     if (seconds <= 0) return "Video"
@@ -55,18 +71,29 @@ fun formatDurationSeconds(seconds: Int): String {
     val mins = (seconds % 3600) / 60
     val secs = seconds % 60
     return if (hrs > 0) {
-        String.format("%d:%02d:%02d", hrs, mins, secs)
+        String.format(Locale.US, "%d:%02d:%02d", hrs, mins, secs)
     } else {
-        String.format("%d:%02d", mins, secs)
+        String.format(Locale.US, "%d:%02d", mins, secs)
     }
 }
 
 fun formatCompactViews(views: Long): String {
     return when {
-        views >= 1_000_000 -> String.format("%.1fM views", views / 1_000_000.0)
-        views >= 1_000 -> String.format("%dK views", views / 1_000)
+        views >= 1_000_000 -> String.format(Locale.US, "%.1fM views", views / 1_000_000.0)
+        views >= 1_000 -> String.format(Locale.US, "%dK views", views / 1_000)
         views > 0 -> "$views views"
         else -> "Masterclass"
+    }
+}
+
+fun formatRelativeAge(epochMs: Long): String {
+    if (epochMs <= 0L) return "just now"
+    val diffSec = maxOf(0L, (System.currentTimeMillis() - epochMs) / 1000L)
+    return when {
+        diffSec < 60L -> "just now"
+        diffSec < 3600L -> "${diffSec / 60L}m ago"
+        diffSec < 86_400L -> "${diffSec / 3600L}h ago"
+        else -> "${diffSec / 86_400L}d ago"
     }
 }
 
@@ -117,6 +144,120 @@ fun StudioPill(
 }
 
 @Composable
+fun StudioBadge(
+    label: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(4.dp),
+        color = color.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.35f))
+    ) {
+        Text(
+            text = label,
+            color = color,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}
+
+@Composable
+fun CodeSnippetBox(
+    code: String,
+    label: String = "Code Snippet",
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalStudioPalette.current
+    val clipboard = LocalClipboardManager.current
+    var copied by remember(code) { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1800)
+            copied = false
+        }
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(6.dp),
+        color = Color(0xFF0D0D0F),
+        border = BorderStroke(1.dp, palette.hairline)
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF141417))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Code,
+                        contentDescription = null,
+                        tint = palette.azure,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = label,
+                        color = Color(0xFFA1A1AA),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable {
+                            clipboard.setText(AnnotatedString(code))
+                            copied = true
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                        contentDescription = "Copy code",
+                        tint = if (copied) palette.liveGreen else palette.azure,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = if (copied) "Copied" else "Copy",
+                        color = if (copied) palette.liveGreen else palette.azure,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            HorizontalDivider(thickness = 1.dp, color = Color(0x14FFFFFF))
+            Text(
+                text = code.trim(),
+                color = Color(0xFFE4E4E7),
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                lineHeight = 16.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(10.dp)
+            )
+        }
+    }
+}
+
+@Composable
 fun VideoStudioCard(
     video: VideoItemDto,
     progressPercent: Int = 0,
@@ -148,7 +289,6 @@ fun VideoStudioCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
-                // Duration pill bottom-right
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)

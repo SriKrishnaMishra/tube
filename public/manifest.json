@@ -21,6 +21,26 @@
       "name": "CrashCourse CS Lecture",
       "short_name": "Stream",
       "url": "/?v=fOvTtapxa9c"
+    },
+    {
+      "name": "Browse Catalog",
+      "short_name": "Browse",
+      "url": "/?tab=browser"
+    },
+    {
+      "name": "AI Curate",
+      "short_name": "AI Curate",
+      "url": "/?tab=recommendations"
+    },
+    {
+      "name": "Community Feed",
+      "short_name": "Community",
+      "url": "/?tab=community"
+    },
+    {
+      "name": "Paste Video URL",
+      "short_name": "Paste URL",
+      "url": "/?action=paste"
     }
   ],
   "icons": [

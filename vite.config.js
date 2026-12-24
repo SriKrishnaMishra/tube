@@ -8,11 +8,11 @@ const BUILD_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(
 const BUILD_TIME = Date.now();
 
 const RELEASE_ANNOUNCEMENT = {
-  id: "rel-3.1.0",
-  version: "3.1.0",
-  title: "DevTube v3.1: 281 Awesome DS/AI/ML Channels, Watch-Time Fix & Android APK",
+  id: "rel-3.2.0",
+  version: "3.2.0",
+  title: "DevTube v3.2: Real-Time Sync Fix, Community & Android Parity Release",
   message:
-    "Added 180+ Awesome DS/AI/ML channels & websites, fixed watch-time & post-video playback, verified 381 videos, and released Android APK v3.1.0.",
+    "Fixed real-time SSE/polling sync & Web Push/FCM dispatch, expanded PWA shortcuts & App Links, and added Community Feed, Q&A, Notes/Code, Analytics & Supabase sync to Android APK v3.2.0.",
   pushedAt: BUILD_TIME,
 };
 

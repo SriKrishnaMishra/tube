@@ -8,6 +8,22 @@ directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
 
+# KV Namespace for Web Push subscriptions, FCM tokens, cross-device sync, rooms, and shared buffers
+# Replace id/preview_id with your Cloudflare KV namespace IDs before deploying
+[[kv_namespaces]]
+binding = "PUSH_SUBSCRIPTIONS"
+id = "00000000000000000000000000000000"
+preview_id = "00000000000000000000000000000000"
+
+# Durable Object hub for cross-isolate SSE/WebSocket fan-out and realtime state coordination
+[[durable_objects.bindings]]
+name = "REALTIME_HUB"
+class_name = "DevTubeRealtimeHub"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["DevTubeRealtimeHub"]
+
 # Environment variables
 [vars]
 CF_NOTIFY_SECRET = "rectracker_secret_token_2026"

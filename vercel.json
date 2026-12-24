@@ -14,11 +14,15 @@
       "destination": "/api/index?__path=/sitemap.xml"
     },
     {
+      "source": "/push/subscribe",
+      "destination": "/api/index?__path=/push/subscribe"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/index?__path=/api/$1"
     },
     {
-      "source": "/((?!api/|assets/|version\\.json|live-config\\.json|sw\\.js|manifest\\.json|robots\\.txt|llms\\.txt|sitemap\\.xml|\\.well-known/).*)",
+      "source": "/((?!api/|push/subscribe|assets/|version\\.json|live-config\\.json|sw\\.js|manifest\\.json|robots\\.txt|llms\\.txt|sitemap\\.xml|\\.well-known/).*)",
       "destination": "/index.html"
     }
   ],
@@ -45,6 +49,13 @@
       "source": "/sw.js",
       "headers": [
         { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/.well-known/assetlinks.json",
+      "headers": [
+        { "key": "Content-Type", "value": "application/json" },
+        { "key": "Cache-Control", "value": "public, max-age=300" }
       ]
     }
   ]

@@ -98,15 +98,22 @@ export function isCapacitorNative(): boolean {
   );
 }
 
-export function isCloudflareEnvironment(): boolean {
-  if (typeof window === 'undefined') return false;
-  const host = window.location.hostname.toLowerCase();
+export function isHostedEdgeHostname(hostname: string): boolean {
+  if (typeof hostname !== 'string') return false;
+  const host = hostname.trim().toLowerCase();
+  if (!host) return false;
   return (
     host.endsWith('.workers.dev') ||
     host.endsWith('.pages.dev') ||
     host.endsWith('.trycloudflare.com') ||
-    host.endsWith('.netlify.app')
+    host.endsWith('.netlify.app') ||
+    host.endsWith('.vercel.app')
   );
+}
+
+export function isCloudflareEnvironment(): boolean {
+  if (typeof window === 'undefined') return false;
+  return isHostedEdgeHostname(window.location.hostname);
 }
 
 export function getSavedLiveSiteUrl(): string {
@@ -372,8 +379,9 @@ export async function performCleanReload(): Promise<void> {
  * Fetches latest live config (production Cloudflare URL / tunnel URL) from local endpoint or GitHub raw.
  */
 export async function fetchLiveConfigRemote(): Promise<{
-  productionUrl?: string;
-  tunnelUrl?: string;
+  productionUrl?: string | null;
+  tunnelUrl?: string | null;
+  updatedAt?: number;
 } | null> {
   const candidates = [`/live-config.json?t=${Date.now()}`, `${GITHUB_RAW_CONFIG_URL}?t=${Date.now()}`];
   for (const url of candidates) {
@@ -412,7 +420,9 @@ export function useLiveSync() {
   const initialSigRef = useRef<string | null>(null);
   const isReloadingRef = useRef(false);
   const seenEventIdsRef = useRef<Set<string>>(new Set());
+  const seenNotificationIdsRef = useRef<Set<string>>(new Set());
   const eventsBaselineReadyRef = useRef(false);
+  const lastEventsServerTimeRef = useRef<number>(0);
   const lastEventsBuildIdRef = useRef<string | null>(null);
   const videosBaselineReadyRef = useRef(false);
   const lastForegroundSyncRef = useRef(0);
@@ -530,12 +540,17 @@ export function useLiveSync() {
       }
     }
 
+    const hostedEdge = isCloudflareEnvironment();
+    if (hostedEdge && !productionUrl && typeof window !== 'undefined') {
+      productionUrl = window.location.origin;
+    }
+
     setCloudflareStatus({
       tunnelUrl,
       productionUrl,
       localWifiUrl,
       tunnelExeExists,
-      active: Boolean(tunnelUrl || productionUrl || isCloudflareEnvironment()),
+      active: Boolean(tunnelUrl || productionUrl || hostedEdge),
     });
 
     if (productionUrl && !getSavedLiveSiteUrl()) {
@@ -675,15 +690,35 @@ export function useLiveSync() {
 
   const refreshApiEvents = useCallback(async () => {
     try {
-      const res = await fetch(resolveSyncApiUrl('/api/events/recent?limit=25'), { cache: 'no-store' });
+      const since = lastEventsServerTimeRef.current;
+      const res = await fetch(resolveSyncApiUrl(`/api/events/recent?limit=15&since=${since}`), {
+        cache: 'no-store',
+      });
       if (!res.ok) return;
       const data = await res.json();
 
+      const wasBaselineReady = eventsBaselineReadyRef.current;
+
       if (Array.isArray(data?.events)) {
         const incoming: ApiLiveEvent[] = data.events;
-        setApiEvents(incoming);
+        if (since > 0) {
+          setApiEvents((prev) => {
+            const merged = new Map<string, ApiLiveEvent>();
+            for (const evt of incoming) {
+              if (evt?.id) merged.set(evt.id, evt);
+            }
+            for (const evt of prev) {
+              if (evt?.id && !merged.has(evt.id)) merged.set(evt.id, evt);
+            }
+            return Array.from(merged.values())
+              .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+              .slice(0, 30);
+          });
+        } else {
+          setApiEvents(incoming);
+        }
 
-        if (!eventsBaselineReadyRef.current) {
+        if (!wasBaselineReady) {
           eventsBaselineReadyRef.current = true;
           for (const evt of incoming) {
             if (evt?.id) seenEventIdsRef.current.add(evt.id);
@@ -707,6 +742,36 @@ export function useLiveSync() {
             setLastSyncAt(Date.now());
           }
         }
+      }
+
+      if (Array.isArray(data?.notifications)) {
+        for (const notif of data.notifications) {
+          const notifId = typeof notif?.id === 'string' ? notif.id.trim() : '';
+          if (!notifId || seenNotificationIdsRef.current.has(notifId)) continue;
+          seenNotificationIdsRef.current.add(notifId);
+          if (seenNotificationIdsRef.current.size > 200) {
+            const oldest = seenNotificationIdsRef.current.values().next().value;
+            if (oldest) seenNotificationIdsRef.current.delete(oldest);
+          }
+          const isRecentOnColdStart =
+            !notif.timestamp || Date.now() - Number(notif.timestamp) < 120_000;
+          if (wasBaselineReady || isRecentOnColdStart) {
+            lastActivityAtRef.current = Date.now();
+            setLastSyncAt(Date.now());
+            void dispatchMobileAlert({
+              id: notifId,
+              title: typeof notif.title === 'string' && notif.title ? notif.title : 'DevTube Alert',
+              message: typeof notif.message === 'string' ? notif.message : '',
+              type: notif.type || 'info',
+              url: typeof notif.url === 'string' ? notif.url : undefined,
+              tag: notifId,
+            });
+          }
+        }
+      }
+
+      if (typeof data?.serverTime === 'number' && data.serverTime > lastEventsServerTimeRef.current) {
+        lastEventsServerTimeRef.current = data.serverTime;
       }
 
       const remoteBuild =
@@ -892,8 +957,54 @@ export function useLiveSync() {
             if (payload?.version?.liveSig && initialSigRef.current === null) {
               initialSigRef.current = payload.version.liveSig;
             }
-            if (payload?.serverless === true || payload?.mode === 'snapshot') {
+            if (
+              payload?.serverless === true ||
+              payload?.mode === 'snapshot' ||
+              payload?.mode === 'lightweight-sse'
+            ) {
               sseSupportedRef.current = false;
+              sseOpenRef.current = false;
+              es?.close();
+              es = null;
+              setTransportMode('polling');
+              setIsConnected(true);
+              scheduleNextPoll();
+            }
+          } catch {}
+        });
+
+        es.addEventListener('notification', (evt: MessageEvent) => {
+          try {
+            const notif = JSON.parse(evt.data);
+            const notifId = typeof notif?.id === 'string' ? notif.id.trim() : '';
+            if (notifId && seenNotificationIdsRef.current.has(notifId)) return;
+            if (notifId) {
+              seenNotificationIdsRef.current.add(notifId);
+              if (seenNotificationIdsRef.current.size > 200) {
+                const oldest = seenNotificationIdsRef.current.values().next().value;
+                if (oldest) seenNotificationIdsRef.current.delete(oldest);
+              }
+            }
+            lastActivityAtRef.current = Date.now();
+            setLastSyncAt(Date.now());
+            void dispatchMobileAlert({
+              id: notifId || `notif-${Date.now()}`,
+              title: typeof notif?.title === 'string' && notif.title ? notif.title : 'DevTube Alert',
+              message: typeof notif?.message === 'string' ? notif.message : '',
+              type: notif?.type || 'info',
+              url: typeof notif?.url === 'string' ? notif.url : undefined,
+              tag: notifId || undefined,
+            });
+          } catch {}
+        });
+
+        es.addEventListener('room_sync', (evt: MessageEvent) => {
+          try {
+            const payload = JSON.parse(evt.data);
+            lastActivityAtRef.current = Date.now();
+            setLastSyncAt(Date.now());
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('devtube-room-sync', { detail: payload }));
             }
           } catch {}
         });

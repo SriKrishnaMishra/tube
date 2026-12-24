@@ -1297,3 +1297,468 @@ test('Vercel serverless API adapter and vercel.json route /api/* and /sitemap.xm
   assert.match(sitemap.body, /<urlset/);
   assert.match(sitemap.body, /https:\/\/devtube\.vercel\.app\//);
 });
+
+test('wrangler.toml, netlify.toml, and vercel.json declare valid bindings, /push/subscribe rewrites, and assetlinks headers', async () => {
+  const { spawnSync } = await import('node:child_process');
+
+  const pyRes = spawnSync(
+    'python',
+    [
+      '-c',
+      "import tomllib, json; print(json.dumps(tomllib.load(open('wrangler.toml', 'rb'))))",
+    ],
+    { encoding: 'utf8' }
+  );
+  assert.equal(pyRes.status, 0, `wrangler.toml must parse as valid TOML: ${pyRes.stderr}`);
+  const wrangler = JSON.parse(pyRes.stdout);
+  assert.ok(
+    Array.isArray(wrangler.kv_namespaces) &&
+      wrangler.kv_namespaces.some((ns) => ns.binding === 'PUSH_SUBSCRIPTIONS'),
+    'wrangler.toml must bind PUSH_SUBSCRIPTIONS KV namespace'
+  );
+  assert.ok(
+    wrangler.durable_objects &&
+      Array.isArray(wrangler.durable_objects.bindings) &&
+      wrangler.durable_objects.bindings.some(
+        (b) => b.name === 'REALTIME_HUB' && b.class_name === 'DevTubeRealtimeHub'
+      ),
+    'wrangler.toml must bind REALTIME_HUB -> DevTubeRealtimeHub Durable Object'
+  );
+  assert.ok(
+    Array.isArray(wrangler.migrations) &&
+      wrangler.migrations.some(
+        (m) =>
+          (Array.isArray(m.new_sqlite_classes) && m.new_sqlite_classes.includes('DevTubeRealtimeHub')) ||
+          (Array.isArray(m.new_classes) && m.new_classes.includes('DevTubeRealtimeHub'))
+      ),
+    'wrangler.toml must declare Durable Object migration for DevTubeRealtimeHub'
+  );
+
+  const vercelJson = JSON.parse(fs.readFileSync(path.resolve('vercel.json'), 'utf8'));
+  const pushRewriteIdx = vercelJson.rewrites.findIndex(
+    (r) => r.source === '/push/subscribe' && String(r.destination || '').includes('/api/index')
+  );
+  const spaFallbackIdx = vercelJson.rewrites.findIndex((r) => r.destination === '/index.html');
+  assert.ok(pushRewriteIdx >= 0, 'vercel.json must rewrite /push/subscribe to /api/index');
+  assert.ok(spaFallbackIdx > pushRewriteIdx, 'vercel.json /push/subscribe rewrite must precede SPA fallback');
+  assert.match(vercelJson.rewrites[spaFallbackIdx].source, /push\\\/subscribe|push\/subscribe/);
+  assert.ok(
+    Array.isArray(vercelJson.headers) &&
+      vercelJson.headers.some(
+        (h) =>
+          h.source === '/.well-known/assetlinks.json' &&
+          Array.isArray(h.headers) &&
+          h.headers.some((kv) => kv.key.toLowerCase() === 'content-type' && kv.value.includes('application/json'))
+      ),
+    'vercel.json must serve /.well-known/assetlinks.json with application/json Content-Type'
+  );
+
+  const netlifyToml = fs.readFileSync(path.resolve('netlify.toml'), 'utf8');
+  const pushIdx = netlifyToml.indexOf('from = "/push/subscribe"');
+  const catchAllIdx = netlifyToml.indexOf('from = "/*"');
+  assert.ok(pushIdx >= 0, 'netlify.toml must declare /push/subscribe redirect');
+  assert.ok(catchAllIdx > pushIdx, 'netlify.toml /push/subscribe redirect must precede /* SPA fallback');
+  assert.match(netlifyToml, /for\s*=\s*"\/\.well-known\/assetlinks\.json"/);
+  assert.match(netlifyToml, /Content-Type\s*=\s*"application\/json"/);
+});
+
+test('Netlify & Cloudflare /api/health, /api/live-feeds, and /api/notifications/broadcast -> /api/events/recent parity', async () => {
+  const sampleRss = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
+  <yt:channelId>UC_x5XG1OV2P6uZZ5FSM9Ttw</yt:channelId>
+  <author><name>Krish Naik</name></author>
+  <entry>
+    <yt:videoId>liveFeed123</yt:videoId>
+    <yt:channelId>UC_x5XG1OV2P6uZZ5FSM9Ttw</yt:channelId>
+    <title>Production Agentic AI Workflows</title>
+    <published>2026-12-20T10:00:00+00:00</published>
+  </entry>
+</feed>`;
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('feeds/videos.xml')) {
+      return new Response(sampleRss, { status: 200, headers: { 'Content-Type': 'application/xml' } });
+    }
+    return new Response('{}', { status: 404 });
+  };
+
+  try {
+    // 1. /api/health capabilities & sseSupported flags
+    const netlifyHealthRes = await handler(new Request('https://tubec.netlify.app/api/health'));
+    assert.equal(netlifyHealthRes.status, 200);
+    const netlifyHealth = await netlifyHealthRes.json();
+    assert.equal(netlifyHealth.sseSupported, false);
+    assert.ok(netlifyHealth.capabilities && typeof netlifyHealth.capabilities === 'object');
+    assert.equal(netlifyHealth.capabilities.pushVapidConfigured, false);
+    assert.equal(netlifyHealth.capabilities.pushFcmConfigured, false);
+
+    const cfHealthRes = await worker.fetch(new Request('https://devtube.workers.dev/api/health'), {});
+    assert.equal(cfHealthRes.status, 200);
+    const cfHealth = await cfHealthRes.json();
+    assert.equal(cfHealth.status, 'online');
+    assert.equal(cfHealth.platform, 'cloudflare');
+    assert.equal(typeof cfHealth.sseSupported, 'boolean');
+    assert.ok(cfHealth.capabilities && typeof cfHealth.capabilities === 'object');
+
+    // 2. /api/live-feeds alias + /api/notifications/broadcast persistence into /api/events/recent
+    const targets = [
+      { name: 'Netlify', invoke: (req) => handler(req) },
+      { name: 'Cloudflare', invoke: (req) => worker.fetch(req, {}) },
+    ];
+
+    for (const target of targets) {
+      const feedRes = await target.invoke(
+        new Request('https://tubec.netlify.app/api/live-feeds?handles=UC_x5XG1OV2P6uZZ5FSM9Ttw&force=1')
+      );
+      assert.equal(feedRes.status, 200, `${target.name} /api/live-feeds failed`);
+      const feedData = await feedRes.json();
+      assert.equal(feedData.success, true);
+      assert.ok(Array.isArray(feedData.uploads) && feedData.uploads.length >= 1);
+      assert.equal(feedData.uploads[0].videoId, 'liveFeed123');
+
+      const notifTitle = `${target.name} Release Alert`;
+      const notifMsg = `Synced broadcast test for ${target.name}`;
+      const bcastRes = await target.invoke(
+        new Request('https://tubec.netlify.app/api/notifications/broadcast', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: notifTitle,
+            message: notifMsg,
+            type: 'success',
+            url: '/?tab=community',
+          }),
+        })
+      );
+      assert.equal(bcastRes.status, 200, `${target.name} broadcast failed`);
+      const bcastData = await bcastRes.json();
+      assert.equal(bcastData.success, true);
+      assert.ok(bcastData.notification && bcastData.notification.id);
+      assert.equal(bcastData.notification.title, notifTitle);
+      assert.equal(bcastData.notification.message, notifMsg);
+      assert.ok(bcastData.delivered && typeof bcastData.delivered === 'object');
+      assert.equal(bcastData.delivered.webPush.configured, false);
+      assert.equal(bcastData.delivered.fcm.configured, false);
+
+      const recentRes = await target.invoke(new Request('https://tubec.netlify.app/api/events/recent?limit=20'));
+      assert.equal(recentRes.status, 200);
+      const recentData = await recentRes.json();
+      assert.equal(typeof recentData.serverTime, 'number');
+      assert.ok(Array.isArray(recentData.notifications));
+      assert.ok(
+        recentData.notifications.some((n) => n.id === bcastData.notification.id && n.title === notifTitle),
+        `${target.name} /api/events/recent must return broadcast notification`
+      );
+
+      const futureSince = recentData.serverTime + 60_000;
+      const filteredRes = await target.invoke(
+        new Request(`https://tubec.netlify.app/api/events/recent?limit=20&since=${futureSince}`)
+      );
+      assert.equal(filteredRes.status, 200);
+      const filteredData = await filteredRes.json();
+      assert.equal(
+        filteredData.notifications.some((n) => n.id === bcastData.notification.id),
+        false,
+        `${target.name} /api/events/recent?since= must exclude older notifications`
+      );
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('Multi-device SHA-256 non-collision on /push/subscribe and /api/push/register-token across Netlify and Cloudflare KV', async () => {
+  const sharedEndpointPrefix = 'https://fcm.googleapis.com/fcm/send/shared-prefix-0123456789abcdef-';
+  const ep1 = `${sharedEndpointPrefix}device-alpha-1111`;
+  const ep2 = `${sharedEndpointPrefix}device-beta-2222`;
+
+  const sharedTokenPrefix = 'd9xK8mQ2pL7vR4wN1zB6cJ3fH5tY0uA8sE2gM4nP7qR9vW1xZ_';
+  const tok1 = `${sharedTokenPrefix}pixel8_alpha`;
+  const tok2 = `${sharedTokenPrefix}nothing2_beta`;
+
+  // Validation checks
+  for (const invoke of [(req) => handler(req), (req) => worker.fetch(req, {})]) {
+    const badSub = await invoke(
+      new Request('https://tubec.netlify.app/push/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keys: { p256dh: 'abc', auth: 'def' } }),
+      })
+    );
+    assert.equal(badSub.status, 400);
+
+    const badTok = await invoke(
+      new Request('https://tubec.netlify.app/api/push/register-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId: 'dev_no_token' }),
+      })
+    );
+    assert.equal(badTok.status, 400);
+  }
+
+  // 1. Netlify multi-device persistence check
+  const netSub1 = await (
+    await handler(
+      new Request('https://tubec.netlify.app/push/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: ep1, keys: { p256dh: 'key1', auth: 'auth1' } }),
+      })
+    )
+  ).json();
+  const netSub2 = await (
+    await handler(
+      new Request('https://tubec.netlify.app/api/push/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: ep2, keys: { p256dh: 'key2', auth: 'auth2' } }),
+      })
+    )
+  ).json();
+  assert.equal(netSub1.success, true);
+  assert.equal(netSub2.success, true);
+  assert.ok(netSub2.totalSubscriptions >= 2, 'Two subscriptions sharing FCM prefix must not collide on Netlify');
+  assert.ok(netSub2.totalSubscriptions > netSub1.totalSubscriptions);
+
+  const netTok1 = await (
+    await handler(
+      new Request('https://tubec.netlify.app/api/push/register-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: tok1, deviceId: 'alpha', platform: 'android' }),
+      })
+    )
+  ).json();
+  const netTok2 = await (
+    await handler(
+      new Request('https://tubec.netlify.app/api/push/register-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: tok2, deviceId: 'beta', platform: 'android' }),
+      })
+    )
+  ).json();
+  assert.equal(netTok1.success, true);
+  assert.equal(netTok2.success, true);
+  assert.ok(netTok2.totalTokens > netTok1.totalTokens, 'Two FCM tokens sharing prefix must not collide on Netlify');
+
+  // 2. Cloudflare Worker with mock PUSH_SUBSCRIPTIONS KV store
+  const kvMap = new Map();
+  const mockKv = {
+    async get(key) {
+      return kvMap.has(key) ? kvMap.get(key) : null;
+    },
+    async put(key, value) {
+      kvMap.set(key, String(value));
+    },
+    async delete(key) {
+      kvMap.delete(key);
+    },
+    async list({ prefix = '', limit = 100 } = {}) {
+      const keys = Array.from(kvMap.keys())
+        .filter((k) => k.startsWith(prefix))
+        .slice(0, limit)
+        .map((name) => ({ name }));
+      return { keys, list_complete: true };
+    },
+  };
+  const cfEnv = { PUSH_SUBSCRIPTIONS: mockKv };
+
+  for (const [ep, suffix] of [
+    [ep1, '1'],
+    [ep2, '2'],
+  ]) {
+    const res = await worker.fetch(
+      new Request('https://devtube.workers.dev/push/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: ep, keys: { p256dh: `p_${suffix}`, auth: `a_${suffix}` } }),
+      }),
+      cfEnv
+    );
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).success, true);
+  }
+
+  for (const [tok, dev] of [
+    [tok1, 'alpha'],
+    [tok2, 'beta'],
+  ]) {
+    const res = await worker.fetch(
+      new Request('https://devtube.workers.dev/api/push/register-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: tok, deviceId: dev, platform: 'android' }),
+      }),
+      cfEnv
+    );
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).success, true);
+  }
+
+  const subKeys = Array.from(kvMap.keys()).filter((k) => k.startsWith('sub_'));
+  const fcmKeys = Array.from(kvMap.keys()).filter((k) => k.startsWith('fcm_'));
+  assert.equal(subKeys.length, 2, 'Cloudflare KV must store 2 distinct SHA-256 subscription keys');
+  assert.equal(fcmKeys.length, 2, 'Cloudflare KV must store 2 distinct SHA-256 FCM token keys');
+  for (const k of subKeys) assert.match(k, /^sub_[0-9a-f]{64}$/);
+  for (const k of fcmKeys) assert.match(k, /^fcm_[0-9a-f]{64}$/);
+});
+
+test('shared/pushDispatch.mjs handles missing credentials, invalid subscription keys, VAPID Web Push, and FCM v1/legacy dispatch', async () => {
+  const pushMod = await import('../shared/pushDispatch.mjs');
+  const nodeCrypto = await import('node:crypto');
+
+  // 1. Missing credentials -> graceful no-op diagnostics, never throws
+  const emptyStatus = pushMod.getPushCredentialStatus({});
+  assert.equal(emptyStatus.vapidConfigured, false);
+  assert.equal(emptyStatus.fcmConfigured, false);
+  assert.equal(emptyStatus.fcmMode, 'none');
+
+  const noVapidRes = await pushMod.dispatchWebPushBatch(
+    [{ endpoint: 'https://push.example/sub1', keys: { p256dh: 'abc', auth: 'def' } }],
+    { title: 'Test', message: 'Hello' },
+    {}
+  );
+  assert.equal(noVapidRes.configured, false);
+  assert.equal(noVapidRes.sent, 0);
+  assert.equal(noVapidRes.reason, 'vapid_not_configured');
+
+  const noFcmRes = await pushMod.dispatchFcmBatch(['tok-1'], { title: 'Test', message: 'Hello' }, {});
+  assert.equal(noFcmRes.configured, false);
+  assert.equal(noFcmRes.sent, 0);
+  assert.equal(noFcmRes.reason, 'fcm_not_configured');
+
+  const bcastNoCreds = await pushMod.dispatchPushBroadcast({
+    webPushSubs: [{ endpoint: 'https://push.example/sub1', keys: { p256dh: 'abc', auth: 'def' } }],
+    fcmTokens: ['tok-1'],
+    notification: { id: 'n1', title: 'Hi', message: 'Msg', type: 'info', timestamp: Date.now() },
+    env: {},
+  });
+  assert.equal(bcastNoCreds.webPush.configured, false);
+  assert.equal(bcastNoCreds.fcm.configured, false);
+
+  // 2. VAPID Web Push with real generated P-256 JWK/raw base64url keys + malformed subscription guard
+  const vapidKeyPair = await crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    true,
+    ['sign', 'verify']
+  );
+  const vapidJwk = await crypto.subtle.exportKey('jwk', vapidKeyPair.privateKey);
+  const rawPubBytes = Buffer.concat([
+    Buffer.from([0x04]),
+    Buffer.from(vapidJwk.x, 'base64url'),
+    Buffer.from(vapidJwk.y, 'base64url'),
+  ]);
+  const vapidPublicKey = rawPubBytes.toString('base64url');
+  const vapidPrivateKey = vapidJwk.d;
+
+  const clientEcdh = await crypto.subtle.generateKey(
+    { name: 'ECDH', namedCurve: 'P-256' },
+    true,
+    ['deriveBits']
+  );
+  const clientPubRaw = Buffer.from(await crypto.subtle.exportKey('raw', clientEcdh.publicKey)).toString('base64url');
+  const clientAuth = nodeCrypto.randomBytes(16).toString('base64url');
+
+  const pushCalls = [];
+  const mockWebPushFetch = async (url, init = {}) => {
+    pushCalls.push({ url: String(url), init });
+    return new Response('', { status: 201 });
+  };
+
+  const webPushEnv = {
+    VAPID_PUBLIC_KEY: vapidPublicKey,
+    VAPID_PRIVATE_KEY: vapidPrivateKey,
+    VAPID_SUBJECT: 'mailto:alerts@devtube.app',
+  };
+  assert.equal(pushMod.getPushCredentialStatus(webPushEnv).vapidConfigured, true);
+
+  const webPushRes = await pushMod.dispatchWebPushBatch(
+    [
+      { endpoint: 'https://push.example/missing-keys' },
+      { endpoint: 'https://push.example/valid-sub', keys: { p256dh: clientPubRaw, auth: clientAuth } },
+    ],
+    { id: 'n_vapid', title: 'VAPID Alert', message: 'Encrypted RFC 8291 payload', url: '/?v=fOvTtapxa9c' },
+    webPushEnv,
+    { fetchImpl: mockWebPushFetch }
+  );
+  assert.equal(webPushRes.configured, true);
+  assert.equal(webPushRes.sent, 1);
+  assert.equal(webPushRes.failed, 1);
+  assert.equal(webPushRes.results.length, 2);
+  assert.equal(webPushRes.results[0].ok, false);
+  assert.equal(webPushRes.results[1].ok, true);
+  assert.equal(pushCalls.length, 1);
+  assert.equal(pushCalls[0].url, 'https://push.example/valid-sub');
+  assert.equal(pushCalls[0].init.method, 'POST');
+  const headers = new Headers(pushCalls[0].init.headers);
+  assert.match(headers.get('authorization') || '', /^vapid t=[^,]+,\s*k=/i);
+  assert.equal(headers.get('content-encoding'), 'aes128gcm');
+  assert.equal(headers.get('ttl'), '60');
+  assert.ok(pushCalls[0].init.body && pushCalls[0].init.body.byteLength > 0);
+
+  // 3. FCM Legacy dispatch via mocked fetchImpl
+  const legacyCalls = [];
+  const legacyRes = await pushMod.dispatchFcmBatch(
+    ['fcm_tok_legacy_1'],
+    { id: 'n_leg', title: 'Legacy FCM', message: 'Legacy dispatch ok' },
+    { FCM_SERVER_KEY: 'legacy-secret-key' },
+    {
+      fetchImpl: async (url, init = {}) => {
+        legacyCalls.push({ url: String(url), init });
+        return new Response(JSON.stringify({ success: 1 }), { status: 200 });
+      },
+    }
+  );
+  assert.equal(legacyRes.configured, true);
+  assert.equal(legacyRes.mode, 'legacy');
+  assert.equal(legacyRes.sent, 1);
+  assert.equal(legacyCalls[0].url, 'https://fcm.googleapis.com/fcm/send');
+  assert.equal(new Headers(legacyCalls[0].init.headers).get('authorization'), 'key=legacy-secret-key');
+
+  // 4. FCM v1 dispatch with escaped \\n PEM normalization via mocked fetchImpl
+  const { privateKey: rsaPem } = nodeCrypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  });
+  const escapedPem = rsaPem.replace(/\r?\n/g, '\\n');
+  const v1Calls = [];
+  const v1Res = await pushMod.dispatchFcmBatch(
+    ['fcm_tok_v1_1'],
+    { id: 'n_v1', title: 'FCM v1 Alert', message: 'OAuth2 + RS256 JWT dispatch' },
+    {
+      FIREBASE_PROJECT_ID: 'devtube-test-proj',
+      FIREBASE_CLIENT_EMAIL: 'firebase-adminsdk@devtube-test-proj.iam.gserviceaccount.com',
+      FIREBASE_PRIVATE_KEY: escapedPem,
+    },
+    {
+      fetchImpl: async (url, init = {}) => {
+        const u = String(url);
+        v1Calls.push({ url: u, init });
+        if (u.includes('oauth2.googleapis.com/token')) {
+          return new Response(JSON.stringify({ access_token: 'mock-google-token', expires_in: 3600 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ name: 'projects/devtube-test-proj/messages/1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    }
+  );
+  assert.equal(v1Res.configured, true);
+  assert.equal(v1Res.mode, 'v1');
+  assert.equal(v1Res.sent, 1);
+  assert.equal(v1Res.failed, 0);
+  assert.ok(v1Calls.some((c) => c.url.includes('oauth2.googleapis.com/token')));
+  const fcmV1Call = v1Calls.find((c) =>
+    c.url.includes('fcm.googleapis.com/v1/projects/devtube-test-proj/messages:send')
+  );
+  assert.ok(fcmV1Call, 'Expected FCM v1 messages:send request');
+  assert.equal(new Headers(fcmV1Call.init.headers).get('authorization'), 'Bearer mock-google-token');
+});

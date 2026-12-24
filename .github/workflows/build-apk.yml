@@ -48,6 +48,10 @@ jobs:
             echo "GOOGLE_SERVICES_JSON_BASE64 not set — building without google-services plugin."
           fi
 
+      - name: Run Android JVM Unit Tests
+        working-directory: mobile-android
+        run: gradle testDebugUnitTest --no-daemon --stacktrace
+
       - name: Build Native Android APK & Play Store AAB
         id: build_android
         working-directory: mobile-android

@@ -31,12 +31,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,6 +58,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -68,10 +71,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.devtube.app.data.BlockRuleDto
+import com.devtube.app.data.CommunityPostDto
+import com.devtube.app.data.FlashcardDto
+import com.devtube.app.data.NotificationEntity
+import com.devtube.app.data.RoadmapDto
+import com.devtube.app.data.StudyQueueItemDto
+import com.devtube.app.data.VideoDiscussionCommentDto
+import com.devtube.app.data.VideoItemDto
+import com.devtube.app.data.VideoNoteVaultDto
+import com.devtube.app.data.WatchProgressDto
 import com.devtube.app.network.RealtimeConnectionState
+import com.devtube.app.network.RealtimeTransportMode
 import com.devtube.app.player.DevTubePlayerController
+import com.devtube.app.player.PlayerUiState
 import com.devtube.app.ui.components.MiniPlayerBar
+import com.devtube.app.ui.screens.AnalyticsDashboardScreen
 import com.devtube.app.ui.screens.CoWatchAndSyncScreen
+import com.devtube.app.ui.screens.CommunityFeedScreen
 import com.devtube.app.ui.screens.CreatorsScreen
 import com.devtube.app.ui.screens.ExploreScreen
 import com.devtube.app.ui.screens.SearchAndAiScreen
@@ -86,6 +103,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private val viewModel: DevTubeViewModel by viewModels()
+    private val initialDeepLinkTab = mutableStateOf<String?>(null)
 
     private val notificationPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -103,22 +121,36 @@ class MainActivity : ComponentActivity() {
             val uiState by viewModel.uiState.collectAsState()
             val playerState by DevTubePlayerController.state.collectAsState()
             val connectionState by viewModel.connectionState.collectAsState()
+            val transportMode by viewModel.transportMode.collectAsState()
             val videos by viewModel.videosFlow.collectAsState()
             val watchHistory by viewModel.watchHistoryFlow.collectAsState()
             val flashcards by viewModel.flashcardsFlow.collectAsState()
             val roadmaps by viewModel.roadmapsFlow.collectAsState()
             val notifications by viewModel.notificationsFlow.collectAsState()
+            val communityPosts by viewModel.communityPostsFlow.collectAsState()
+            val blockRules by viewModel.blockRulesFlow.collectAsState()
+            val studyQueue by viewModel.studyQueueFlow.collectAsState()
+            val currentVideoNote by viewModel.currentVideoNoteFlow.collectAsState()
+            val currentVideoComments by viewModel.currentVideoCommentsFlow.collectAsState()
 
             DevTubeStudioTheme(darkTheme = uiState.isDarkTheme) {
                 DevTubeRootApp(
                     uiState = uiState,
                     playerState = playerState,
                     connectionState = connectionState,
+                    transportMode = transportMode,
                     videos = videos,
                     watchHistory = watchHistory,
                     flashcards = flashcards,
                     roadmaps = roadmaps,
                     notifications = notifications,
+                    communityPosts = communityPosts,
+                    blockRules = blockRules,
+                    studyQueue = studyQueue,
+                    currentVideoNote = currentVideoNote,
+                    currentVideoComments = currentVideoComments,
+                    deepLinkTab = initialDeepLinkTab.value,
+                    onConsumeDeepLinkTab = { initialDeepLinkTab.value = null },
                     viewModel = viewModel,
                     onEnterPip = { enterVideoPipMode() }
                 )
@@ -209,15 +241,23 @@ class MainActivity : ComponentActivity() {
                         val t = data.getQueryParameter("t")?.toIntOrNull() ?: 0
                         if (v.isNotBlank()) viewModel.playVideoByUrlOrId(v, t)
                     }
+                    "tab" -> {
+                        val tabName = data.pathSegments.firstOrNull().orEmpty()
+                        if (tabName.isNotBlank()) initialDeepLinkTab.value = tabName
+                    }
                 }
             }
             "http", "https" -> {
                 val room = data.getQueryParameter("room").orEmpty()
                 val v = data.getQueryParameter("v").orEmpty()
                 val t = data.getQueryParameter("t")?.toIntOrNull() ?: 0
+                val tab = data.getQueryParameter("tab").orEmpty()
+                val action = data.getQueryParameter("action").orEmpty()
                 when {
                     room.isNotBlank() -> viewModel.joinCoWatchRoom(room)
                     v.isNotBlank() -> viewModel.playVideoByUrlOrId(v, t)
+                    tab.isNotBlank() -> initialDeepLinkTab.value = tab
+                    action == "paste" -> initialDeepLinkTab.value = "search"
                     else -> {
                         val extracted = viewModel.apiClient.extractYouTubeVideoId(data.toString())
                         if (extracted != null) viewModel.playVideoByUrlOrId(extracted, t)
@@ -232,19 +272,63 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun DevTubeRootApp(
     uiState: MainUiState,
-    playerState: com.devtube.app.player.PlayerUiState,
+    playerState: PlayerUiState,
     connectionState: RealtimeConnectionState,
-    videos: List<com.devtube.app.data.VideoItemDto>,
-    watchHistory: List<com.devtube.app.data.WatchProgressDto>,
-    flashcards: List<com.devtube.app.data.FlashcardDto>,
-    roadmaps: List<com.devtube.app.data.RoadmapDto>,
-    notifications: List<com.devtube.app.data.NotificationEntity>,
+    transportMode: RealtimeTransportMode,
+    videos: List<VideoItemDto>,
+    watchHistory: List<WatchProgressDto>,
+    flashcards: List<FlashcardDto>,
+    roadmaps: List<RoadmapDto>,
+    notifications: List<NotificationEntity>,
+    communityPosts: List<CommunityPostDto>,
+    blockRules: List<BlockRuleDto>,
+    studyQueue: List<StudyQueueItemDto>,
+    currentVideoNote: VideoNoteVaultDto?,
+    currentVideoComments: List<VideoDiscussionCommentDto>,
+    deepLinkTab: String?,
+    onConsumeDeepLinkTab: () -> Unit,
     viewModel: DevTubeViewModel,
     onEnterPip: () -> Unit
 ) {
     val palette = LocalStudioPalette.current
+    // Bottom bar tabs: 0=Explore, 1=Community, 2=Creators, 3=Study, 4=Search
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    // 1-tap Top Studio utility screens: null, "analytics", "sync"
+    var topUtilityScreen by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(deepLinkTab) {
+        val raw = deepLinkTab?.lowercase()?.trim() ?: return@LaunchedEffect
+        when (raw) {
+            "explore", "browser" -> {
+                selectedTab = 0
+                topUtilityScreen = null
+            }
+            "community" -> {
+                selectedTab = 1
+                topUtilityScreen = null
+            }
+            "creators", "channels" -> {
+                selectedTab = 2
+                topUtilityScreen = null
+            }
+            "study", "roadmaps", "flashcards" -> {
+                selectedTab = 3
+                topUtilityScreen = null
+            }
+            "search", "recommendations" -> {
+                selectedTab = 4
+                topUtilityScreen = null
+            }
+            "analytics", "dashboard" -> {
+                topUtilityScreen = "analytics"
+            }
+            "settings", "sync" -> {
+                topUtilityScreen = "sync"
+            }
+        }
+        onConsumeDeepLinkTab()
+    }
 
     LaunchedEffect(uiState.statusBanner) {
         val msg = uiState.statusBanner
@@ -261,17 +345,38 @@ private fun DevTubeRootApp(
         WatchPlayerSheet(
             playerState = playerState,
             uiState = uiState,
+            currentNote = currentVideoNote,
+            comments = currentVideoComments,
+            studyQueue = studyQueue,
             onEnterPip = onEnterPip,
             onMinimize = { DevTubePlayerController.minimizePlayer() },
             onPlayVideo = { viewModel.playVideo(it) },
             onToggleSave = { viewModel.toggleBookmark(it) },
             onToggleLike = { viewModel.toggleLike(it) },
-            onGenerateAiSummary = { viewModel.generateAiVideoSummaryAndFlashcards(it) }
+            onGenerateAiSummary = { viewModel.generateAiVideoSummaryAndFlashcards(it) },
+            onSaveVideoNote = viewModel::saveVideoNote,
+            onAddTimestampBookmark = viewModel::addTimestampBookmark,
+            onDeleteTimestampBookmark = viewModel::deleteTimestampBookmark,
+            onExportVideoNoteMarkdown = viewModel::exportVideoNoteMarkdown,
+            onPostComment = viewModel::postVideoComment,
+            onToggleUpvoteComment = viewModel::toggleUpvoteVideoComment,
+            onAddToStudyQueue = viewModel::addToStudyQueue,
+            onRemoveFromStudyQueue = viewModel::removeFromStudyQueue,
+            onMoveStudyQueueItem = viewModel::moveStudyQueueItem,
+            onClearStudyQueue = viewModel::clearStudyQueue,
+            onPlayQueueItem = viewModel::playQueueItem
         )
         return
     }
 
+    BackHandler(enabled = topUtilityScreen != null) {
+        topUtilityScreen = null
+    }
+
     val unreadCount = remember(notifications) { notifications.count { !it.isRead } }
+    val analyticsSummary = remember(videos, watchHistory, flashcards, roadmaps, uiState.studyStreak) {
+        viewModel.buildAnalyticsSummary(videos, watchHistory, flashcards, roadmaps, uiState.studyStreak)
+    }
 
     Scaffold(
         containerColor = palette.canvas,
@@ -306,7 +411,11 @@ private fun DevTubeRootApp(
                                 )
                             }
                             Text(
-                                text = "DevTube Studio",
+                                text = when (topUtilityScreen) {
+                                    "analytics" -> "DevTube Analytics"
+                                    "sync" -> "Sync & Settings"
+                                    else -> "DevTube Studio"
+                                },
                                 color = palette.textPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -325,6 +434,28 @@ private fun DevTubeRootApp(
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    topUtilityScreen = if (topUtilityScreen == "analytics") null else "analytics"
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.BarChart,
+                                    contentDescription = "Analytics",
+                                    tint = if (topUtilityScreen == "analytics") palette.azure else palette.textPrimary
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    topUtilityScreen = if (topUtilityScreen == "sync") null else "sync"
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = "Sync & Settings",
+                                    tint = if (topUtilityScreen == "sync") palette.azure else palette.textPrimary
+                                )
+                            }
                             IconButton(onClick = { viewModel.setShowNotificationsSheet(true) }) {
                                 Box {
                                     Icon(
@@ -366,17 +497,21 @@ private fun DevTubeRootApp(
                 ) {
                     val navItems = listOf(
                         "Explore" to Icons.Outlined.Explore,
-                        "Search" to Icons.Outlined.Search,
+                        "Community" to Icons.Outlined.Forum,
                         "Creators" to Icons.Outlined.Groups,
                         "Study" to Icons.Outlined.School,
-                        "Co-Watch" to Icons.Outlined.Group
+                        "Search" to Icons.Outlined.Search
                     )
                     navItems.forEachIndexed { idx, (label, icon) ->
+                        val isSelected = topUtilityScreen == null && selectedTab == idx
                         NavigationBarItem(
-                            selected = selectedTab == idx,
-                            onClick = { selectedTab = idx },
+                            selected = isSelected,
+                            onClick = {
+                                topUtilityScreen = null
+                                selectedTab = idx
+                            },
                             icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp)) },
-                            label = { Text(label, fontSize = 11.sp) },
+                            label = { Text(label, fontSize = 11.sp, maxLines = 1) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = palette.azure,
                                 selectedTextColor = palette.azure,
@@ -395,48 +530,16 @@ private fun DevTubeRootApp(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            when (selectedTab) {
-                0 -> ExploreScreen(
-                    uiState = uiState,
-                    videos = videos,
-                    watchHistory = watchHistory,
-                    onSelectDomain = viewModel::selectDomain,
-                    onSelectCategory = viewModel::selectCategory,
-                    onSelectRoleTrack = viewModel::selectRoleTrack,
-                    onRefreshLiveUploads = viewModel::refreshLiveUploads,
-                    onPlayVideo = { viewModel.playVideo(it) },
-                    onToggleSave = viewModel::toggleBookmark,
-                    onToggleLike = viewModel::toggleLike
-                )
-                1 -> SearchAndAiScreen(
-                    uiState = uiState,
-                    allVideos = videos,
-                    onSearch = viewModel::searchYouTube,
-                    onPasteAndPlay = { viewModel.playVideoByUrlOrId(it) },
-                    onCurateAi = viewModel::curateWithGroq,
-                    onPlayVideo = { viewModel.playVideo(it) },
-                    onToggleSave = viewModel::toggleBookmark,
-                    onToggleLike = viewModel::toggleLike
-                )
-                2 -> CreatorsScreen(
-                    uiState = uiState,
-                    onOpenChannel = viewModel::openChannelHub,
-                    onCloseChannel = viewModel::closeChannelHub,
-                    onPlayVideo = { viewModel.playVideo(it) },
-                    onToggleSave = viewModel::toggleBookmark,
-                    onToggleLike = viewModel::toggleLike
-                )
-                3 -> StudyScreen(
-                    roadmaps = roadmaps,
-                    flashcards = flashcards,
-                    studyStreak = uiState.studyStreak,
-                    onToggleRoadmapStep = viewModel::toggleRoadmapStep,
-                    onReviewFlashcard = viewModel::reviewFlashcard,
+            when (topUtilityScreen) {
+                "analytics" -> AnalyticsDashboardScreen(
+                    summary = analyticsSummary,
                     onPlayVideo = { viewModel.playVideo(it) }
                 )
-                4 -> CoWatchAndSyncScreen(
+                "sync" -> CoWatchAndSyncScreen(
                     uiState = uiState,
                     connectionState = connectionState,
+                    transportMode = transportMode,
+                    blockRules = blockRules,
                     onCreateCoWatchRoom = viewModel::createCoWatchRoom,
                     onJoinCoWatchRoom = viewModel::joinCoWatchRoom,
                     onLeaveCoWatchRoom = viewModel::leaveCoWatchRoom,
@@ -446,8 +549,69 @@ private fun DevTubeRootApp(
                     onImportPortableToken = viewModel::importPortableToken,
                     onUpdateLiveSiteUrl = viewModel::updateLiveSiteUrl,
                     onToggleBackgroundAudio = viewModel::toggleBackgroundAudio,
-                    onToggleTheme = viewModel::toggleTheme
+                    onToggleTheme = viewModel::toggleTheme,
+                    onAddBlockRule = viewModel::addBlockRule,
+                    onDeleteBlockRule = viewModel::deleteBlockRule,
+                    onExportVaultJson = viewModel::exportVaultJson,
+                    onImportVaultJson = { raw -> viewModel.importVaultJson(raw) },
+                    onSaveSocialProfile = viewModel::saveSocialProfile,
+                    onSaveSupabaseSettings = viewModel::saveSupabaseSettings,
+                    onSignInSupabase = viewModel::signInSupabaseWithPassword,
+                    onSignUpSupabase = viewModel::signUpSupabaseWithPassword,
+                    onSendSupabaseMagicLink = viewModel::sendSupabaseMagicLink,
+                    onSignOutSupabase = viewModel::signOutSupabase,
+                    onPushSupabaseSync = viewModel::pushSupabaseCloudSync,
+                    onPullSupabaseSync = viewModel::pullSupabaseCloudSync
                 )
+                else -> when (selectedTab) {
+                    0 -> ExploreScreen(
+                        uiState = uiState,
+                        videos = videos,
+                        watchHistory = watchHistory,
+                        blockRules = blockRules,
+                        onSelectDomain = viewModel::selectDomain,
+                        onSelectCategory = viewModel::selectCategory,
+                        onSelectRoleTrack = viewModel::selectRoleTrack,
+                        onRefreshLiveUploads = viewModel::refreshLiveUploads,
+                        onPlayVideo = { viewModel.playVideo(it) },
+                        onToggleSave = viewModel::toggleBookmark,
+                        onToggleLike = viewModel::toggleLike
+                    )
+                    1 -> CommunityFeedScreen(
+                        posts = communityPosts,
+                        socialProfile = uiState.socialProfile,
+                        onCreatePost = viewModel::createCommunityPost,
+                        onToggleUpvote = viewModel::toggleUpvoteCommunityPost,
+                        onPlayVideoById = { viewModel.playVideoByUrlOrId(it) },
+                        onOpenCoWatchRooms = { topUtilityScreen = "sync" }
+                    )
+                    2 -> CreatorsScreen(
+                        uiState = uiState,
+                        onOpenChannel = viewModel::openChannelHub,
+                        onCloseChannel = viewModel::closeChannelHub,
+                        onPlayVideo = { viewModel.playVideo(it) },
+                        onToggleSave = viewModel::toggleBookmark,
+                        onToggleLike = viewModel::toggleLike
+                    )
+                    3 -> StudyScreen(
+                        roadmaps = roadmaps,
+                        flashcards = flashcards,
+                        studyStreak = uiState.studyStreak,
+                        onToggleRoadmapStep = viewModel::toggleRoadmapStep,
+                        onReviewFlashcard = viewModel::reviewFlashcard,
+                        onPlayVideo = { viewModel.playVideo(it) }
+                    )
+                    4 -> SearchAndAiScreen(
+                        uiState = uiState,
+                        allVideos = videos,
+                        onSearch = viewModel::searchYouTube,
+                        onPasteAndPlay = { viewModel.playVideoByUrlOrId(it) },
+                        onCurateAi = viewModel::curateWithGroq,
+                        onPlayVideo = { viewModel.playVideo(it) },
+                        onToggleSave = viewModel::toggleBookmark,
+                        onToggleLike = viewModel::toggleLike
+                    )
+                }
             }
         }
     }

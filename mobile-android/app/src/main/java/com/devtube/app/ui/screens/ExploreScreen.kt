@@ -41,9 +41,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.devtube.app.MainUiState
+import com.devtube.app.data.BlockRuleDto
+import com.devtube.app.data.BlockRuleMatcher
 import com.devtube.app.data.RoleTrackFilter
 import com.devtube.app.data.VideoItemDto
 import com.devtube.app.data.WatchProgressDto
+import com.devtube.app.ui.components.StudioBadge
 import com.devtube.app.ui.components.StudioPill
 import com.devtube.app.ui.components.VideoStudioCard
 import com.devtube.app.ui.components.formatDurationSeconds
@@ -54,6 +57,7 @@ fun ExploreScreen(
     uiState: MainUiState,
     videos: List<VideoItemDto>,
     watchHistory: List<WatchProgressDto>,
+    blockRules: List<BlockRuleDto> = emptyList(),
     onSelectDomain: (String) -> Unit,
     onSelectCategory: (Int?) -> Unit,
     onSelectRoleTrack: (RoleTrackFilter) -> Unit,
@@ -67,6 +71,16 @@ fun ExploreScreen(
         watchHistory.associate { it.videoId to it.progressPercent }
     }
 
+    val unblockedVideos = remember(videos, blockRules) {
+        BlockRuleMatcher.filterVideos(videos, blockRules)
+    }
+
+    val unblockedLiveUploads = remember(uiState.liveUploads, blockRules) {
+        BlockRuleMatcher.filterVideos(uiState.liveUploads, blockRules)
+    }
+
+    val hiddenCount = (videos.size - unblockedVideos.size) + (uiState.liveUploads.size - unblockedLiveUploads.size)
+
     val categoriesForDomain = remember(uiState.categories, uiState.selectedDomainName) {
         if (uiState.selectedDomainName == "All") {
             uiState.categories.take(18)
@@ -76,12 +90,12 @@ fun ExploreScreen(
     }
 
     val filteredVideos = remember(
-        videos,
+        unblockedVideos,
         uiState.selectedDomainName,
         uiState.selectedCategoryId,
         uiState.selectedRoleTrack
     ) {
-        videos.filter { v ->
+        unblockedVideos.filter { v ->
             val domainOk = uiState.selectedDomainName == "All" ||
                 v.domain.equals(uiState.selectedDomainName, ignoreCase = true)
             val catOk = uiState.selectedCategoryId == null ||
@@ -126,12 +140,21 @@ fun ExploreScreen(
         // 8 Tech Domains Filter Bar
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Tech Domains (8 Domains · 57 Categories)",
-                    color = palette.textSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Tech Domains (8 Domains · 57 Categories)",
+                        color = palette.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    if (hiddenCount > 0) {
+                        StudioBadge(label = "$hiddenCount filtered", color = palette.streakAmber)
+                    }
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item {
                         StudioPill(
@@ -276,7 +299,7 @@ fun ExploreScreen(
                             .background(palette.liveGreen)
                     )
                     Text(
-                        text = "Live Creator Uploads (${uiState.liveUploads.size})",
+                        text = "Live Creator Uploads (${unblockedLiveUploads.size})",
                         color = palette.textPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
@@ -296,10 +319,10 @@ fun ExploreScreen(
             }
         }
 
-        if (uiState.liveUploads.isNotEmpty()) {
+        if (unblockedLiveUploads.isNotEmpty()) {
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(uiState.liveUploads.take(12), key = { it.videoId }) { up ->
+                    items(unblockedLiveUploads.take(12), key = { it.videoId }) { up ->
                         Surface(
                             modifier = Modifier
                                 .width(220.dp)

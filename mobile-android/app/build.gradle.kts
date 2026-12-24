@@ -14,8 +14,8 @@ android {
         applicationId = "com.devtube.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 31
-        versionName = "3.1.0"
+        versionCode = 32
+        versionName = "3.2.0"
     }
 
     val keystoreFile = file("release-keystore.jks")
@@ -102,6 +102,11 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-messaging")
     implementation("com.google.firebase:firebase-analytics")
+
+    // JVM Unit Tests (no external signing or Firebase secrets required)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("org.json:json:20240303")
 }
 
 // Conditionally apply google-services only when google-services.json exists so local/CI builds never break
