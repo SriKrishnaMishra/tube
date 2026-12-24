@@ -22,6 +22,11 @@
   status = 200
 
 [[redirects]]
+  from = "/push/subscribe"
+  to = "/.netlify/functions/api/push/subscribe"
+  status = 200
+
+[[redirects]]
   from = "/api/*"
   to = "/.netlify/functions/api/:splat"
   status = 200
@@ -52,3 +57,9 @@
   for = "/sw.js"
   [headers.values]
     Cache-Control = "no-store, no-cache, must-revalidate"
+
+[[headers]]
+  for = "/.well-known/assetlinks.json"
+  [headers.values]
+    Content-Type = "application/json"
+    Cache-Control = "public, max-age=300"
