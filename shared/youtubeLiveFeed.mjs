@@ -92,7 +92,7 @@ const CHANNEL_PRIORS = [
 ];
 
 const DEV_ALLOW_RE =
-  /\b(ai|ml|llm|gpt|claude|gemini|open\s*ai|deep\s*mind|anthropic|langchain|langgraph|rag|agent|agentic|neural|transformer|deep\s*learning|machine\s*learning|data\s*science|statistics|pydata|rstats|tidyverse|kaggle|databricks|hugging\s*face|pytorch|tensorflow|computer\s*science|programming|audio\s*programming|dsp|juce|software|developer|coding|code|algorithm|data\s*structure|leetcode|dsa|python|javascript|typescript|rust|golang|java|c\+\+|kotlin|swift|julia|ruby|react|next\.?js|vue|svelte|node\.?js|fastapi|django|spring|html|css|tailwind|api|graphql|grpc|docker|kubernetes|k8s|terraform|devops|sre|ci\/cd|github|git|linux|cloud|aws|azure|gcp|database|sql|postgres|mysql|mongodb|redis|kafka|spark|cybersecurity|cryptography|oauth|jwt|sso|system\s*design|distributed|microservice|backend|frontend|fullstack|full-stack|mobile|flutter|react\s*native|ios|android|webassembly|wasm|figma|ui\/ux|open\s*source|terminal|cli|bash|vim|neovim|harness|testing|qa|compiler|operating\s*system)\b/i;
+  /\b(ai|ml|llm|gpt|claude|gemini|open\s*ai|deep\s*mind|anthropic|langchain|langgraph|rag|agent|agentic|neural|transformer|deep\s*learning|machine\s*learning|data\s*science|statistics|pydata|rstats|tidyverse|kaggle|databricks|hugging\s*face|pytorch|tensorflow|computer\s*science|programming|audio\s*programming|dsp|juce|software|developer|coding|code|algorithm|data\s*structure|leetcode|dsa|python|javascript|typescript|rust|golang|java|c\+\+|kotlin|swift(?:ui|\s+programming|\s+ios|\s+tutorial|\s+language)|julia(?:lang|\s+programming|\s+tutorial|\s+language)|ruby|react|next\.?js|vue|svelte|node\.?js|fastapi|django|spring|html|css|tailwind|api|graphql|grpc|docker|kubernetes|k8s|terraform|devops|sre|ci\/cd|github|git|linux|cloud|aws|azure|gcp|database|sql|postgres|mysql|mongodb|redis|kafka|spark|cybersecurity|cryptography|oauth|jwt|sso|system\s*design|distributed|microservice|backend|frontend|fullstack|full-stack|mobile|flutter|react\s*native|ios|android|webassembly|wasm|figma|ui\/ux|open\s*source|terminal|cli|bash|vim|neovim|harness|testing|qa|compiler|operating\s*system)\b/i;
 
 const NON_DEV_BLOCK_RE =
   /\b(us\s+government|world\s+history|american\s+history|european\s+history|civics|constitution|supreme\s+court|congress|presidential\s+election|senate|federalism|biology|anatomy|physiology|organic\s+chemistry|astronomy|mythology|theology|philosophy\s+#\d+|psychology\s+#\d+|literature|lets\s+catch\s+up|let'?s\s+catch\s+up|live\s+streaming|i\s+am\s+game\s+dev|we\s+make\s+unreal\s+game|chill\s+stream|q\s*&\s*a\s+stream)\b/i;
@@ -101,13 +101,13 @@ const STRICT_NON_DEV_EXCLUDE_RE =
   /\b(scam|scammed|scammer|fraud|ponzi|parcel\s*fraud|crypto\s*scam|job\s*scam|fake\s*course|exposed|exposing|scam\s*explained|jewelry\s*thief|gta\s*\d+|heist|true\s*crime|holiday\s*fireplace|music\s*videos?|monthly\s*catch[\s-]?up|catch[\s-]?up\s+with|welcome\s+to\s+anthropic|our\s+new\s+podcast|what\s+did\s+you\s+ship|what\s+happened\s+to\s+coding|brutal\s+truth|nobody\s+tells\s+you|stocks?\s+and\s+bonds?|day\s+in\s+(?:the\s+)?life|desk\s+setup|room\s+tour|house\s+tour|unboxing|giveaway|salary\s+reveal|ctc\s+reveal|package\s+reveal|honest\s+truth|why\s+i\s+(?:left|quit)|storytime|morning\s+routine|highest\s+paying\s+skills|high\s+income\s+skills|make\s+money\s+online|passive\s+income|become\s+rich|zero\s+to\s+(?:hero|crore|millionaire)|coding\s+is\s+dead|don'?t\s+learn\s+(?:coding|to\s+code)|vlog|gaming\s+stream)\b/i;
 
 const CONCRETE_TECH_STACK_RE =
-  /\b(python|javascript|typescript|rust|golang|java\b|c\+\+|kotlin|swift|julia|ruby|react|next\.?js|vue|svelte|node\.?js|fastapi|django|spring\s*boot|spring|graphql|grpc|docker|kubernetes|k8s|terraform|linux|postgres|postgresql|mysql|mongodb|redis|kafka|spark|pytorch|tensorflow|langchain|langgraph|llm|rag|embedding|embeddings|vector\s*db|typesense|diffusers|sql|oauth|jwt|xss|sqli|csrf|compiler|operating\s*system|data\s*structures?|algorithms?|leetcode|stl|dsa|system\s*design|distributed\s*systems?|microservice|webassembly|wasm|jetpack\s*compose|flutter|react\s*native|ci\/cd|neural\s*network|transformer|fine[-\s]?tuning|implementation|tutorial|crash\s*course|full\s*course|source\s*code|database|production\s*traffic|pull\s*request|git|github|harness|benchmark|exploit|vulnerability|page\s*cache|linear\s*discriminant|claude\s*code|api|mcp|ai\s*agent|agentic)\b/i;
+  /\b(python|javascript|typescript|rust|golang|java\b|c\+\+|kotlin|swift(?:ui|\s+programming|\s+ios|\s+tutorial|\s+language)|julia(?:lang|\s+programming|\s+tutorial|\s+language)|ruby|react|next\.?js|vue|svelte|node\.?js|fastapi|django|spring\s*boot|spring|graphql|grpc|docker|kubernetes|k8s|terraform|linux|postgres|postgresql|mysql|mongodb|redis|kafka|spark|pytorch|tensorflow|langchain|langgraph|llm|rag|embedding|embeddings|vector\s*db|typesense|diffusers|sql|oauth|jwt|xss|sqli|csrf|compiler|operating\s*system|data\s*structures?|algorithms?|leetcode|stl|dsa|system\s*design|distributed\s*systems?|microservice|webassembly|wasm|jetpack\s*compose|flutter|react\s*native|ci\/cd|neural\s*network|transformer|fine[-\s]?tuning|implementation|tutorial|crash\s*course|full\s*course|source\s*code|database|production\s*traffic|pull\s*request|git|github|harness|benchmark|exploit|vulnerability|page\s*cache|linear\s*discriminant|claude\s*code|api|mcp|ai\s*agent|agentic)\b/i;
 
 const FINANCE_MACRO_NOISE_RE =
-  /\b(stocks?\s+and\s+bonds?|stock\s*market|bond\s*yield|federal\s*reserve|interest\s*rates?|inflation\s+in\s+20\d\d|recession|macroeconomics?|crypto\s*price)\b/i;
+  /\b(stocks?\s+and\s+bonds?|bond\s*duration|safest\s+investment|trading\s+strategy|call\s+option|black[\s-]?scholes|sharpe\b|backtest(?:ing)?|stock\s*market|bond\s*yield|federal\s*reserve|interest\s*rates?|inflation\s+in\s+20\d\d|recession|macroeconomics?|crypto\s*price|portfolio\s+optimization|mutual\s*funds?)\b/i;
 
 const CODE_DATA_LIBRARY_RE =
-  /\b(pandas|numpy|matplotlib|scikit|scipy|backtest|jupyter|notebook|sql|api|script|build|tutorial|pipeline|etl)\b/i;
+  /\b(pandas|numpy|matplotlib|scikit|scipy|jupyter|notebook|sql|api|pipeline|etl)\b/i;
 
 const GENERIC_CAREER_ROADMAP_RE =
   /\b(roadmap|tier\s*list|truth\s+about|reality\s+check|advice\s+for|big\s+mistakes|should\s+you\s+learn|which\s+(?:language|framework)|future\s+of|jobs?\s+in\s+202\d|how\s+to\s+become\s+a\s+software\s+developer)\b/i;
@@ -663,7 +663,12 @@ export async function fetchSingleChannelLiveUploads(
         for (const row of rows) {
           for (const part of row?.metadataParts || []) {
             const txt = String(part?.text?.content || '').trim();
-            if (txt && !/\b(views?|watching|ago|streamed)\b/i.test(txt)) {
+            if (
+              txt &&
+              !/^\s*[\d,.]+\s*[KMB]?\s*$/i.test(txt) &&
+              !/\b(views?|watching|ago|streamed|subscribers?)\b/i.test(txt) &&
+              /[a-zA-Z]{2,}/.test(txt)
+            ) {
               return txt;
             }
           }

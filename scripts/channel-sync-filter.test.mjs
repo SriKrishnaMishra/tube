@@ -257,6 +257,8 @@ test('Strict Tech Only filters block off-topic podcasts, macro finance, scam exp
   const scamTitle = 'Biggest Tech Job Scam Exposed! Watch Before Joining';
   const gtaTitle = 'GTA 6 and the Biggest Jewelry Thief in US History';
   const stocksTitle = 'Why Stocks and Bonds Fell Together in 2022 (Python)';
+  const bondTitle = 'Bond Duration: How the Safest Investment Lost 31% (Python)';
+  const juliaNameNoiseTitle = "Breaking down language barriers | Deutsche Telekom's Julia Blankenheim";
   const parcelTitle = 'Parcel Fraud & Paytm Scam Explained';
   const chillStreamTitle = 'Chai pe charcha | Live Stream';
   const deskTitle = 'My Minimalist 2026 Desk Setup & Room Tour';
@@ -269,6 +271,8 @@ test('Strict Tech Only filters block off-topic podcasts, macro finance, scam exp
   assert.equal(isDeveloperFeedItem(scamTitle, 'NetworkChuck', '', { strictTechOnly: true }), false);
   assert.equal(isDeveloperFeedItem(gtaTitle, 'Lex Fridman', '', { strictTechOnly: true }), false);
   assert.equal(isDeveloperFeedItem(stocksTitle, 'DataInterview', '', { strictTechOnly: true }), false);
+  assert.equal(isDeveloperFeedItem(bondTitle, 'DataInterview', '', { strictTechOnly: true }), false);
+  assert.equal(isDeveloperFeedItem(juliaNameNoiseTitle, 'OpenAI', '', { strictTechOnly: true }), false);
   assert.equal(isDeveloperFeedItem(parcelTitle, 'NetworkChuck', '', { strictTechOnly: true }), false);
   assert.equal(isDeveloperFeedItem(chillStreamTitle, 'Chai aur Code', '', { strictTechOnly: true }), false);
   assert.equal(isDeveloperFeedItem(deskTitle, 'CodeWithHarry', '', { strictTechOnly: true }), false);
