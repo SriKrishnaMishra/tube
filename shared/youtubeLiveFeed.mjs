@@ -97,6 +97,18 @@ const DEV_ALLOW_RE =
 const NON_DEV_BLOCK_RE =
   /\b(us\s+government|world\s+history|american\s+history|european\s+history|civics|constitution|supreme\s+court|congress|presidential\s+election|senate|federalism|biology|anatomy|physiology|organic\s+chemistry|astronomy|mythology|theology|philosophy\s+#\d+|psychology\s+#\d+|literature|lets\s+catch\s+up|let'?s\s+catch\s+up|live\s+streaming|i\s+am\s+game\s+dev|we\s+make\s+unreal\s+game|chill\s+stream|q\s*&\s*a\s+stream)\b/i;
 
+const STRICT_NON_DEV_EXCLUDE_RE =
+  /\b(scam|scammed|scammer|fraud|ponzi|crypto\s*scam|job\s*scam|fake\s*course|exposed|exposing|day\s+in\s+(?:the\s+)?life|desk\s+setup|room\s+tour|house\s+tour|unboxing|giveaway|salary\s+reveal|ctc\s+reveal|package\s+reveal|honest\s+truth|why\s+i\s+(?:left|quit)|storytime|morning\s+routine|highest\s+paying\s+skills|high\s+income\s+skills|make\s+money\s+online|passive\s+income|become\s+rich|zero\s+to\s+(?:hero|crore|millionaire)|coding\s+is\s+dead|don'?t\s+learn\s+(?:coding|to\s+code)|vlog|gaming\s+stream)\b/i;
+
+const CONCRETE_TECH_STACK_RE =
+  /\b(python|javascript|typescript|rust|golang|java\b|c\+\+|kotlin|swift|julia|ruby|react|next\.?js|vue|svelte|node\.?js|fastapi|django|spring|graphql|grpc|docker|kubernetes|k8s|terraform|linux|postgres|postgresql|mysql|mongodb|redis|kafka|spark|pytorch|tensorflow|langchain|langgraph|llm|rag|sql|oauth|jwt|xss|sqli|csrf|compiler|operating\s*system|data\s*structures?|algorithms?|leetcode|system\s*design|distributed\s*systems?|microservice|webassembly|wasm|jetpack\s*compose|flutter|react\s*native|ci\/cd|neural\s*network|transformer|fine[-\s]?tuning|implementation|tutorial|crash\s*course|full\s*course|source\s*code|api)\b/i;
+
+const GENERIC_CAREER_ROADMAP_RE =
+  /\b(roadmap|tier\s*list|truth\s+about|reality\s+check|advice\s+for|big\s+mistakes|should\s+you\s+learn|which\s+(?:language|framework)|future\s+of|jobs?\s+in\s+202\d)\b/i;
+
+const HIGH_VOLUME_EDTECH_RE =
+  /crashcourse|crash\s*course|simplilearn|edureka|apna\s*college|codewithharry|networkchuck|freecodecamp|hitesh\s*choudhary|chai\s*aur\s*code|piyush\s*garg|krish\s*naik|bytebytego|fireship|traversy|david\s*bombal|john\s*hammond/i;
+
 export function isShortFeedVideo(item) {
   const dur = Number(item?.duration || 0);
   const url = String(item?.url || '').toLowerCase();
@@ -110,9 +122,10 @@ export function isShortFeedVideo(item) {
   );
 }
 
-export function isDeveloperFeedItem(title, channel = '', description = '') {
+export function isDeveloperFeedItem(title, channel = '', description = '', opts = {}) {
   const t = String(title || '').trim();
   if (!t) return false;
+  const strictTechOnly = opts?.strictTechOnly !== false;
   const ch = String(channel || '').toLowerCase();
   if (ch.includes('crashcourse') || ch.includes('crash course')) {
     return /\b(computer\s*science|artificial\s*intelligence|\bai\b|programming|machine\s*learning|neural|algorithm|software|operating\s*system|natural\s*language|computer\s*vision|cybersecurity|data\s*structures)\b/i.test(t);
@@ -122,7 +135,22 @@ export function isDeveloperFeedItem(title, channel = '', description = '') {
   if (/\b(lets\s+catch\s+up|let'?s\s+catch\s+up|live\s+streaming|i\s+am\s+game\s+dev|we\s+make\s+unreal\s+game|chill\s+stream|gaming\s+stream)\b/i.test(t)) {
     return false;
   }
-  if (NON_DEV_BLOCK_RE.test(combined) && !DEV_ALLOW_RE.test(t)) return false;
+  if (NON_DEV_BLOCK_RE.test(combined) && !CONCRETE_TECH_STACK_RE.test(t)) return false;
+
+  if (strictTechOnly) {
+    if (STRICT_NON_DEV_EXCLUDE_RE.test(t)) {
+      // Allow legitimate technical security/code tutorials even if title mentions "scam" (e.g. phishing prevention code walkthrough)
+      const hasExplicitCodeSignal = /\b(code|script|api|python|node\.?js|react|sql|xss|sqli|csrf|oauth|jwt|smart\s*contract|solidity|tutorial|build|implementation)\b/i.test(t);
+      if (!hasExplicitCodeSignal) return false;
+    }
+    if (GENERIC_CAREER_ROADMAP_RE.test(t) && !CONCRETE_TECH_STACK_RE.test(t)) {
+      return false;
+    }
+    if (HIGH_VOLUME_EDTECH_RE.test(ch) && !DEV_ALLOW_RE.test(t) && !CONCRETE_TECH_STACK_RE.test(t)) {
+      return false;
+    }
+  }
+
   if (CHANNEL_PRIORS.some((p) => p.pattern.test(channel))) return true;
   return DEV_ALLOW_RE.test(combined);
 }
@@ -252,7 +280,11 @@ export function parseYouTubeAtomXml(
     const viewsMatch = block.match(/<media:statistics[^>]+views=["'](\d+)["']/i);
 
     const title = titleMatch ? decodeXmlText(titleMatch[1]) : `Upload (${vid})`;
-    const channel = authorMatch ? decodeXmlText(authorMatch[1]) : feedAuthor;
+    const entryChannel = authorMatch ? decodeXmlText(authorMatch[1]) : '';
+    const entryChannelId = chanIdMatch ? chanIdMatch[1].trim() : feedChannelId;
+    const belongsToFeedOwner =
+      !feedChannelId || !entryChannelId || entryChannelId === feedChannelId;
+    const channel = entryChannel || (belongsToFeedOwner ? feedAuthor : '') || 'YouTube Creator';
     const descMatch = block.match(/<media:description[^>]*>([\s\S]*?)<\/media:description>/i);
     const description = descMatch ? decodeXmlText(descMatch[1]).slice(0, 600) : '';
     const durTagMatch = block.match(/<yt:duration[^>]+seconds=["'](\d+)["']/i);
@@ -262,7 +294,8 @@ export function parseYouTubeAtomXml(
       continue;
     }
 
-    const channelId = chanIdMatch ? chanIdMatch[1].trim() : feedChannelId;
+    const channelId = entryChannelId;
+    const resolvedHandle = belongsToFeedOwner ? fallbackHandle : '';
     const publishedAt = pubMatch ? pubMatch[1].trim() : new Date(nowMs - idx * 60_000).toISOString();
     const parsedTs = Date.parse(publishedAt);
     const timestamp = Number.isFinite(parsedTs) ? parsedTs : nowMs - idx * 60_000;
@@ -275,7 +308,7 @@ export function parseYouTubeAtomXml(
       title,
       channel: channel || 'YouTube Creator',
       channelId,
-      handle: fallbackHandle,
+      handle: resolvedHandle,
       publishedAt,
       timestamp,
       duration: parsedDur,
@@ -568,9 +601,6 @@ export async function fetchSingleChannelLiveUploads(
     );
     if (!res.ok) return items;
     const html = await res.text();
-    const cidMatch = html.match(/"(?:externalId|channelId)":"(UC[a-zA-Z0-9_-]{20,})"/);
-    const discoveredCid = cidMatch ? cidMatch[1] : directCid;
-
     const start = html.indexOf('ytInitialData = ');
     const htmlDurations = new Map();
     let data = null;
@@ -584,11 +614,56 @@ export async function fetchSingleChannelLiveUploads(
       }
     }
 
+    const canonicalCidMatch =
+      html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["'][^"']*\/channel\/(UC[a-zA-Z0-9_-]{20,})/i) ||
+      html.match(/<meta[^>]+itemprop=["'](?:identifier|channelId)["'][^>]+content=["'](UC[a-zA-Z0-9_-]{20,})["']/i) ||
+      html.match(/"externalId":"(UC[a-zA-Z0-9_-]{20,})"/);
+    const rendererCid = data?.metadata?.channelMetadataRenderer?.externalId || '';
+    const fallbackCidMatch = html.match(/"channelId":"(UC[a-zA-Z0-9_-]{20,})"/);
+    const discoveredCid =
+      directCid ||
+      (/^UC[a-zA-Z0-9_-]{20,}$/.test(rendererCid) ? rendererCid : '') ||
+      canonicalCidMatch?.[1] ||
+      fallbackCidMatch?.[1] ||
+      '';
+
     const channelName = String(
       data?.metadata?.channelMetadataRenderer?.title || handleLabel.replace(/^@/, '') || 'YouTube Creator'
     ).trim();
 
     if (data) {
+      const readRunText = (node) =>
+        String(node?.simpleText || (node?.runs || []).map((r) => r.text || '').join('')).trim();
+      const extractRendererOwner = (vr) => {
+        const rawOwner =
+          readRunText(vr?.ownerText) ||
+          readRunText(vr?.shortBylineText) ||
+          readRunText(vr?.longBylineText);
+        const ownerBrowseId =
+          vr?.ownerText?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId ||
+          vr?.shortBylineText?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId ||
+          vr?.longBylineText?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId ||
+          '';
+        return { rawOwner, ownerBrowseId };
+      };
+      const extractLockupOwner = (lv) => {
+        const rows = lv?.metadata?.lockupMetadataViewModel?.metadata?.contentMetadataViewModel?.metadataRows || [];
+        for (const row of rows) {
+          for (const part of row?.metadataParts || []) {
+            const txt = String(part?.text?.content || '').trim();
+            if (txt && !/\b(views?|watching|ago|streamed)\b/i.test(txt)) {
+              return txt;
+            }
+          }
+        }
+        return '';
+      };
+
+      const tabs = data?.contents?.twoColumnBrowseResultsRenderer?.tabs || [];
+      const videosTabContent =
+        tabs.find((t) => /videos/i.test(String(t?.tabRenderer?.title || '')) || t?.tabRenderer?.selected)?.tabRenderer?.content ||
+        data;
+
       const walk = (obj) => {
         if (!obj || typeof obj !== 'object') return;
         if (Array.isArray(obj)) {
@@ -602,18 +677,25 @@ export async function fetchSingleChannelLiveUploads(
           if (vid && durSec > 0) htmlDurations.set(vid, durSec);
           if (items.length < perChannelLimit && vid && VALID_YT_ID_RE.test(vid) && !seen.has(vid)) {
             seen.add(vid);
-            const title = String(vr.title?.simpleText || (vr.title?.runs || []).map((r) => r.text || '').join('')).trim();
+            const title = readRunText(vr.title);
             const pubTxt = vr.publishedTimeText?.simpleText || '';
             const tsMs = parseRelativeTimeMs(pubTxt, nowMs) || nowMs - items.length * 300_000;
-            if (title && isDeveloperFeedItem(title, channelName)) {
-              const domain = inferFeedDomain(title, channelName);
+            const { rawOwner, ownerBrowseId } = extractRendererOwner(vr);
+            const ownerMatchesTarget =
+              (!ownerBrowseId || !discoveredCid || ownerBrowseId === discoveredCid) &&
+              (!rawOwner || rawOwner.toLowerCase() === channelName.toLowerCase());
+            const resolvedChannel = rawOwner || channelName;
+            const resolvedCid = ownerBrowseId || (ownerMatchesTarget ? discoveredCid : '');
+            const resolvedHandle = ownerMatchesTarget ? handleLabel : '';
+            if (title && isDeveloperFeedItem(title, resolvedChannel)) {
+              const domain = inferFeedDomain(title, resolvedChannel);
               items.push({
                 id: `live-${vid}`,
                 videoId: vid,
                 title,
-                channel: channelName,
-                channelId: discoveredCid,
-                handle: handleLabel,
+                channel: resolvedChannel,
+                channelId: resolvedCid,
+                handle: resolvedHandle,
                 publishedAt: new Date(tsMs).toISOString(),
                 publishedText: pubTxt,
                 timestamp: tsMs,
@@ -633,17 +715,22 @@ export async function fetchSingleChannelLiveUploads(
           const durSec = extractLockupDuration(lv);
           if (vid && durSec > 0) htmlDurations.set(vid, durSec);
           const title = String(lv.metadata?.lockupMetadataViewModel?.title?.content || '').trim();
-          if (items.length < perChannelLimit && vid && VALID_YT_ID_RE.test(vid) && !seen.has(vid) && title && isDeveloperFeedItem(title, channelName)) {
+          const lockupOwner = extractLockupOwner(lv);
+          const ownerMatchesTarget = !lockupOwner || lockupOwner.toLowerCase() === channelName.toLowerCase();
+          const resolvedChannel = lockupOwner || channelName;
+          const resolvedCid = ownerMatchesTarget ? discoveredCid : '';
+          const resolvedHandle = ownerMatchesTarget ? handleLabel : '';
+          if (items.length < perChannelLimit && vid && VALID_YT_ID_RE.test(vid) && !seen.has(vid) && title && isDeveloperFeedItem(title, resolvedChannel)) {
             seen.add(vid);
             const tsMs = nowMs - items.length * 300_000;
-            const domain = inferFeedDomain(title, channelName);
+            const domain = inferFeedDomain(title, resolvedChannel);
             items.push({
               id: `live-${vid}`,
               videoId: vid,
               title,
-              channel: channelName,
-              channelId: discoveredCid,
-              handle: handleLabel,
+              channel: resolvedChannel,
+              channelId: resolvedCid,
+              handle: resolvedHandle,
               publishedAt: new Date(tsMs).toISOString(),
               timestamp: tsMs,
               duration: durSec,
@@ -658,11 +745,14 @@ export async function fetchSingleChannelLiveUploads(
         }
         for (const val of Object.values(obj)) walk(val);
       };
-      walk(data);
+      walk(videosTabContent);
+      if (items.length === 0 && videosTabContent !== data) {
+        walk(data);
+      }
     }
 
-    if (discoveredCid && channelIdCache) {
-      channelIdCache.set(key, discoveredCid);
+    if (discoveredCid) {
+      if (channelIdCache) channelIdCache.set(key, discoveredCid);
       try {
         const rssRes = await fetchWithTimeout(
           fetchImpl,
@@ -693,6 +783,7 @@ export async function collectLiveChannelUploads({
   handlesParam = '',
   limit = 24,
   force = false,
+  strictTechOnly = true,
   cacheMap = null,
   channelIdCache = null,
   youtubeApiKey = '',
@@ -704,33 +795,50 @@ export async function collectLiveChannelUploads({
         .map((h) => h.trim())
         .filter(Boolean)
     : DEFAULT_LIVE_CHANNEL_HANDLES;
-  const dedupHandles = [...new Set(rawHandles)].slice(0, 18);
-  const safeLimit = Math.max(1, Math.min(Number(limit) || 24, 60));
-  const cacheKey = `${dedupHandles.join(',')}|${safeLimit}`;
+  const seenHandleKeys = new Set();
+  const dedupHandles = [];
+  for (const h of rawHandles) {
+    const norm = h.toLowerCase();
+    if (!seenHandleKeys.has(norm)) {
+      seenHandleKeys.add(norm);
+      dedupHandles.push(h);
+    }
+    if (dedupHandles.length >= 45) break;
+  }
+  const safeLimit = Math.max(1, Math.min(Number(limit) || 24, 120));
+  const cacheKey = `${dedupHandles.join(',')}|${safeLimit}|${strictTechOnly ? 1 : 0}`;
   const nowMs = Date.now();
 
   if (!force && cacheMap?.has(cacheKey)) {
     const entry = cacheMap.get(cacheKey);
     if (nowMs - entry.ts < 180_000) {
-      return { ...entry.payload, cached: true };
+      return { ...entry.payload, uploads: entry.payload.uploads.map((u) => ({ ...u })), cached: true };
     }
   }
 
-  const batches = await Promise.allSettled(
-    dedupHandles.map((h) =>
-      fetchSingleChannelLiveUploads(h, { perChannelLimit: 4, channelIdCache, youtubeApiKey, fetchImpl })
-    )
-  );
+  const batches = [];
+  const CONCURRENCY = 10;
+  for (let i = 0; i < dedupHandles.length; i += CONCURRENCY) {
+    const chunk = dedupHandles.slice(i, i + CONCURRENCY);
+    const settled = await Promise.allSettled(
+      chunk.map((h) =>
+        fetchSingleChannelLiveUploads(h, { perChannelLimit: 4, channelIdCache, youtubeApiKey, fetchImpl })
+      )
+    );
+    batches.push(...settled);
+  }
 
   const seen = new Set();
   const uploads = [];
   for (const res of batches) {
     if (res.status !== 'fulfilled' || !Array.isArray(res.value)) continue;
     for (const item of res.value) {
-      if (item?.videoId && !seen.has(item.videoId)) {
-        seen.add(item.videoId);
-        uploads.push(item);
+      if (!item?.videoId || seen.has(item.videoId)) continue;
+      if (strictTechOnly && !isDeveloperFeedItem(item.title, item.channel, item.description || '', { strictTechOnly: true })) {
+        continue;
       }
+      seen.add(item.videoId);
+      uploads.push({ ...item });
     }
   }
 

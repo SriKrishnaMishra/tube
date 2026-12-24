@@ -59,7 +59,7 @@ export function Sidebar({ activeTab, onTabChange, theme }: SidebarProps) {
 
   return (
     <aside
-      className={`w-60 h-full flex flex-col border-r ${
+      className={`w-56 lg:w-60 h-full flex flex-col border-r ${
         isDark ? 'bg-[#141417] border-white/[0.08]' : 'bg-white border-zinc-200'
       }`}
     >

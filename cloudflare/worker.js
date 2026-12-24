@@ -1796,10 +1796,12 @@ export default {
       const handlesParam = url.searchParams.get("handles") || url.searchParams.get("channels") || "";
       const limit = parseInt(url.searchParams.get("limit") || "24", 10) || 24;
       const force = url.searchParams.get("force") === "1" || url.searchParams.get("force") === "true";
+      const strictTechOnly = url.searchParams.get("strictTechOnly") !== "0";
       const feedData = await collectLiveChannelUploads({
         handlesParam,
         limit,
         force,
+        strictTechOnly,
         cacheMap: liveFeedCache,
         channelIdCache: liveChannelIdCache,
         youtubeApiKey: env.YOUTUBE_API_KEY || "",

@@ -1,4 +1,5 @@
 import { ContentRecord } from '../types';
+import { isDeveloperContent } from '../taxonomy';
 
 export type DeveloperRoleTrack = 'all' | 'software' | 'backend' | 'frontend' | 'agents';
 
@@ -51,6 +52,77 @@ const CASUAL_STREAM_RE =
  */
 export function isCasualLivestream(record: { title?: string }): boolean {
   return CASUAL_STREAM_RE.test(String(record.title || ''));
+}
+
+/**
+ * Evaluates whether a video meets Strict Tech Only rules (blocking casual streams, consumer scam
+ * explainers, lifestyle vlogs, and fluff roadmaps lacking technical stack signals).
+ */
+export function isStrictTechEligible(record: {
+  title?: string;
+  channel?: string;
+  tags?: string[];
+  description?: string;
+}): boolean {
+  if (isCasualLivestream(record)) return false;
+  return isDeveloperContent(
+    String(record.title || ''),
+    String(record.channel || ''),
+    Array.isArray(record.tags) ? record.tags : [],
+    String(record.description || ''),
+    true
+  );
+}
+
+/**
+ * Normalizes a creator name or handle for strict equality matching without substring collisions.
+ */
+export function normalizeCreatorToken(value?: string | null): string {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/**
+ * Matches a video record accurately against a curated/tracked channel via canonical channelId,
+ * normalized handle, or normalized creator name (preventing short-token substring false positives).
+ */
+export function doesRecordMatchChannel(
+  record: { channel?: string; channelId?: string; handle?: string },
+  targetChannel: { name?: string; handle?: string; youtubeChannelId?: string }
+): boolean {
+  const recCid = String(record.channelId || '').trim();
+  const chanCid = String(targetChannel.youtubeChannelId || '').trim();
+  if (recCid && chanCid) {
+    return recCid === chanCid;
+  }
+
+  const recHandle = String(record.handle || '').toLowerCase().replace(/^@+/, '').trim();
+  const chanHandle = String(targetChannel.handle || '').toLowerCase().replace(/^@+/, '').trim();
+  if (recHandle && chanHandle && recHandle === chanHandle) {
+    return true;
+  }
+
+  const recName = normalizeCreatorToken(record.channel);
+  const chanName = normalizeCreatorToken(targetChannel.name);
+  if (!recName || !chanName) return false;
+  if (recName === chanName) return true;
+
+  // Compact handle-without-spaces match (e.g. "CodeWithHarry" vs "codewithharry")
+  const recCompact = recName.replace(/\s+/g, '');
+  const chanCompact = chanName.replace(/\s+/g, '');
+  if (recCompact === chanCompact || (chanHandle && recCompact === chanHandle.replace(/[^a-z0-9]/g, ''))) {
+    return true;
+  }
+
+  // Only allow safe multi-word prefix/phrase containment when channel name is sufficiently specific
+  if (chanName.length >= 6) {
+    const escaped = chanName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|\\s)${escaped}(?:$|\\s)`).test(recName);
+  }
+  return false;
 }
 
 export function formatRelativeUploadAge(timestamp?: number): string {

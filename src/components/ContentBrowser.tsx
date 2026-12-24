@@ -1173,24 +1173,19 @@ export function ContentBrowser({
                           <Play size={8} fill="currentColor" /> {formatDuration(progress.currentTime)}
                         </span>
                       ) : isCompleted ? (
-                        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#18181C]/90 border border-white/[0.12] text-[10px] font-medium text-[#10B981] flex items-center gap-1">
+                        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-zinc-950/90 border border-white/15 text-[10px] font-medium text-[#10B981] flex items-center gap-1">
                           <Check size={10} /> Completed
-                        </span>
-                      ) : isLiveYouTubeUpload(record) ? (
-                        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#18181C]/90 border border-white/[0.12] text-[10px] font-medium text-[#10B981] flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] inline-block" />
-                          Live · {formatRelativeUploadAge(record.timestamp)}
                         </span>
                       ) : null}
 
                       {hasNotes && (
-                        <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded bg-[#18181C]/90 border border-white/[0.12] text-[10px] font-medium text-zinc-100 flex items-center gap-1">
+                        <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded bg-zinc-950/90 border border-white/15 text-[10px] font-medium text-zinc-100 flex items-center gap-1">
                           <FileText size={9} className="text-[#0D99FF]" /> Notes
                         </span>
                       )}
 
                       {record.duration && record.duration > 0 ? (
-                        <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/85 text-[10px] font-mono text-white">
+                        <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-zinc-950/90 border border-white/15 text-[10px] font-mono text-white">
                           {formatDuration(record.duration)}
                         </span>
                       ) : null}
@@ -1209,7 +1204,7 @@ export function ContentBrowser({
                     <div className="p-3.5 pb-2">
                       {/* Title */}
                       <h3
-                        className="text-xs sm:text-[13px] font-semibold line-clamp-2 text-zinc-900 dark:text-zinc-100 group-hover:text-[#0D99FF] transition-colors leading-snug"
+                        className="text-xs sm:text-[13px] font-semibold line-clamp-2 min-h-[2.25rem] text-zinc-900 dark:text-zinc-100 group-hover:text-[#0D99FF] transition-colors leading-snug"
                         title={record.title}
                       >
                         {record.title}
@@ -1217,9 +1212,17 @@ export function ContentBrowser({
 
                       <div className="flex items-center justify-between gap-2 mt-2 text-[11px] text-zinc-500 dark:text-zinc-400">
                         <span className="truncate font-medium hover:text-zinc-800 dark:hover:text-zinc-200">{record.channel}</span>
-                        <span className="truncate text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-white/[0.06] shrink-0">
-                          {record.category}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isLiveYouTubeUpload(record) && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#10B981]">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
+                              {formatRelativeUploadAge(record.timestamp)}
+                            </span>
+                          )}
+                          <span className="truncate text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-white/[0.06] max-w-[130px]">
+                            {record.category}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </div>

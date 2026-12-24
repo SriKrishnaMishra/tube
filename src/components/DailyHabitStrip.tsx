@@ -140,11 +140,11 @@ export function DailyHabitStrip({
       aria-label="Daily study habit tracker, actions, and Watch Later"
       className="rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] overflow-hidden"
     >
-      <div className="min-h-[44px] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2.5">
-        {/* Left Metrics: Streak + 7-Day Rhythm + Configurable Goal + Flashcards Due */}
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3.5 text-xs">
+      <div className="min-h-[40px] px-3 py-1.5 flex flex-wrap md:flex-nowrap items-center justify-between gap-2">
+        {/* Left Metrics: Streak + 7-Day Rhythm + Configurable Goal */}
+        <div className="flex flex-wrap md:flex-nowrap items-center gap-2 sm:gap-3 text-xs min-w-0">
           <div
-            className="inline-flex items-center gap-1.5 font-medium text-zinc-900 dark:text-zinc-100"
+            className="inline-flex items-center gap-1.5 font-medium text-zinc-900 dark:text-zinc-100 whitespace-nowrap"
             title={`Best streak: ${habit.bestStreak} days`}
           >
             <Flame size={14} strokeWidth={1.75} className="text-[#F59E0B] shrink-0" />
@@ -154,7 +154,7 @@ export function DailyHabitStrip({
 
           {/* 7-Day Consistency Dots */}
           <div
-            className="hidden sm:flex items-center gap-1"
+            className="hidden xl:flex items-center gap-1 shrink-0"
             title="7-day daily watch consistency"
             aria-label="7-day daily watch consistency"
           >
@@ -177,9 +177,9 @@ export function DailyHabitStrip({
             ))}
           </div>
 
-          <span className="h-3.5 w-px bg-zinc-200 dark:bg-white/[0.08]" aria-hidden="true" />
+          <span className="h-3.5 w-px bg-zinc-200 dark:bg-white/[0.08] shrink-0" aria-hidden="true" />
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
             <Target size={13} strokeWidth={1.75} className="text-[#0D99FF] shrink-0" />
             <span className="text-zinc-600 dark:text-zinc-300 font-medium whitespace-nowrap">
               Today:{' '}
@@ -202,7 +202,7 @@ export function DailyHabitStrip({
               </select>
             </span>
             <div
-              className="w-16 sm:w-24 h-1.5 rounded-full bg-zinc-200 dark:bg-[#202026] overflow-hidden"
+              className="w-12 sm:w-16 xl:w-20 h-1.5 rounded-full bg-zinc-200 dark:bg-[#202026] overflow-hidden shrink-0"
               role="progressbar"
               aria-valuenow={goalPct}
               aria-valuemin={0}
@@ -217,9 +217,10 @@ export function DailyHabitStrip({
               />
             </div>
           </div>
+        </div>
 
-          <span className="hidden md:inline-block h-3.5 w-px bg-zinc-200 dark:bg-white/[0.08]" aria-hidden="true" />
-
+        {/* Right: Unified Warmup + Today's Actions + Watch Later on same row */}
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -227,26 +228,35 @@ export function DailyHabitStrip({
               setActiveDrawer((d) => (d === 'warmup' ? 'none' : 'warmup'));
             }}
             aria-expanded={activeDrawer === 'warmup'}
-            className={`hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors cursor-pointer ${
+            className={`hidden sm:inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer shrink-0 ${
               activeDrawer === 'warmup'
                 ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
-                : 'border-zinc-200 dark:border-white/[0.08] bg-zinc-100 dark:bg-[#202026] text-zinc-700 dark:text-zinc-300 hover:border-[#0D99FF]/50'
+                : 'bg-zinc-100 dark:bg-[#202026] text-zinc-700 dark:text-zinc-200 border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50'
             }`}
-            title="Start inline 60-second spaced-repetition warmup"
+            title={
+              isStarterDeckOnly
+                ? 'Start inline 60-second recall warmup (starter deck)'
+                : 'Start inline 60-second spaced-repetition warmup'
+            }
           >
-            <Layers size={11} strokeWidth={1.75} className={activeDrawer === 'warmup' ? 'text-white' : 'text-[#0D99FF]'} />
-            <span className="font-mono tabular-nums">{dueCount}</span>
-            <span>{isStarterDeckOnly ? 'starter warmup' : 'cards due'}</span>
+            <Layers size={12} strokeWidth={1.75} className={activeDrawer === 'warmup' ? 'text-white' : 'text-[#0D99FF]'} />
+            <span>Warmup</span>
+            <span
+              className={`px-1.5 py-0.2 rounded text-[10px] font-mono tabular-nums ${
+                activeDrawer === 'warmup'
+                  ? 'bg-black/20 text-white'
+                  : 'bg-white dark:bg-[#18181C] text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-white/[0.08]'
+              }`}
+            >
+              {dueCount}
+            </span>
           </button>
-        </div>
 
-        {/* Right: Today's Actions + Watch Later Toggles */}
-        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setActiveDrawer((d) => (d === 'actions' ? 'none' : 'actions'))}
             aria-expanded={activeDrawer === 'actions'}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer shrink-0 ${
+            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer shrink-0 ${
               activeDrawer === 'actions'
                 ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
                 : 'bg-zinc-100 dark:bg-[#202026] text-zinc-700 dark:text-zinc-200 border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50'
@@ -254,7 +264,8 @@ export function DailyHabitStrip({
             title="Daily tasks and takeaways to apply from videos"
           >
             <ListChecks size={12} strokeWidth={1.75} />
-            <span>Today&apos;s Actions</span>
+            <span className="hidden lg:inline">Today&apos;s Actions</span>
+            <span className="lg:hidden">Actions</span>
             <span
               className={`px-1.5 py-0.2 rounded text-[10px] font-mono tabular-nums ${
                 activeDrawer === 'actions'
@@ -271,7 +282,7 @@ export function DailyHabitStrip({
             type="button"
             onClick={() => setActiveDrawer((d) => (d === 'watch-later' ? 'none' : 'watch-later'))}
             aria-expanded={activeDrawer === 'watch-later'}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer shrink-0 ${
+            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer shrink-0 ${
               activeDrawer === 'watch-later'
                 ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
                 : 'bg-zinc-100 dark:bg-[#202026] text-zinc-700 dark:text-zinc-200 border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50'

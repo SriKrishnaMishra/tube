@@ -569,13 +569,13 @@ export default function App() {
           {/* Mobile overlay */}
           {sidebarOpen && (
             <div
-              className="fixed inset-0 bg-black/50 z-40 lg:hidden"
+              className="fixed inset-0 bg-black/50 z-40 md:hidden"
               onClick={() => setSidebarOpen(false)}
             />
           )}
 
-          {/* Sidebar */}
-          <div className={`fixed lg:static inset-y-0 left-0 z-50 transform transition-transform duration-200 lg:transform-none ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
+          {/* Sidebar: persistent rail on tablet & desktop (md+), slide-over drawer on mobile only */}
+          <div className={`fixed md:static inset-y-0 left-0 z-50 transform transition-transform duration-200 md:transform-none ${sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}>
               <Sidebar
               activeTab={activeTab}
               onTabChange={(tab: TabId) => {
@@ -597,7 +597,7 @@ export default function App() {
               <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                 <button
                   onClick={() => setSidebarOpen(true)}
-                  className="lg:hidden p-1.5 rounded-md hover:bg-zinc-100 dark:hover:bg-[#202026] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
+                  className="md:hidden p-1.5 rounded-md hover:bg-zinc-100 dark:hover:bg-[#202026] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF]"
                   aria-label="Open navigation menu"
                 >
                   <Menu size={18} strokeWidth={1.75} />
@@ -674,14 +674,17 @@ export default function App() {
                 <ThemeSelector currentTheme={theme} onSelectTheme={setTheme} />
               </div>
             </header>
-            <main className="relative z-10 isolate flex-1 overflow-y-auto p-3 sm:p-5 lg:p-6 pb-20 lg:pb-6">
+            <main className="relative z-10 isolate flex-1 overflow-y-auto p-3 sm:p-5 lg:p-6 pb-20 md:pb-6">
               <Suspense fallback={<PageLoader />}>
                 {renderContent()}
               </Suspense>
             </main>
 
-            {/* Mobile Bottom Navigation Bar */}
-            <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white dark:bg-[#141417] border-t border-zinc-200 dark:border-white/[0.08] px-1 flex items-center justify-around">
+            {/* Mobile-only Bottom Navigation Bar (hidden on tablet/desktop rail viewports md+) */}
+            <nav
+              aria-label="Mobile quick navigation"
+              className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white dark:bg-[#141417] border-t border-zinc-200 dark:border-white/[0.08] px-1 flex items-center justify-around"
+            >
               {mobileBottomNavItems.map((item) => {
                 const isActive = activeTab === item.id;
                 return (

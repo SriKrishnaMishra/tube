@@ -7,7 +7,8 @@ import { hydrateVideoMetadataBatch } from '../services/youtube/ingest';
 import { publishRecommendationBatch } from '../services/realtime/recStream';
 import { dispatchMobileAlert } from './liveSync';
 import { inferTaxonomyMatch, isDeveloperContent } from '../taxonomy';
-import { isCasualLivestream } from './roleTracks';
+import { isStrictTechEligible } from './roleTracks';
+import { getUserPreferences } from './userPreferences';
 import { getStoredCustomVideos, patchStoredCustomVideoDurations } from './customVideoStorage';
 import { getWatchHistory, patchWatchHistoryDurations } from './watchHistory';
 
@@ -131,11 +132,22 @@ export function getCachedLiveChannelUploads(): ContentRecord[] {
     const raw = localStorage.getItem(LIVE_UPLOADS_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(parsed)) return [];
+    const strictTech = getUserPreferences().strictTechOnly;
     return parsed
-      .filter(
-        (r) =>
-          isDeveloperContent(String(r?.title || ''), String(r?.channel || ''), Array.isArray(r?.tags) ? r.tags : []) &&
-          !isCasualLivestream({ title: String(r?.title || '') })
+      .filter((r) =>
+        strictTech
+          ? isStrictTechEligible({
+              title: String(r?.title || ''),
+              channel: String(r?.channel || ''),
+              tags: Array.isArray(r?.tags) ? r.tags : [],
+              description: String(r?.description || ''),
+            })
+          : isDeveloperContent(
+              String(r?.title || ''),
+              String(r?.channel || ''),
+              Array.isArray(r?.tags) ? r.tags : [],
+              String(r?.description || '')
+            )
       )
       .map((r) => {
         const tax = inferTaxonomyMatch(String(r.title || ''), String(r.channel || ''), Array.isArray(r.tags) ? r.tags : []);
@@ -163,7 +175,7 @@ function saveCachedLiveChannelUploads(uploads: ContentRecord[]): void {
     }
     for (const item of uploads) {
       if (!item?.videoId) continue;
-      if (!isDeveloperContent(item.title, item.channel, item.tags)) continue;
+      if (!isStrictTechEligible(item)) continue;
       const prev = byVid.get(item.videoId);
       const resolvedDuration =
         item.duration && item.duration > 0
@@ -275,8 +287,7 @@ async function notifyForNewUploads(uploads: ContentRecord[]): Promise<void> {
     (u) =>
       u.videoId &&
       !seenSet.has(u.videoId) &&
-      isDeveloperContent(u.title, u.channel, u.tags) &&
-      !isCasualLivestream(u)
+      isStrictTechEligible(u)
   );
 
   if (unseen.length === 0) {

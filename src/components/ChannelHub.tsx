@@ -72,7 +72,7 @@ import {
 } from '../utils/habitTracker';
 import { quickAddVideoToRoadmap } from '../utils/roadmapStorage';
 import { generateFlashcardsForVideo } from '../utils/flashcardGenerator';
-import { isShortVideo } from '../utils/roleTracks';
+import { isShortVideo, doesRecordMatchChannel } from '../utils/roleTracks';
 import { shareVideoWithNativeOrCopy } from '../utils/shareLink';
 import { DailyHabitStrip } from './DailyHabitStrip';
 import { DailyWatchSpotlight } from './DailyWatchSpotlight';
@@ -208,10 +208,12 @@ function createDefaultCreatorPlaylist(
   _domain: string,
   _category: string,
   _subcategoryId: number,
-  allRecords: ContentRecord[]
+  allRecords: ContentRecord[],
+  channelHandle?: string,
+  youtubeChannelId?: string
 ): ChannelPlaylist | null {
   const matchedVids = allRecords.filter((r) =>
-    r.channel.toLowerCase().includes(channelName.toLowerCase())
+    doesRecordMatchChannel(r, { name: channelName, handle: channelHandle, youtubeChannelId })
   );
 
   if (matchedVids.length === 0) {
@@ -341,10 +343,8 @@ export function ChannelHub({
   const { history: watchHistory, clear: clearWatchHistory } = useWatchHistory();
   const [spotlightLeadVideoId, setSpotlightLeadVideoId] = useState<string | null>(null);
   const [learningPrefs, setLearningPrefs] = useState<UserPreferences>(() => getUserPreferences());
-  const [learningSetupOpen, setLearningSetupOpen] = useState<boolean>(() => {
-    const p = getUserPreferences();
-    return !(p.onboardingCompleted || p.onboardingDismissed);
-  });
+  const [learningSetupOpen, setLearningSetupOpen] = useState<boolean>(false);
+  const [showDirectory, setShowDirectory] = useState<boolean>(false);
 
   useEffect(() => {
     const syncPrefs = (evt?: Event) => {
@@ -367,7 +367,6 @@ export function ChannelHub({
   const [roadmapAddedIds, setRoadmapAddedIds] = useState<Set<string>>(new Set());
   const [cardsAddedIds, setCardsAddedIds] = useState<Set<string>>(new Set());
   const [generatingCardsVidId, setGeneratingCardsVidId] = useState<string | null>(null);
-  const promoteRegionalHub = learningPrefs.language !== 'English';
 
   const learningSummaryPill = useMemo(() => {
     const lvl =
@@ -375,29 +374,18 @@ export function ChannelHub({
         ? 'Senior'
         : learningPrefs.level === 'intermediate'
         ? 'Builder'
-        : 'Zero';
-    const langMap: Record<string, string> = {
-      English: 'EN',
-      Hindi: 'HI',
-      Tamil: 'TA',
-      Telugu: 'TE',
-      Bengali: 'BN',
-      Marathi: 'MR',
-      Spanish: 'ES',
-      Portuguese: 'PT',
-      French: 'FR',
-      Japanese: 'JA',
-    };
+        : 'Beginner';
     const goalMap: Record<string, string> = {
       all: 'All Goals',
-      'first-job': 'DSA',
+      'first-job': 'DSA & Job',
       'ai-llms': 'AI & Agents',
       'web-apps': 'Web Apps',
       'cloud-sys': 'Cloud',
     };
-    const langCode = langMap[learningPrefs.language] || learningPrefs.language.slice(0, 2).toUpperCase();
+    const readableLanguage =
+      learningPrefs.language === 'Hindi / Hinglish' ? 'Hindi' : learningPrefs.language;
     const goalLabel = goalMap[learningPrefs.goal] || 'All Goals';
-    return `${lvl} · ${langCode} · ${goalLabel}`;
+    return `${lvl} · ${readableLanguage} · ${goalLabel}`;
   }, [learningPrefs]);
 
   useEffect(() => {
@@ -955,7 +943,9 @@ export function ChannelHub({
       activeChannel.domain || 'Software Development',
       activeChannel.category || 'Software Engineering',
       activeChannel.subcategoryId || 1,
-      allCombinedRecords
+      allCombinedRecords,
+      activeChannel.handle,
+      activeChannel.youtubeChannelId
     );
     return fallbackPlaylist ? [fallbackPlaylist] : [];
   }, [activeChannel, allPlaylists, allCombinedRecords]);
@@ -969,24 +959,12 @@ export function ChannelHub({
     return match ? [match] : activeChannelPlaylists;
   }, [activeChannelPlaylists, selectedPlaylistId]);
 
-  // Videos belonging directly to this creator (including all playlist videos)
+  // Videos belonging directly to this creator (canonical ID/handle/name match, preventing substring leaks)
   const channelVideos = useMemo(() => {
     if (!activeChannel) return [];
-    const searchTerms = [
-      activeChannel.name.toLowerCase().trim(),
-      (activeChannel.handle || '').toLowerCase().replace(/^@+/, '').trim(),
-    ].filter((term) => term.length >= 2);
-
-    const catalogMatches = allCombinedRecords.filter((r) => {
-      const chanLower = r.channel.toLowerCase();
-      const titleLower = r.title.toLowerCase();
-      const tags = (r.tags || []).map((t) => t.toLowerCase());
-
-      return (
-        searchTerms.some((term) => chanLower.includes(term) || tags.includes(term)) ||
-        (activeChannel.tags && activeChannel.tags.some((t) => titleLower.includes(t) && chanLower.includes(activeChannel.name.toLowerCase())))
-      );
-    });
+    const catalogMatches = allCombinedRecords.filter((r) =>
+      doesRecordMatchChannel(r, activeChannel)
+    );
 
     // Also include videos from this creator's playlists to ensure complete coverage!
     const playlistVids: ContentRecord[] = [];
@@ -1025,7 +1003,7 @@ export function ChannelHub({
     const targetDomain = (activeChannel.domain || '').toLowerCase();
 
     return allCombinedRecords.filter((r) => {
-      const isSameCreator = r.channel.toLowerCase().includes(activeChannel.name.toLowerCase());
+      const isSameCreator = doesRecordMatchChannel(r, activeChannel);
       if (isSameCreator) return false;
 
       const rCat = (r.category || '').toLowerCase();
@@ -1631,13 +1609,13 @@ export function ChannelHub({
                 <Play size={8} fill="currentColor" /> {formatDuration(watchProgress.currentTime)}
               </span>
             ) : opts?.accentTag ? (
-              <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#0D99FF] text-[10px] font-medium text-white">
+              <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-zinc-950/90 border border-white/15 text-[10px] font-medium text-white">
                 {opts.accentTag}
               </span>
             ) : null}
 
             {vid.duration && vid.duration > 0 ? (
-              <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
+              <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-zinc-950/90 border border-white/15 text-[10px] font-mono text-white">
                 {formatDuration(vid.duration)}
               </span>
             ) : null}
@@ -1657,7 +1635,7 @@ export function ChannelHub({
           <div className="p-3 pb-2">
             <h4
               onClick={() => onPlayInModal && onPlayInModal(playTarget)}
-              className="text-xs sm:text-[13px] font-semibold text-zinc-900 dark:text-zinc-100 group-hover:text-[#0D99FF] line-clamp-2 leading-snug cursor-pointer transition-colors"
+              className="text-xs sm:text-[13px] font-semibold text-zinc-900 dark:text-zinc-100 group-hover:text-[#0D99FF] line-clamp-2 min-h-[2.25rem] leading-snug cursor-pointer transition-colors"
               title={vid.title}
             >
               {vid.title}
@@ -1774,31 +1752,32 @@ export function ChannelHub({
 
   return (
     <div className="space-y-4 max-w-7xl mx-auto pb-8">
-      {/* Studio Toolbar Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-white/[0.08]">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-              Creator Studios
-            </h2>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#202026] text-emerald-600 dark:text-emerald-400 border border-zinc-200 dark:border-white/[0.08] text-[11px] font-medium">
-              <ShieldCheck size={12} />
-              Ad-Free Stream
-            </span>
-          </div>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-            {channels.length} vetted developer channels across 8 domains — click any creator to stream playlists on-site.
-          </p>
+      {/* Compact Single-Bar Studio Toolbar Header */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 pb-2.5 border-b border-zinc-200 dark:border-white/[0.08]">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+            Creator Studios
+          </h2>
+          <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-white/[0.08]">
+            {channels.length} channels
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#202026] text-emerald-600 dark:text-emerald-400 border border-zinc-200 dark:border-white/[0.08] text-[11px] font-medium">
+            <ShieldCheck size={12} />
+            Ad-Free Stream
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {/* Creator Search */}
-          <div className="relative flex-1 sm:w-56 sm:flex-none">
+          <div className="relative flex-1 sm:w-48 sm:flex-none">
             <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 dark:text-zinc-500" />
             <input
               type="text"
               value={creatorSearchQuery}
-              onChange={(e) => setCreatorSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setCreatorSearchQuery(e.target.value);
+                if (e.target.value.trim()) setShowDirectory(true);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && filteredChannels.length === 0 && creatorSearchQuery.trim()) {
                   e.preventDefault();
@@ -1830,13 +1809,13 @@ export function ChannelHub({
             title="Configure learning level, language, and goal"
           >
             <SlidersHorizontal size={12} className={learningSetupOpen ? 'text-white' : 'text-[#0D99FF]'} />
-            <span className="font-mono text-[11px]">{learningSummaryPill}</span>
+            <span className="text-[11px]">{learningSummaryPill}</span>
             {learningSetupOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} className="opacity-70" />}
           </button>
 
           <button
             onClick={() => setShowImportPlaylistForm((v) => !v)}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
+            className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
               showImportPlaylistForm
                 ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
                 : 'bg-white dark:bg-[#18181C] border-zinc-200 dark:border-white/[0.08] hover:bg-zinc-50 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-200'
@@ -1848,7 +1827,7 @@ export function ChannelHub({
 
           <button
             onClick={() => setShowAddCreatorForm((v) => !v)}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
+            className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
               showAddCreatorForm
                 ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
                 : 'bg-white dark:bg-[#18181C] border-zinc-200 dark:border-white/[0.08] hover:bg-zinc-50 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-200'
@@ -1859,11 +1838,14 @@ export function ChannelHub({
           </button>
 
           <button
-            onClick={() => setShowAllGrid((v) => !v)}
-            className="px-3 py-1.5 rounded-md text-xs font-medium bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-white/[0.08] hover:bg-zinc-50 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+            onClick={() => {
+              setShowDirectory(true);
+              setShowAllGrid((v) => !v);
+            }}
+            className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-white/[0.08] hover:bg-zinc-50 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-200 transition-colors flex items-center gap-1.5 cursor-pointer"
           >
             <Users size={13} className="text-zinc-500 dark:text-zinc-400" />
-            <span>{showAllGrid ? 'Compact Rail' : `All ${filteredChannels.length}`}</span>
+            <span>{showAllGrid ? 'Compact Directory' : `All ${filteredChannels.length}`}</span>
           </button>
         </div>
       </div>
@@ -2024,13 +2006,19 @@ export function ChannelHub({
 
       {!studioHandle ? (
         <>
-      {/* Daily Study Habit Strip, Promoted Regional Hub (when non-English active), Live Feed & Spotlight */}
+      {/* 1. Compact Single-Row Study Habit & Quick Actions Bar */}
       <DailyHabitStrip
         records={records}
         onPlayInModal={onPlayInModal}
         onOpenFlashcards={onOpenFlashcards}
       />
-      {promoteRegionalHub && <RegionalHubBanner onPlayInModal={onPlayInModal} />}
+
+      {/* 2. Prioritize Immediate Playback Above the Fold */}
+      <DailyWatchSpotlight
+        records={allCombinedRecords}
+        onPlayInModal={onPlayInModal}
+        onLeadVideoChange={setSpotlightLeadVideoId}
+      />
       <LiveTodayFeedShelf
         records={allCombinedRecords}
         onPlayInModal={onPlayInModal}
@@ -2038,11 +2026,6 @@ export function ChannelHub({
         channelsTrackedCount={channelsTrackedCount}
         lastLiveSyncAt={lastLiveSyncAt}
         onRefreshLiveChannels={onRefreshLiveChannels}
-      />
-      <DailyWatchSpotlight
-        records={allCombinedRecords}
-        onPlayInModal={onPlayInModal}
-        onLeadVideoChange={setSpotlightLeadVideoId}
       />
 
       {/* Dedicated 9:16 Vertical Shorts Shelf when [Shorts] Filter is Active */}
@@ -2236,7 +2219,7 @@ export function ChannelHub({
                         <Play size={13} fill="white" className="ml-0.5" />
                       </div>
                     </div>
-                    <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
+                    <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-zinc-950/90 border border-white/15 text-[10px] font-mono text-white">
                       {formatDuration(item.currentTime)} / {formatDuration(item.duration)}
                     </span>
                     <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/60">
@@ -2246,7 +2229,7 @@ export function ChannelHub({
                       />
                     </div>
                   </div>
-                  <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 line-clamp-2 leading-tight group-hover:text-[#0D99FF] transition-colors">
+                  <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 line-clamp-2 min-h-[2.25rem] leading-tight group-hover:text-[#0D99FF] transition-colors">
                     {item.title}
                   </h4>
                 </div>
@@ -2262,8 +2245,8 @@ export function ChannelHub({
         </div>
       )}
 
-      {/* Global & Regional Language Hubs (Shown here for English; promoted to top when regional language selected) */}
-      {!promoteRegionalHub && <RegionalHubBanner onPlayInModal={onPlayInModal} />}
+      {/* Global & Regional Language Hubs (below immediate playback) */}
+      <RegionalHubBanner onPlayInModal={onPlayInModal} />
 
       {/* Empty Search Fallback */}
       {filteredChannels.length === 0 && creatorSearchQuery.trim() && (
@@ -2289,15 +2272,34 @@ export function ChannelHub({
         </div>
       )}
 
-      {/* Creator Studio Directory: Opens dedicated /studio/:handle view on click */}
+      {/* 281-Channel Directory (below the fold, collapsible by default unless browsing/filtering) */}
       {filteredChannels.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 px-0.5">
-            <span className="font-medium text-zinc-700 dark:text-zinc-300">
-              Creator Studios ({filteredChannels.length})
-            </span>
-            <span>Select any creator to open their dedicated studio (/studio/:handle)</span>
+        <div className="rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+            <div className="flex items-center gap-2">
+              <Users size={14} className="text-[#0D99FF]" />
+              <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                Creator Directory ({filteredChannels.length})
+              </span>
+              <span className="hidden sm:inline text-[11px]">
+                Open any creator studio (/studio/:handle) or explore inside Browse
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowDirectory((v) => !v)}
+              aria-expanded={showDirectory || showAllGrid || Boolean(creatorSearchQuery.trim()) || selectedDomainFilter !== 'All' || selectedSectionFilter !== 'All'}
+              className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#141417] hover:border-[#0D99FF]/50 text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>
+                {showDirectory || showAllGrid || creatorSearchQuery.trim() || selectedDomainFilter !== 'All' || selectedSectionFilter !== 'All'
+                  ? 'Hide Directory'
+                  : `Browse ${filteredChannels.length} Creators`}
+              </span>
+              {showDirectory || showAllGrid ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+            </button>
           </div>
+          {(showDirectory || showAllGrid || Boolean(creatorSearchQuery.trim()) || selectedDomainFilter !== 'All' || selectedSectionFilter !== 'All') && (
           <div
             className={
               showAllGrid
@@ -2326,7 +2328,7 @@ export function ChannelHub({
                       onNavigateStudio?.(handleSlug);
                     }
                   }}
-                  className={`relative group text-left rounded-lg border transition-colors cursor-pointer flex items-center gap-2.5 outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF] bg-white dark:bg-[#18181C] border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/60 ${
+                  className={`relative group text-left rounded-lg border transition-colors cursor-pointer flex items-center gap-2.5 outline-none focus-visible:ring-2 focus-visible:ring-[#0D99FF] bg-zinc-50 dark:bg-[#141417] border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/60 ${
                     showAllGrid ? 'p-2.5 flex-col text-center' : 'px-2.5 py-2 shrink-0 min-w-[165px] max-w-[200px]'
                   }`}
                 >
@@ -2365,6 +2367,7 @@ export function ChannelHub({
               );
             })}
           </div>
+          )}
         </div>
       )}
         </>

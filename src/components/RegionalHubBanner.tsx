@@ -236,9 +236,9 @@ export function RegionalHubBanner({
           </span>
         </div>
 
-        {/* Language Filter Tabs (India Regional + Global Live Quick-Search) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5 flex-1 lg:flex-initial">
-          {INDIAN_LANGUAGES.map((lang) => {
+        {/* Language Filter Pills + Overflow Dropdown (prevents horizontal clipping next to Browse button) */}
+        <div className="flex flex-wrap items-center gap-1.5 flex-1 lg:flex-initial">
+          {INDIAN_LANGUAGES.slice(0, 4).map((lang) => {
             const isActive = activeLanguage === lang && isExpanded;
             const isSelected = activeLanguage === lang;
             const meta = isSpecificLanguage(lang) ? INDIAN_LANGUAGE_META[lang] : null;
@@ -281,35 +281,40 @@ export function RegionalHubBanner({
             );
           })}
 
-          <span className="h-4 w-px bg-zinc-200 dark:bg-white/[0.08] mx-0.5 shrink-0" aria-hidden="true" />
-
-          {GLOBAL_SEARCH_LANGUAGES.map((g) => {
-            const isSelected = activeLanguage === g.id;
+          {(() => {
+            const overflowRegional = INDIAN_LANGUAGES.slice(4);
+            const isOverflowSelected =
+              overflowRegional.includes(activeLanguage as IndianTechLanguage) ||
+              GLOBAL_SEARCH_LANGUAGES.some((g) => g.id === activeLanguage);
             return (
-              <button
-                key={g.id}
-                type="button"
-                aria-pressed={isSelected}
-                onClick={() => handleLanguageChange(g.id)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border whitespace-nowrap transition-colors cursor-pointer ${
-                  isSelected
+              <select
+                aria-label="More programming languages"
+                value={isOverflowSelected ? activeLanguage : ''}
+                onChange={(e) => {
+                  if (e.target.value) handleLanguageChange(e.target.value);
+                }}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium border cursor-pointer outline-none transition-colors ${
+                  isOverflowSelected
                     ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
                     : 'bg-zinc-100 dark:bg-[#202026] text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50'
                 }`}
-                title={`Run live universal search for ${g.id} programming tutorials`}
               >
-                <Search size={10} className={isSelected ? 'text-white/90' : 'text-[#0D99FF]'} />
-                <span>{g.id}</span>
-                <span
-                  className={`text-[10px] ${
-                    isSelected ? 'text-white/80' : 'text-zinc-500 dark:text-zinc-400'
-                  }`}
-                >
-                  {g.nativeName}
-                </span>
-              </button>
+                <option value="" disabled>
+                  More Languages ({overflowRegional.length + GLOBAL_SEARCH_LANGUAGES.length})
+                </option>
+                {overflowRegional.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {lang} ({languageCounts[lang] || 0})
+                  </option>
+                ))}
+                {GLOBAL_SEARCH_LANGUAGES.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.id} ({g.nativeName}) · Live Search
+                  </option>
+                ))}
+              </select>
             );
-          })}
+          })()}
         </div>
 
         {/* Collapsible Drawer Toggle */}
@@ -407,11 +412,8 @@ export function RegionalHubBanner({
                             className="w-full h-full object-cover"
                           />
                           <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 transition-colors" />
-                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[10px] font-medium bg-black/75 text-white border border-white/10">
-                            {activeLanguage} · Live
-                          </span>
                           {video.duration ? (
-                            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
+                            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-950/90 border border-white/15 text-[10px] font-mono text-white">
                               <Clock size={10} />
                               {formatDuration(video.duration)}
                             </span>
@@ -429,10 +431,10 @@ export function RegionalHubBanner({
                               {video.channel}
                             </span>
                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-400 truncate max-w-[130px]">
-                              {video.category}
+                              {activeLanguage} · Live
                             </span>
                           </div>
-                          <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 line-clamp-2 leading-snug">
+                          <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 line-clamp-2 min-h-[2.25rem] leading-snug">
                             {video.title}
                           </h4>
                         </div>
@@ -563,12 +565,8 @@ export function RegionalHubBanner({
                       />
                       <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 transition-colors" />
 
-                      <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[10px] font-medium bg-black/75 text-white border border-white/10">
-                        {video.language} · {video.nativeScriptLabel}
-                      </span>
-
                       {video.duration ? (
-                        <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
+                        <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-950/90 border border-white/15 text-[10px] font-mono text-white">
                           <Clock size={10} />
                           {formatDuration(video.duration)}
                         </span>
@@ -586,12 +584,12 @@ export function RegionalHubBanner({
                         <span className="font-medium text-[#0D99FF] truncate">
                           {video.channel}
                         </span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-400 truncate max-w-[130px]">
-                          {video.category}
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-400 truncate max-w-[140px]">
+                          {video.language} · {video.nativeScriptLabel}
                         </span>
                       </div>
 
-                      <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 line-clamp-2 leading-snug">
+                      <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 line-clamp-2 min-h-[2.25rem] leading-snug">
                         {video.title}
                       </h4>
                     </div>

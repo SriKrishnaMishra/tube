@@ -832,15 +832,30 @@ const NON_DEV_EXCLUSION_PATTERNS: RegExp[] = [
 const DEV_ALLOWLIST_RE =
   /\b(ai|ml|llm|gpt|claude|gemini|open\s*ai|langchain|langgraph|rag|agent|agentic|neural|transformer|deep\s*learning|machine\s*learning|computer\s*science|programming|software|developer|coding|code|algorithm|data\s*structure|leetcode|dsa|python|javascript|typescript|rust|golang|java|c\+\+|kotlin|swift|react|next\.?js|vue|svelte|node\.?js|fastapi|django|spring|html|css|tailwind|api|graphql|grpc|docker|kubernetes|k8s|terraform|devops|sre|ci\/cd|github|git|linux|cloud|aws|azure|gcp|database|sql|postgres|mysql|mongodb|redis|kafka|spark|power\s*bi|tableau|data\s*analytics|business\s*analytics|mis\s*analyst|excel|cybersecurity|cryptography|oauth|jwt|sso|system\s*design|distributed|microservice|backend|frontend|fullstack|full-stack|mobile|flutter|react\s*native|ios|android|webassembly|wasm|figma|ui\/ux|open\s*source|terminal|cli|bash|vim|neovim|harness|testing|qa|compiler|operating\s*system)\b/i;
 
+const STRICT_NON_DEV_EXCLUSIONS: RegExp[] = [
+  /\b(scam|scammed|scammer|fraud|ponzi|crypto\s*scam|job\s*scam|fake\s*course|exposed|exposing|day\s+in\s+(?:the\s+)?life|desk\s+setup|room\s+tour|house\s+tour|unboxing|giveaway|salary\s+reveal|ctc\s+reveal|package\s+reveal|honest\s+truth|why\s+i\s+(?:left|quit)|storytime|morning\s+routine|highest\s+paying\s+skills|high\s+income\s+skills|make\s+money\s+online|passive\s+income|become\s+rich|zero\s+to\s+(?:hero|crore|millionaire)|coding\s+is\s+dead|don'?t\s+learn\s+(?:coding|to\s+code)|vlog|gaming\s+stream)\b/i,
+];
+
+const STRICT_CONCRETE_CODE_SIGNAL_RE =
+  /\b(code|script|api|python|javascript|typescript|rust|golang|java\b|c\+\+|kotlin|swift|react|next\.?js|node\.?js|fastapi|django|docker|kubernetes|k8s|sql|postgres|redis|kafka|pytorch|tensorflow|langchain|langgraph|llm|rag|oauth|jwt|xss|sqli|csrf|solidity|smart\s*contract|compiler|operating\s*system|algorithm|data\s*structures?|leetcode|system\s*design|distributed\s*systems?|microservice|webassembly|wasm|jetpack\s*compose|flutter|react\s*native|ci\/cd|neural|transformer|implementation|tutorial|crash\s*course|full\s*course|source\s*code)\b/i;
+
+const GENERIC_ROADMAP_FLUFF_RE =
+  /\b(roadmap|tier\s*list|truth\s+about|reality\s+check|advice\s+for|big\s+mistakes|should\s+you\s+learn|which\s+(?:language|framework)|future\s+of|jobs?\s+in\s+202\d)\b/i;
+
+const HIGH_VOLUME_EDTECH_CHAN_RE =
+  /crashcourse|crash\s*course|simplilearn|edureka|apna\s*college|codewithharry|networkchuck|freecodecamp|hitesh\s*choudhary|chai\s*aur\s*code|piyush\s*garg|krish\s*naik|bytebytego|fireship|traversy|david\s*bombal|john\s*hammond/i;
+
 /**
  * Returns true if the video belongs in DevTube's developer-focused curated feeds.
- * Restricts general-ed channels (e.g. CrashCourse) strictly to Computer Science & AI topics.
+ * Restricts general-ed channels (e.g. CrashCourse) strictly to Computer Science & AI topics,
+ * and filters consumer scam / hype / generic roadmap fluff when strictTechOnly is active.
  */
 export function isDeveloperContent(
   title: string,
   channel = '',
   tags: string[] = [],
-  description = ''
+  description = '',
+  strictTechOnly = false
 ): boolean {
   const titleText = (title || '').trim();
   if (!titleText) return false;
@@ -858,6 +873,18 @@ export function isDeveloperContent(
   const hasNonDevTopic = NON_DEV_EXCLUSION_PATTERNS.some((rx) => rx.test(combined));
   if (hasNonDevTopic && !DEV_ALLOWLIST_RE.test(titleText)) {
     return false;
+  }
+
+  if (strictTechOnly) {
+    if (STRICT_NON_DEV_EXCLUSIONS.some((rx) => rx.test(titleText)) && !STRICT_CONCRETE_CODE_SIGNAL_RE.test(titleText)) {
+      return false;
+    }
+    if (GENERIC_ROADMAP_FLUFF_RE.test(titleText) && !STRICT_CONCRETE_CODE_SIGNAL_RE.test(titleText)) {
+      return false;
+    }
+    if (HIGH_VOLUME_EDTECH_CHAN_RE.test(chanLower) && !DEV_ALLOWLIST_RE.test(titleText) && !STRICT_CONCRETE_CODE_SIGNAL_RE.test(titleText)) {
+      return false;
+    }
   }
 
   // If channel is a known developer creator prior, trust it unless excluded above

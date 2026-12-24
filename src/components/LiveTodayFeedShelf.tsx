@@ -1,13 +1,13 @@
-import { useMemo, useState, useEffect } from 'react';
-import { Play, Radio, RotateCcw, Clock, ChevronDown, ChevronUp } from 'lucide-react';
+import { useMemo, useState, useEffect, useRef } from 'react';
+import { Play, Radio, RotateCcw, Clock, ChevronDown, ChevronUp, SlidersHorizontal, Check } from 'lucide-react';
 import { ContentRecord } from '../types';
 import {
   DEVELOPER_ROLE_TRACKS,
   DeveloperRoleTrack,
   formatRelativeUploadAge,
-  isCasualLivestream,
   isLiveYouTubeUpload,
   isShortVideo,
+  isStrictTechEligible,
   matchesDeveloperRoleTrack,
 } from '../utils/roleTracks';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
@@ -42,6 +42,8 @@ export function LiveTodayFeedShelf({
   const [roleTrack, setRoleTrack] = useState<DeveloperRoleTrack>('all');
   const [strictTechOnly, setStrictTechOnly] = useState<boolean>(() => getUserPreferences().strictTechOnly);
   const [expanded, setExpanded] = useState(true);
+  const [controlsOpen, setControlsOpen] = useState(false);
+  const controlsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const syncPrefs = (evt?: Event) => {
@@ -52,6 +54,24 @@ export function LiveTodayFeedShelf({
     return () => window.removeEventListener(USER_PREFS_UPDATED_EVENT, syncPrefs);
   }, []);
 
+  useEffect(() => {
+    if (!controlsOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (controlsRef.current && !controlsRef.current.contains(e.target as Node)) {
+        setControlsOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setControlsOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [controlsOpen]);
+
   const { allLiveRecords, todayLiveRecords } = useMemo(() => {
     const nowMs = Date.now();
     const seen = new Set<string>();
@@ -59,10 +79,13 @@ export function LiveTodayFeedShelf({
     for (const r of records) {
       if (!r?.videoId || seen.has(r.videoId)) continue;
       if (!isLiveYouTubeUpload(r)) continue;
-      if (!isDeveloperContent(r.title, r.channel, r.tags)) continue;
       // Exclude <=60s vertical Shorts from 16:9 Live row (routed to [Shorts])
       if (isShortVideo(r)) continue;
-      if (strictTechOnly && isCasualLivestream(r)) continue;
+      if (strictTechOnly) {
+        if (!isStrictTechEligible(r)) continue;
+      } else if (!isDeveloperContent(r.title, r.channel, r.tags, r.description || '', false)) {
+        continue;
+      }
       seen.add(r.videoId);
       live.push(r);
     }
@@ -82,9 +105,9 @@ export function LiveTodayFeedShelf({
   return (
     <section
       aria-label="Real-time YouTube channel uploads"
-      className="rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] overflow-hidden"
+      className="rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] overflow-visible"
     >
-      <div className="px-3.5 py-2.5 border-b border-zinc-200 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-[#141417] flex flex-wrap items-center justify-between gap-2.5">
+      <div className="px-3.5 py-2 border-b border-zinc-200 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-[#141417] flex flex-wrap items-center justify-between gap-2 rounded-t-lg">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
             <span className="w-2 h-2 rounded-full bg-[#10B981] shrink-0" />
@@ -116,51 +139,95 @@ export function LiveTodayFeedShelf({
               Latest Synced: {allLiveRecords.length}
             </button>
           </div>
-
-          {lastLiveSyncAt && (
-            <span className="hidden md:inline-block text-[10px] font-mono text-zinc-500 dark:text-zinc-400">
-              Synced {formatRelativeUploadAge(lastLiveSyncAt)}
-            </span>
-          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              const next = !strictTechOnly;
-              setStrictTechOnly(next);
-              updateUserPreferences({ strictTechOnly: next });
-            }}
-            aria-pressed={strictTechOnly}
-            className={`px-2 py-1 rounded-md border text-[11px] font-medium transition-colors cursor-pointer ${
-              strictTechOnly
-                ? 'bg-[#0D99FF]/10 text-[#0D99FF] border-[#0D99FF]/30'
-                : 'bg-white dark:bg-[#202026] text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.08]'
-            }`}
-            title="Hide casual livestreams and non-technical chat streams"
-          >
-            {strictTechOnly ? 'Strict Tech Only' : 'Show Streams'}
-          </button>
-          {onRefreshLiveChannels && (
+          {/* Compact Feed Filter & Sync Popover (declutters Strict Tech Only + Sync status) */}
+          <div className="relative" ref={controlsRef}>
             <button
               type="button"
-              onClick={onRefreshLiveChannels}
-              disabled={isSyncingLiveChannels}
-              className="px-2.5 py-1 rounded-md border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#202026] hover:border-[#0D99FF]/50 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-              title="Fetch latest uploads across all tracked developer channels right now"
+              onClick={() => setControlsOpen((v) => !v)}
+              aria-expanded={controlsOpen}
+              aria-haspopup="dialog"
+              className={`px-2.5 py-1 rounded-md border text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                controlsOpen || strictTechOnly
+                  ? 'bg-[#0D99FF]/10 text-[#0D99FF] border-[#0D99FF]/30'
+                  : 'bg-white dark:bg-[#202026] text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50'
+              }`}
+              title="Feed filters and channel sync controls"
             >
-              <RotateCcw
-                size={11}
-                className={isSyncingLiveChannels ? 'animate-spin text-[#0D99FF]' : 'text-[#0D99FF]'}
-              />
-              <span>
-                {isSyncingLiveChannels
-                  ? `Syncing ${channelsTrackedCount}+ Channels...`
-                  : `Sync ${channelsTrackedCount}+ Channels`}
-              </span>
+              <SlidersHorizontal size={11} className={isSyncingLiveChannels ? 'animate-spin' : ''} />
+              <span>Feed Controls</span>
+              {strictTechOnly && <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />}
+              <ChevronDown size={11} />
             </button>
-          )}
+
+            {controlsOpen && (
+              <div
+                role="dialog"
+                aria-label="Live feed filters and sync controls"
+                className="absolute right-0 mt-1.5 w-64 rounded-lg border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#18181C] shadow-sm p-3 z-40 space-y-2.5"
+              >
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-zinc-900 dark:text-zinc-100">Stream Filters &amp; Sync</span>
+                  {lastLiveSyncAt && (
+                    <span className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
+                      Synced {formatRelativeUploadAge(lastLiveSyncAt)}
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !strictTechOnly;
+                    setStrictTechOnly(next);
+                    updateUserPreferences({ strictTechOnly: next });
+                  }}
+                  aria-pressed={strictTechOnly}
+                  className="w-full px-2.5 py-2 rounded-md border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#141417] hover:border-[#0D99FF]/50 text-left flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <div>
+                    <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                      Strict Tech Only
+                    </div>
+                    <div className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                      Filter out non-coding streams, vlogs &amp; fluff
+                    </div>
+                  </div>
+                  <span
+                    className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 ${
+                      strictTechOnly
+                        ? 'bg-[#0D99FF] border-[#0D99FF] text-white'
+                        : 'border-zinc-300 dark:border-white/20 bg-white dark:bg-[#202026]'
+                    }`}
+                  >
+                    {strictTechOnly && <Check size={10} />}
+                  </span>
+                </button>
+
+                {onRefreshLiveChannels && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRefreshLiveChannels();
+                      setControlsOpen(false);
+                    }}
+                    disabled={isSyncingLiveChannels}
+                    className="w-full px-2.5 py-1.5 rounded-md bg-[#0D99FF] hover:bg-[#0B87E0] disabled:opacity-60 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw size={12} className={isSyncingLiveChannels ? 'animate-spin' : ''} />
+                    <span>
+                      {isSyncingLiveChannels
+                        ? `Syncing ${channelsTrackedCount}+ Channels...`
+                        : `Sync ${channelsTrackedCount}+ Channels Now`}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
@@ -200,7 +267,7 @@ export function LiveTodayFeedShelf({
             <div className="py-4 text-center text-xs text-zinc-500 dark:text-zinc-400">
               {isSyncingLiveChannels
                 ? `Fetching real-time uploads across ${channelsTrackedCount}+ YouTube channels...`
-                : 'No real-time uploads matched this role filter yet. Click Sync or switch to Latest Synced.'}
+                : 'No real-time uploads matched this role filter yet. Open Feed Controls to sync or switch to Latest Synced.'}
             </div>
           ) : (
             <div className="flex items-stretch gap-3 overflow-x-auto pb-1 scrollbar-thin">
@@ -232,29 +299,26 @@ export function LiveTodayFeedShelf({
                           <Play size={13} fill="white" className="ml-0.5" />
                         </div>
                       </div>
-                      <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#18181C]/90 border border-white/15 text-[9px] font-medium text-[#10B981] inline-flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
-                        {formatRelativeUploadAge(vid.timestamp)}
-                      </span>
                       {vid.duration && vid.duration > 0 ? (
-                        <span className="absolute bottom-1.5 right-1.5 px-1 py-0.5 rounded bg-black/80 text-[9px] font-mono text-white inline-flex items-center gap-0.5">
-                          <Clock size={8} />
+                        <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-zinc-950/90 border border-white/15 text-[10px] font-mono text-white inline-flex items-center gap-1">
+                          <Clock size={9} />
                           {formatDuration(vid.duration)}
                         </span>
                       ) : null}
                     </div>
                     <h4
-                      className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 group-hover:text-[#0D99FF] line-clamp-2 leading-snug"
+                      className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 group-hover:text-[#0D99FF] line-clamp-2 min-h-[2.25rem] leading-snug"
                       title={vid.title}
                     >
                       {vid.title}
                     </h4>
                   </div>
 
-                  <div className="mt-2 pt-1.5 border-t border-zinc-200/70 dark:border-white/[0.06] flex items-center justify-between text-[10px] text-zinc-500 dark:text-zinc-400">
-                    <span className="truncate max-w-[130px] font-medium">{vid.channel}</span>
-                    <span className="text-[#0D99FF] font-medium inline-flex items-center gap-0.5">
-                      <Play size={8} fill="currentColor" /> Play
+                  <div className="mt-2 pt-1.5 border-t border-zinc-200/70 dark:border-white/[0.06] flex items-center justify-between gap-2 text-[10px] text-zinc-500 dark:text-zinc-400">
+                    <span className="truncate max-w-[115px] font-medium">{vid.channel}</span>
+                    <span className="inline-flex items-center gap-1 text-[#10B981] font-medium shrink-0">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
+                      {formatRelativeUploadAge(vid.timestamp)}
                     </span>
                   </div>
                 </div>

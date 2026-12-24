@@ -3,6 +3,9 @@ export interface ContentRecord {
   videoId: string;
   title: string;
   channel: string;
+  channelId?: string;
+  handle?: string;
+  description?: string;
   domain?: string;
   category: string;
   subcategoryId?: number;

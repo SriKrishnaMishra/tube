@@ -415,7 +415,7 @@ function normalizeExternalVideos(
       baseTags.unshift(opts.fallbackTag);
     }
     const tags = baseTags.length > 0 ? baseTags : ['youtube'];
-    if (opts.filterNonDev && !isDeveloperContent(title, channel, tags, description)) {
+    if (opts.filterNonDev && !isDeveloperContent(title, channel, tags, description, true)) {
       continue;
     }
     const inferred = inferTaxonomyMatch(title, channel, tags, description);
@@ -443,6 +443,9 @@ function normalizeExternalVideos(
       thumbnailUrl: it.thumbnailUrl || `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
       title,
       channel,
+      ...(typeof it.channelId === 'string' && it.channelId.trim() ? { channelId: it.channelId.trim() } : {}),
+      ...(typeof it.handle === 'string' && it.handle.trim() ? { handle: it.handle.trim() } : {}),
+      ...(description ? { description: description.slice(0, 600) } : {}),
       domain: inferred.domainName || resolveDomainName(it.domain) || resolveDomainName(opts.defaultDomain) || 'AI & Machine Learning',
       category: !isGenericCat ? rawCat : inferred.categoryName || opts.defaultCategory,
       subcategoryId: it.subcategoryId && it.subcategoryId > 1 ? it.subcategoryId : inferred.subcategoryId,

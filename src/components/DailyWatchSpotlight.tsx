@@ -273,12 +273,8 @@ export function DailyWatchSpotlight({
               </div>
             </div>
 
-            <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-[#18181C]/90 border border-white/15 text-[10px] font-medium text-white">
-              {lead.badge}
-            </span>
-
             {lead.record.duration && lead.record.duration > 0 ? (
-              <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/85 text-[10px] font-mono text-white inline-flex items-center gap-1">
+              <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-zinc-950/90 border border-white/15 text-[10px] font-mono text-white inline-flex items-center gap-1">
                 <Clock size={9} />
                 {formatDuration(lead.record.duration)}
               </span>
@@ -297,6 +293,9 @@ export function DailyWatchSpotlight({
           <div className="p-3.5 flex flex-col justify-between gap-3 flex-1 min-w-0">
             <div className="space-y-1.5">
               <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                <span className="px-1.5 py-0.5 rounded bg-[#0D99FF]/10 text-[#0D99FF] border border-[#0D99FF]/25 text-[10px] font-medium">
+                  {lead.badge}
+                </span>
                 <span className="text-[#0D99FF] font-semibold truncate">
                   {lead.record.channel}
                 </span>
@@ -444,7 +443,7 @@ export function DailyWatchSpotlight({
                   <Play size={14} fill="white" className="text-white" />
                 </div>
                 {vid.duration && vid.duration > 0 ? (
-                  <span className="absolute bottom-1 right-1 px-1 rounded bg-black/80 text-[9px] font-mono text-white">
+                  <span className="absolute bottom-1 right-1 px-1 rounded bg-zinc-950/90 border border-white/15 text-[9px] font-mono text-white">
                     {formatDuration(vid.duration)}
                   </span>
                 ) : null}
@@ -454,7 +453,7 @@ export function DailyWatchSpotlight({
                 <span className="text-[10px] font-medium text-[#0D99FF] block">{badge}</span>
                 <h4
                   onClick={() => onPlayInModal?.(vid)}
-                  className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 hover:text-[#0D99FF] line-clamp-2 leading-snug cursor-pointer"
+                  className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 hover:text-[#0D99FF] line-clamp-2 min-h-[2.25rem] leading-snug cursor-pointer"
                   title={vid.title}
                 >
                   {vid.title}

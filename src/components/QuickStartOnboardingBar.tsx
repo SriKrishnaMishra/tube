@@ -32,23 +32,10 @@ export interface QuickStartOnboardingBarProps {
 }
 
 const LEVEL_OPTIONS: { id: LearnerLevel; label: string; shortLabel: string; hint: string }[] = [
-  { id: 'beginner', label: 'Start from Zero', shortLabel: 'Zero', hint: 'basics tutorial beginner crash course fundamentals dsa' },
+  { id: 'beginner', label: 'Beginner', shortLabel: 'Beginner', hint: 'basics tutorial beginner crash course fundamentals dsa' },
   { id: 'intermediate', label: 'Builder', shortLabel: 'Builder', hint: 'build project fullstack api react python docker' },
   { id: 'advanced', label: 'Senior', shortLabel: 'Senior', hint: 'system design architecture internals distributed llm rag' },
 ];
-
-const LANG_SHORT_MAP: Record<string, string> = {
-  English: 'EN',
-  Hindi: 'HI',
-  Tamil: 'TA',
-  Telugu: 'TE',
-  Bengali: 'BN',
-  Marathi: 'MR',
-  Spanish: 'ES',
-  Portuguese: 'PT',
-  French: 'FR',
-  Japanese: 'JA',
-};
 
 const GOAL_SHORT_MAP: Record<string, string> = {
   all: 'All Goals',
@@ -98,9 +85,9 @@ export function QuickStartOnboardingBar({
     [prefs.level]
   );
 
-  const shortLang = LANG_SHORT_MAP[prefs.language] || prefs.language.slice(0, 2).toUpperCase();
+  const readableLang = prefs.language === 'Hindi / Hinglish' ? 'Hindi' : prefs.language;
   const shortGoal = GOAL_SHORT_MAP[activeGoal.id] || activeGoal.label;
-  const compactSummary = `${activeLevel.shortLabel} · ${shortLang} · ${shortGoal}`;
+  const compactSummary = `${activeLevel.shortLabel} · ${readableLang} · ${shortGoal}`;
 
   const pickedRecords = useMemo(() => {
     const now = Date.now();
