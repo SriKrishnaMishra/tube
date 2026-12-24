@@ -7,12 +7,13 @@ import { hydrateVideoMetadataBatch } from '../services/youtube/ingest';
 import { publishRecommendationBatch } from '../services/realtime/recStream';
 import { dispatchMobileAlert } from './liveSync';
 import { inferTaxonomyMatch, isDeveloperContent } from '../taxonomy';
-import { isStrictTechEligible } from './roleTracks';
+import { assertChannelMapping, isStrictTechVideo } from './roleTracks';
 import { getUserPreferences } from './userPreferences';
 import { getStoredCustomVideos, patchStoredCustomVideoDurations } from './customVideoStorage';
 import { getWatchHistory, patchWatchHistoryDurations } from './watchHistory';
 
-const LIVE_UPLOADS_STORAGE_KEY = 'devtube_live_channel_uploads_v1';
+const LIVE_UPLOADS_STORAGE_KEY = 'devtube_live_channel_uploads_v2';
+const LEGACY_LIVE_UPLOADS_KEY = 'devtube_live_channel_uploads_v1';
 const SEEN_UPLOADS_STORAGE_KEY = 'devtube_seen_channel_uploads_v1';
 const LIVE_POLL_INTERVAL_MS = 90_000;
 const RECENT_UPLOAD_WINDOW_MS = 48 * 3600 * 1000;
@@ -129,19 +130,19 @@ export function getTrackedLiveChannelHandles(
 export function getCachedLiveChannelUploads(): ContentRecord[] {
   if (typeof window === 'undefined') return [];
   try {
+    try {
+      if (localStorage.getItem(LEGACY_LIVE_UPLOADS_KEY)) {
+        localStorage.removeItem(LEGACY_LIVE_UPLOADS_KEY);
+      }
+    } catch {}
     const raw = localStorage.getItem(LIVE_UPLOADS_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(parsed)) return [];
     const strictTech = getUserPreferences().strictTechOnly;
-    return parsed
+    const mapped = assertChannelMapping(parsed)
       .filter((r) =>
         strictTech
-          ? isStrictTechEligible({
-              title: String(r?.title || ''),
-              channel: String(r?.channel || ''),
-              tags: Array.isArray(r?.tags) ? r.tags : [],
-              description: String(r?.description || ''),
-            })
+          ? isStrictTechVideo(r as ContentRecord, true)
           : isDeveloperContent(
               String(r?.title || ''),
               String(r?.channel || ''),
@@ -160,6 +161,7 @@ export function getCachedLiveChannelUploads(): ContentRecord[] {
           subcategoryId: tax.subcategoryId,
         };
       });
+    return mapped;
   } catch {
     return [];
   }
@@ -173,9 +175,9 @@ function saveCachedLiveChannelUploads(uploads: ContentRecord[]): void {
     for (const item of existing) {
       if (item?.videoId) byVid.set(item.videoId, item);
     }
-    for (const item of uploads) {
+    for (const item of assertChannelMapping(uploads)) {
       if (!item?.videoId) continue;
-      if (!isStrictTechEligible(item)) continue;
+      if (!isStrictTechVideo(item, true)) continue;
       const prev = byVid.get(item.videoId);
       const resolvedDuration =
         item.duration && item.duration > 0
@@ -283,11 +285,11 @@ async function notifyForNewUploads(uploads: ContentRecord[]): Promise<void> {
   const now = Date.now();
   const state = readSeenState();
   const seenSet = new Set(state.seenIds);
-  const unseen = uploads.filter(
+  const unseen = assertChannelMapping(uploads).filter(
     (u) =>
       u.videoId &&
       !seenSet.has(u.videoId) &&
-      isStrictTechEligible(u)
+      isStrictTechVideo(u, true)
   );
 
   if (unseen.length === 0) {

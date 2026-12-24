@@ -344,6 +344,7 @@ export function ChannelHub({
   const [spotlightLeadVideoId, setSpotlightLeadVideoId] = useState<string | null>(null);
   const [learningPrefs, setLearningPrefs] = useState<UserPreferences>(() => getUserPreferences());
   const [learningSetupOpen, setLearningSetupOpen] = useState<boolean>(false);
+  const [studioToolsOpen, setStudioToolsOpen] = useState<boolean>(false);
   const [showDirectory, setShowDirectory] = useState<boolean>(false);
 
   useEffect(() => {
@@ -1753,101 +1754,120 @@ export function ChannelHub({
   return (
     <div className="space-y-4 max-w-7xl mx-auto pb-8">
       {/* Compact Single-Bar Studio Toolbar Header */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 pb-2.5 border-b border-zinc-200 dark:border-white/[0.08]">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-            Creator Studios
-          </h2>
-          <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-white/[0.08]">
-            {channels.length} channels
-          </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#202026] text-emerald-600 dark:text-emerald-400 border border-zinc-200 dark:border-white/[0.08] text-[11px] font-medium">
-            <ShieldCheck size={12} />
-            Ad-Free Stream
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* Creator Search */}
-          <div className="relative flex-1 sm:w-48 sm:flex-none">
-            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 dark:text-zinc-500" />
-            <input
-              type="text"
-              value={creatorSearchQuery}
-              onChange={(e) => {
-                setCreatorSearchQuery(e.target.value);
-                if (e.target.value.trim()) setShowDirectory(true);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && filteredChannels.length === 0 && creatorSearchQuery.trim()) {
-                  e.preventDefault();
-                  handleTrackDirectCreator(creatorSearchQuery);
-                }
-              }}
-              placeholder="Filter creators..."
-              className="w-full pl-8 pr-7 py-1.5 rounded-md bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-white/[0.08] text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#0D99FF] transition-colors"
-            />
-            {creatorSearchQuery && (
-              <button
-                onClick={() => setCreatorSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-0.5 cursor-pointer"
-                title="Clear search"
-              >
-                <X size={12} />
-              </button>
-            )}
+      <div className="space-y-2 pb-2.5 border-b border-zinc-200 dark:border-white/[0.08]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100 truncate">
+              Creator Studios
+            </h2>
+            <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#202026] text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-white/[0.08] shrink-0">
+              {channels.length} channels
+            </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setLearningSetupOpen((v) => !v)}
-            className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
-              learningSetupOpen
-                ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
-                : 'bg-white dark:bg-[#18181C] border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50 text-zinc-700 dark:text-zinc-200'
-            }`}
-            title="Configure learning level, language, and goal"
-          >
-            <SlidersHorizontal size={12} className={learningSetupOpen ? 'text-white' : 'text-[#0D99FF]'} />
-            <span className="text-[11px]">{learningSummaryPill}</span>
-            {learningSetupOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} className="opacity-70" />}
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* Creator Search */}
+            <div className="relative flex-1 sm:w-48 sm:flex-none min-w-[140px]">
+              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 dark:text-zinc-500" />
+              <input
+                type="text"
+                value={creatorSearchQuery}
+                onChange={(e) => {
+                  setCreatorSearchQuery(e.target.value);
+                  if (e.target.value.trim()) setShowDirectory(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && filteredChannels.length === 0 && creatorSearchQuery.trim()) {
+                    e.preventDefault();
+                    handleTrackDirectCreator(creatorSearchQuery);
+                  }
+                }}
+                placeholder="Filter creators..."
+                className="w-full pl-8 pr-7 py-1.5 rounded-md bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-white/[0.08] text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#0D99FF] transition-colors"
+              />
+              {creatorSearchQuery && (
+                <button
+                  onClick={() => setCreatorSearchQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-0.5 cursor-pointer"
+                  title="Clear search"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
 
-          <button
-            onClick={() => setShowImportPlaylistForm((v) => !v)}
-            className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
-              showImportPlaylistForm
-                ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
-                : 'bg-white dark:bg-[#18181C] border-zinc-200 dark:border-white/[0.08] hover:bg-zinc-50 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-200'
-            }`}
-          >
-            <ListVideo size={13} />
-            <span>Import Playlist</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setLearningSetupOpen((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border max-w-full ${
+                learningSetupOpen
+                  ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
+                  : 'bg-white dark:bg-[#18181C] border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50 text-zinc-700 dark:text-zinc-200'
+              }`}
+              title="Configure learning level, language, and goal"
+            >
+              <SlidersHorizontal size={12} className={learningSetupOpen ? 'text-white' : 'text-[#0D99FF]'} />
+              <span className="text-[11px] truncate">{learningSummaryPill}</span>
+              {learningSetupOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} className="opacity-70" />}
+            </button>
 
-          <button
-            onClick={() => setShowAddCreatorForm((v) => !v)}
-            className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
-              showAddCreatorForm
-                ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
-                : 'bg-white dark:bg-[#18181C] border-zinc-200 dark:border-white/[0.08] hover:bg-zinc-50 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-200'
-            }`}
-          >
-            <Plus size={13} />
-            <span>Track Channel</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setShowDirectory(true);
-              setShowAllGrid((v) => !v);
-            }}
-            className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-white/[0.08] hover:bg-zinc-50 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-200 transition-colors flex items-center gap-1.5 cursor-pointer"
-          >
-            <Users size={13} className="text-zinc-500 dark:text-zinc-400" />
-            <span>{showAllGrid ? 'Compact Directory' : `All ${filteredChannels.length}`}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setStudioToolsOpen((v) => !v)}
+              aria-expanded={studioToolsOpen}
+              className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border shrink-0 ${
+                studioToolsOpen || showImportPlaylistForm || showAddCreatorForm
+                  ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
+                  : 'bg-white dark:bg-[#18181C] border-zinc-200 dark:border-white/[0.08] hover:bg-zinc-50 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-200'
+              }`}
+              title="Import Playlist, Track Channel, and Creator Directory controls"
+            >
+              <Plus size={13} />
+              <span>Studio Tools</span>
+              {studioToolsOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} className="opacity-70" />}
+            </button>
+          </div>
         </div>
+
+        {/* Collapsible Secondary Studio Controls (collapsed by default to declutter above the fold) */}
+        {(studioToolsOpen || showImportPlaylistForm || showAddCreatorForm) && (
+          <div className="pt-1.5 flex flex-wrap items-center gap-1.5">
+            <button
+              onClick={() => setShowImportPlaylistForm((v) => !v)}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
+                showImportPlaylistForm
+                  ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
+                  : 'bg-white dark:bg-[#18181C] border-zinc-200 dark:border-white/[0.08] hover:bg-zinc-50 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-200'
+              }`}
+            >
+              <ListVideo size={13} />
+              <span>Import Playlist</span>
+            </button>
+
+            <button
+              onClick={() => setShowAddCreatorForm((v) => !v)}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
+                showAddCreatorForm
+                  ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
+                  : 'bg-white dark:bg-[#18181C] border-zinc-200 dark:border-white/[0.08] hover:bg-zinc-50 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-200'
+              }`}
+            >
+              <Plus size={13} />
+              <span>Track Channel</span>
+            </button>
+
+            <button
+              onClick={() => {
+                setShowDirectory(true);
+                setShowAllGrid((v) => !v);
+              }}
+              className="px-2.5 py-1 rounded-md text-xs font-medium bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-white/[0.08] hover:bg-zinc-50 dark:hover:bg-[#202026] text-zinc-700 dark:text-zinc-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <Users size={13} className="text-zinc-500 dark:text-zinc-400" />
+              <span>{showAllGrid ? 'Compact Directory' : `All ${filteredChannels.length}`}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Dedicated 1-URL YouTube Playlist Importer Section */}
@@ -2102,8 +2122,8 @@ export function ChannelHub({
       {/* Awesome Section Filter + Collapsible DS / AI / ML Websites & Resources Bar */}
       <div className="rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] p-2.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400">
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
+            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 shrink-0">
               <Layers size={13} strokeWidth={1.75} className="text-[#0D99FF]" />
               <span>Awesome Section</span>
             </div>
@@ -2111,7 +2131,7 @@ export function ChannelHub({
               value={selectedSectionFilter}
               onChange={(e) => setSelectedSectionFilter(e.target.value)}
               aria-label="Filter creators by Awesome section"
-              className="px-2.5 py-1 rounded-md bg-zinc-50 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-xs text-zinc-800 dark:text-zinc-200 outline-none focus:border-[#0D99FF] cursor-pointer"
+              className="px-2.5 py-1 rounded-md bg-zinc-50 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-xs text-zinc-800 dark:text-zinc-200 outline-none focus:border-[#0D99FF] cursor-pointer max-w-[200px] sm:max-w-[260px] truncate"
             >
               <option value="All">All Sections ({channels.length})</option>
               {awesomeSections.map((sec) => (
@@ -2124,7 +2144,7 @@ export function ChannelHub({
               <button
                 type="button"
                 onClick={() => setSelectedSectionFilter('All')}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:border-[#0D99FF]/50 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-zinc-100 dark:bg-[#202026] border border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:border-[#0D99FF]/50 cursor-pointer shrink-0"
               >
                 <X size={11} />
                 <span>Reset section</span>
@@ -2135,15 +2155,17 @@ export function ChannelHub({
           <button
             type="button"
             onClick={() => setShowAwesomeResources((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer max-w-full shrink-0 ${
               showAwesomeResources
                 ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
                 : 'bg-zinc-50 dark:bg-[#202026] text-zinc-700 dark:text-zinc-200 border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50'
             }`}
           >
-            <BookOpen size={13} strokeWidth={1.75} className={showAwesomeResources ? 'text-white' : 'text-[#0D99FF]'} />
-            <span>Awesome DS / AI / ML Websites &amp; Resources ({AWESOME_RESOURCE_WEBSITES.length})</span>
-            {showAwesomeResources ? <ChevronUp size={12} /> : <ChevronDown size={12} className="opacity-70" />}
+            <BookOpen size={13} strokeWidth={1.75} className={`${showAwesomeResources ? 'text-white' : 'text-[#0D99FF]'} shrink-0`} />
+            <span className="truncate">
+              <span className="hidden sm:inline">Awesome DS / AI / ML </span>Websites &amp; Resources ({AWESOME_RESOURCE_WEBSITES.length})
+            </span>
+            {showAwesomeResources ? <ChevronUp size={12} className="shrink-0" /> : <ChevronDown size={12} className="opacity-70 shrink-0" />}
           </button>
         </div>
 

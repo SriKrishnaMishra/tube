@@ -54,6 +54,70 @@ export function isCasualLivestream(record: { title?: string }): boolean {
   return CASUAL_STREAM_RE.test(String(record.title || ''));
 }
 
+export interface FeedVideo {
+  id: string;
+  videoId?: string;
+  title: string;
+  channelName?: string;
+  channel?: string;
+  channelId?: string;
+  handle?: string;
+  publishedAgo?: string;
+  duration?: number | string;
+  tags?: string[];
+  description?: string;
+}
+
+const NON_TECH_AUDIT_PATTERNS: RegExp[] = [
+  /jewelry\s*thief/i,
+  /gta\s*6/i,
+  /parcel\s*fraud/i,
+  /scam\s*explained/i,
+  /holiday\s*fireplace/i,
+  /monthly\s*catch[\s-]?up/i,
+  /our\s+new\s+podcast/i,
+];
+
+/**
+ * Validates channel-to-video attribution integrity so records missing canonical identifiers
+ * or channel names never pollute synced shelves.
+ */
+export function assertChannelMapping<T extends { id?: string; videoId?: string; title?: string; channel?: string; channelName?: string; channelId?: string }>(
+  videos: T[]
+): T[] {
+  const seen = new Set<string>();
+  const valid: T[] = [];
+  for (const v of videos || []) {
+    const key = String(v?.videoId || v?.id || '').trim();
+    const title = String(v?.title || '').trim();
+    const chanName = String(v?.channelName || v?.channel || '').trim();
+    if (!key || !title || !chanName || chanName.toLowerCase() === 'unknown') continue;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    valid.push(v);
+  }
+  return valid;
+}
+
+/**
+ * Strict Tech filter guard implementing blocklist + concrete tech/classifier checks.
+ */
+export function isStrictTechVideo(
+  video: { title?: string; channel?: string; channelName?: string; tags?: string[]; description?: string },
+  strictTechOnly = true
+): boolean {
+  if (!strictTechOnly) return true;
+  const title = String(video?.title || '').trim();
+  const chan = String(video?.channelName || video?.channel || '').trim();
+  const tags = Array.isArray(video?.tags) ? video.tags : [];
+  const haystack = `${title} ${tags.join(' ')}`;
+  if (!title || NON_TECH_AUDIT_PATTERNS.some((rx) => rx.test(haystack))) {
+    return false;
+  }
+  if (isCasualLivestream({ title })) return false;
+  return isDeveloperContent(title, chan, tags, String(video?.description || ''), true);
+}
+
 /**
  * Evaluates whether a video meets Strict Tech Only rules (blocking casual streams, consumer scam
  * explainers, lifestyle vlogs, and fluff roadmaps lacking technical stack signals).
@@ -64,14 +128,7 @@ export function isStrictTechEligible(record: {
   tags?: string[];
   description?: string;
 }): boolean {
-  if (isCasualLivestream(record)) return false;
-  return isDeveloperContent(
-    String(record.title || ''),
-    String(record.channel || ''),
-    Array.isArray(record.tags) ? record.tags : [],
-    String(record.description || ''),
-    true
-  );
+  return isStrictTechVideo(record, true);
 }
 
 /**

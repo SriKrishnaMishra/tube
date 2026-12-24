@@ -98,16 +98,19 @@ const NON_DEV_BLOCK_RE =
   /\b(us\s+government|world\s+history|american\s+history|european\s+history|civics|constitution|supreme\s+court|congress|presidential\s+election|senate|federalism|biology|anatomy|physiology|organic\s+chemistry|astronomy|mythology|theology|philosophy\s+#\d+|psychology\s+#\d+|literature|lets\s+catch\s+up|let'?s\s+catch\s+up|live\s+streaming|i\s+am\s+game\s+dev|we\s+make\s+unreal\s+game|chill\s+stream|q\s*&\s*a\s+stream)\b/i;
 
 const STRICT_NON_DEV_EXCLUDE_RE =
-  /\b(scam|scammed|scammer|fraud|ponzi|crypto\s*scam|job\s*scam|fake\s*course|exposed|exposing|day\s+in\s+(?:the\s+)?life|desk\s+setup|room\s+tour|house\s+tour|unboxing|giveaway|salary\s+reveal|ctc\s+reveal|package\s+reveal|honest\s+truth|why\s+i\s+(?:left|quit)|storytime|morning\s+routine|highest\s+paying\s+skills|high\s+income\s+skills|make\s+money\s+online|passive\s+income|become\s+rich|zero\s+to\s+(?:hero|crore|millionaire)|coding\s+is\s+dead|don'?t\s+learn\s+(?:coding|to\s+code)|vlog|gaming\s+stream)\b/i;
+  /\b(scam|scammed|scammer|fraud|ponzi|parcel\s*fraud|crypto\s*scam|job\s*scam|fake\s*course|exposed|exposing|scam\s*explained|jewelry\s*thief|gta\s*\d+|heist|true\s*crime|holiday\s*fireplace|music\s*videos?|monthly\s*catch[\s-]?up|catch[\s-]?up\s+with|welcome\s+to\s+anthropic|our\s+new\s+podcast|what\s+did\s+you\s+ship|what\s+happened\s+to\s+coding|brutal\s+truth|nobody\s+tells\s+you|stocks?\s+and\s+bonds?|day\s+in\s+(?:the\s+)?life|desk\s+setup|room\s+tour|house\s+tour|unboxing|giveaway|salary\s+reveal|ctc\s+reveal|package\s+reveal|honest\s+truth|why\s+i\s+(?:left|quit)|storytime|morning\s+routine|highest\s+paying\s+skills|high\s+income\s+skills|make\s+money\s+online|passive\s+income|become\s+rich|zero\s+to\s+(?:hero|crore|millionaire)|coding\s+is\s+dead|don'?t\s+learn\s+(?:coding|to\s+code)|vlog|gaming\s+stream)\b/i;
 
 const CONCRETE_TECH_STACK_RE =
-  /\b(python|javascript|typescript|rust|golang|java\b|c\+\+|kotlin|swift|julia|ruby|react|next\.?js|vue|svelte|node\.?js|fastapi|django|spring|graphql|grpc|docker|kubernetes|k8s|terraform|linux|postgres|postgresql|mysql|mongodb|redis|kafka|spark|pytorch|tensorflow|langchain|langgraph|llm|rag|sql|oauth|jwt|xss|sqli|csrf|compiler|operating\s*system|data\s*structures?|algorithms?|leetcode|system\s*design|distributed\s*systems?|microservice|webassembly|wasm|jetpack\s*compose|flutter|react\s*native|ci\/cd|neural\s*network|transformer|fine[-\s]?tuning|implementation|tutorial|crash\s*course|full\s*course|source\s*code|api)\b/i;
+  /\b(python|javascript|typescript|rust|golang|java\b|c\+\+|kotlin|swift|julia|ruby|react|next\.?js|vue|svelte|node\.?js|fastapi|django|spring\s*boot|spring|graphql|grpc|docker|kubernetes|k8s|terraform|linux|postgres|postgresql|mysql|mongodb|redis|kafka|spark|pytorch|tensorflow|langchain|langgraph|llm|rag|embedding|embeddings|vector\s*db|typesense|diffusers|sql|oauth|jwt|xss|sqli|csrf|compiler|operating\s*system|data\s*structures?|algorithms?|leetcode|stl|dsa|system\s*design|distributed\s*systems?|microservice|webassembly|wasm|jetpack\s*compose|flutter|react\s*native|ci\/cd|neural\s*network|transformer|fine[-\s]?tuning|implementation|tutorial|crash\s*course|full\s*course|source\s*code|database|production\s*traffic|pull\s*request|git|github|harness|benchmark|exploit|vulnerability|page\s*cache|linear\s*discriminant|claude\s*code|api|mcp|ai\s*agent|agentic)\b/i;
+
+const FINANCE_MACRO_NOISE_RE =
+  /\b(stocks?\s+and\s+bonds?|stock\s*market|bond\s*yield|federal\s*reserve|interest\s*rates?|inflation\s+in\s+20\d\d|recession|macroeconomics?|crypto\s*price)\b/i;
+
+const CODE_DATA_LIBRARY_RE =
+  /\b(pandas|numpy|matplotlib|scikit|scipy|backtest|jupyter|notebook|sql|api|script|build|tutorial|pipeline|etl)\b/i;
 
 const GENERIC_CAREER_ROADMAP_RE =
-  /\b(roadmap|tier\s*list|truth\s+about|reality\s+check|advice\s+for|big\s+mistakes|should\s+you\s+learn|which\s+(?:language|framework)|future\s+of|jobs?\s+in\s+202\d)\b/i;
-
-const HIGH_VOLUME_EDTECH_RE =
-  /crashcourse|crash\s*course|simplilearn|edureka|apna\s*college|codewithharry|networkchuck|freecodecamp|hitesh\s*choudhary|chai\s*aur\s*code|piyush\s*garg|krish\s*naik|bytebytego|fireship|traversy|david\s*bombal|john\s*hammond/i;
+  /\b(roadmap|tier\s*list|truth\s+about|reality\s+check|advice\s+for|big\s+mistakes|should\s+you\s+learn|which\s+(?:language|framework)|future\s+of|jobs?\s+in\s+202\d|how\s+to\s+become\s+a\s+software\s+developer)\b/i;
 
 export function isShortFeedVideo(item) {
   const dur = Number(item?.duration || 0);
@@ -138,17 +141,20 @@ export function isDeveloperFeedItem(title, channel = '', description = '', opts 
   if (NON_DEV_BLOCK_RE.test(combined) && !CONCRETE_TECH_STACK_RE.test(t)) return false;
 
   if (strictTechOnly) {
+    if (FINANCE_MACRO_NOISE_RE.test(t) && !CODE_DATA_LIBRARY_RE.test(t)) {
+      return false;
+    }
     if (STRICT_NON_DEV_EXCLUDE_RE.test(t)) {
-      // Allow legitimate technical security/code tutorials even if title mentions "scam" (e.g. phishing prevention code walkthrough)
       const hasExplicitCodeSignal = /\b(code|script|api|python|node\.?js|react|sql|xss|sqli|csrf|oauth|jwt|smart\s*contract|solidity|tutorial|build|implementation)\b/i.test(t);
-      if (!hasExplicitCodeSignal) return false;
+      if (!hasExplicitCodeSignal || /\b(gta\s*\d+|jewelry\s*thief|parcel\s*fraud|scam\s*explained|holiday\s*fireplace|music\s*videos?|monthly\s*catch[\s-]?up|what\s+did\s+you\s+ship|our\s+new\s+podcast)\b/i.test(t)) {
+        return false;
+      }
     }
     if (GENERIC_CAREER_ROADMAP_RE.test(t) && !CONCRETE_TECH_STACK_RE.test(t)) {
       return false;
     }
-    if (HIGH_VOLUME_EDTECH_RE.test(ch) && !DEV_ALLOW_RE.test(t) && !CONCRETE_TECH_STACK_RE.test(t)) {
-      return false;
-    }
+    // Under Strict Tech Only, require positive concrete engineering/coding signal in title (do NOT blind-trust CHANNEL_PRIORS)
+    return CONCRETE_TECH_STACK_RE.test(t);
   }
 
   if (CHANNEL_PRIORS.some((p) => p.pattern.test(channel))) return true;
@@ -252,10 +258,16 @@ export function parseYouTubeAtomXml(
   { fallbackHandle = '', fallbackChannel = 'YouTube Creator', limit = 8, channelIdCache = null } = {}
 ) {
   if (!xmlText || !String(xmlText).includes('<entry')) return [];
+  const normalizeAtomCid = (rawId) => {
+    const clean = String(rawId || '').trim();
+    if (/^UC[a-zA-Z0-9_-]{20,}$/.test(clean)) return clean;
+    if (/^[a-zA-Z0-9_-]{22}$/.test(clean)) return `UC${clean}`;
+    return clean;
+  };
   const headerChannelMatch = String(xmlText).match(/<feed[\s\S]*?<author>\s*<name>([\s\S]*?)<\/name>/i);
   const feedAuthor = headerChannelMatch ? decodeXmlText(headerChannelMatch[1]) : fallbackChannel;
   const feedChanIdMatch = String(xmlText).match(/<feed[\s\S]*?<yt:channelId>([^<]+)<\/yt:channelId>/i);
-  const feedChannelId = feedChanIdMatch ? feedChanIdMatch[1].trim() : '';
+  const feedChannelId = normalizeAtomCid(feedChanIdMatch ? feedChanIdMatch[1] : '');
 
   if (channelIdCache && fallbackHandle.startsWith('@') && /^UC[a-zA-Z0-9_-]{20,}$/.test(feedChannelId)) {
     channelIdCache.set(fallbackHandle.toLowerCase(), feedChannelId);
@@ -281,7 +293,7 @@ export function parseYouTubeAtomXml(
 
     const title = titleMatch ? decodeXmlText(titleMatch[1]) : `Upload (${vid})`;
     const entryChannel = authorMatch ? decodeXmlText(authorMatch[1]) : '';
-    const entryChannelId = chanIdMatch ? chanIdMatch[1].trim() : feedChannelId;
+    const entryChannelId = normalizeAtomCid(chanIdMatch ? chanIdMatch[1] : feedChannelId);
     const belongsToFeedOwner =
       !feedChannelId || !entryChannelId || entryChannelId === feedChannelId;
     const channel = entryChannel || (belongsToFeedOwner ? feedAuthor : '') || 'YouTube Creator';
@@ -854,7 +866,10 @@ export async function collectLiveChannelUploads({
   }
 
   uploads.sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
-  const trimmed = uploads.slice(0, safeLimit);
+  const verifiedUploads = uploads.filter(
+    (u) => Boolean(u?.videoId && String(u?.title || '').trim() && String(u?.channel || '').trim())
+  );
+  const trimmed = verifiedUploads.slice(0, safeLimit);
   const payload = {
     success: trimmed.length > 0,
     cached: false,

@@ -4,15 +4,15 @@ import { ContentRecord } from '../types';
 import {
   DEVELOPER_ROLE_TRACKS,
   DeveloperRoleTrack,
+  assertChannelMapping,
   formatRelativeUploadAge,
   isLiveYouTubeUpload,
   isShortVideo,
-  isStrictTechEligible,
+  isStrictTechVideo,
   matchesDeveloperRoleTrack,
 } from '../utils/roleTracks';
 import { getVideoThumbnail, handleThumbnailError } from '../utils/thumbnailHelper';
 import { formatDuration } from '../utils/watchHistory';
-import { isDeveloperContent } from '../taxonomy';
 import {
   getUserPreferences,
   updateUserPreferences,
@@ -74,22 +74,10 @@ export function LiveTodayFeedShelf({
 
   const { allLiveRecords, todayLiveRecords } = useMemo(() => {
     const nowMs = Date.now();
-    const seen = new Set<string>();
-    const live: ContentRecord[] = [];
-    for (const r of records) {
-      if (!r?.videoId || seen.has(r.videoId)) continue;
-      if (!isLiveYouTubeUpload(r)) continue;
-      // Exclude <=60s vertical Shorts from 16:9 Live row (routed to [Shorts])
-      if (isShortVideo(r)) continue;
-      if (strictTechOnly) {
-        if (!isStrictTechEligible(r)) continue;
-      } else if (!isDeveloperContent(r.title, r.channel, r.tags, r.description || '', false)) {
-        continue;
-      }
-      seen.add(r.videoId);
-      live.push(r);
-    }
-    live.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    const liveCandidates = assertChannelMapping(
+      records.filter((r) => isLiveYouTubeUpload(r) && !isShortVideo(r))
+    ).filter((r) => isStrictTechVideo(r, strictTechOnly));
+    const live = [...liveCandidates].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
     const today = live.filter(
       (r) => typeof r.timestamp === 'number' && nowMs - r.timestamp <= 24 * 3600 * 1000
     );

@@ -202,6 +202,21 @@ export function DailyWatchSpotlight({
                 </button>
               );
             })}
+            {isFirstRunWorkspace && (
+              <select
+                aria-label="Starting track"
+                value={quickStartRole}
+                onChange={(e) => setQuickStartRole(e.target.value as QuickStartRole)}
+                className="px-2 py-0.5 rounded-md text-[11px] font-medium border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] text-zinc-700 dark:text-zinc-200 outline-none focus:border-[#0D99FF] cursor-pointer"
+                title="Tailor today's starting track"
+              >
+                {QUICK_START_ROLES.map((role) => (
+                  <option key={role.id} value={role.id}>
+                    Track: {role.label}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         </div>
 
@@ -218,31 +233,6 @@ export function DailyWatchSpotlight({
           </span>
         </button>
       </div>
-
-      {/* First-Run Onboarding Role Picker (when watch history is empty) */}
-      {isFirstRunWorkspace && (
-        <div className="px-3.5 py-2 border-b border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#18181C] flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
-            Pick your starting track to tailor today&apos;s session:
-          </span>
-          <div className="flex items-center gap-1 flex-wrap">
-            {QUICK_START_ROLES.map((role) => (
-              <button
-                key={role.id}
-                type="button"
-                onClick={() => setQuickStartRole(role.id)}
-                className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors cursor-pointer ${
-                  quickStartRole === role.id
-                    ? 'bg-[#0D99FF]/12 text-[#0D99FF] border-[#0D99FF]/40'
-                    : 'bg-zinc-50 dark:bg-[#141417] text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/40'
-                }`}
-              >
-                {role.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Main Stage: Featured HD Card + 2 Up-Next Cards */}
       <div className="p-3.5 grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">

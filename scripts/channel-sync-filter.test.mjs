@@ -220,17 +220,17 @@ test('fetchSingleChannelLiveUploads preserves canonical channel ID and prevents 
   assert.equal(uploads[0].handle, '@ownerdev');
 });
 
-test('parseYouTubeAtomXml does not stamp outer feed handle onto mismatched collaborator entries', () => {
+test('parseYouTubeAtomXml normalizes 22-char feed channelId and isolates mismatched collaborator entries', () => {
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
   <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
-    <yt:channelId>UCFeedOwner12345678901234</yt:channelId>
-    <author><name>Feed Owner Channel</name></author>
+    <yt:channelId>NQ6FEtztATuaVhZKCY28Yw</yt:channelId>
+    <author><name>Chai aur Code</name></author>
     <entry>
-      <yt:videoId>AbCdEfGhIj1</yt:videoId>
-      <yt:channelId>UCFeedOwner12345678901234</yt:channelId>
-      <title>Building FastAPI Microservices with Python</title>
-      <author><name>Feed Owner Channel</name></author>
-      <published>2026-12-24T12:00:00+00:00</published>
+      <yt:videoId>eoTs_C30aPc</yt:videoId>
+      <yt:channelId>UCNQ6FEtztATuaVhZKCY28Yw</yt:channelId>
+      <title>How Stripe Tests Database Changes Using Real Production Traffic</title>
+      <author><name>Chai aur Code</name></author>
+      <published>2026-12-24T14:21:40+00:00</published>
     </entry>
     <entry>
       <yt:videoId>ZyXwVuTsRq9</yt:videoId>
@@ -241,39 +241,64 @@ test('parseYouTubeAtomXml does not stamp outer feed handle onto mismatched colla
     </entry>
   </feed>`;
 
-  const items = parseYouTubeAtomXml(xml, { fallbackHandle: '@feedowner' });
+  const channelIdCache = new Map();
+  const items = parseYouTubeAtomXml(xml, { fallbackHandle: '@chaiaurcode', channelIdCache });
+  assert.equal(channelIdCache.get('@chaiaurcode'), 'UCNQ6FEtztATuaVhZKCY28Yw');
   assert.equal(items.length, 2);
-  assert.equal(items[0].channel, 'Feed Owner Channel');
-  assert.equal(items[0].handle, '@feedowner');
+  assert.equal(items[0].channel, 'Chai aur Code');
+  assert.equal(items[0].channelId, 'UCNQ6FEtztATuaVhZKCY28Yw');
+  assert.equal(items[0].handle, '@chaiaurcode');
   assert.equal(items[1].channel, 'Guest Collaborator');
+  assert.equal(items[1].channelId, 'UCCollabChan987654321098');
   assert.equal(items[1].handle, '');
 });
 
-test('Strict Tech Only filters block consumer scam explainers, vlogs, and non-stack roadmaps even on dev channels', () => {
+test('Strict Tech Only filters block off-topic podcasts, macro finance, scam explainers, and casual streams across dev channels', () => {
   const scamTitle = 'Biggest Tech Job Scam Exposed! Watch Before Joining';
+  const gtaTitle = 'GTA 6 and the Biggest Jewelry Thief in US History';
+  const stocksTitle = 'Why Stocks and Bonds Fell Together in 2022 (Python)';
+  const parcelTitle = 'Parcel Fraud & Paytm Scam Explained';
+  const chillStreamTitle = 'Chai pe charcha | Live Stream';
   const deskTitle = 'My Minimalist 2026 Desk Setup & Room Tour';
   const fluffRoadmapTitle = 'Honest Coding Roadmap - Reality Check for 2026 Jobs';
+  const stripeTitle = 'How Stripe Tests Database Changes Using Real Production Traffic';
   const legitSecTitle = 'Preventing Phishing & XSS Scams in Node.js APIs';
   const legitRoadmapTitle = 'Backend Engineering Roadmap: Go, Postgres, Redis & Kafka';
   const legitAgentTitle = 'Build a Multi-Agent Workflow with LangGraph & Python';
 
   assert.equal(isDeveloperFeedItem(scamTitle, 'NetworkChuck', '', { strictTechOnly: true }), false);
+  assert.equal(isDeveloperFeedItem(gtaTitle, 'Lex Fridman', '', { strictTechOnly: true }), false);
+  assert.equal(isDeveloperFeedItem(stocksTitle, 'DataInterview', '', { strictTechOnly: true }), false);
+  assert.equal(isDeveloperFeedItem(parcelTitle, 'NetworkChuck', '', { strictTechOnly: true }), false);
+  assert.equal(isDeveloperFeedItem(chillStreamTitle, 'Chai aur Code', '', { strictTechOnly: true }), false);
   assert.equal(isDeveloperFeedItem(deskTitle, 'CodeWithHarry', '', { strictTechOnly: true }), false);
   assert.equal(isDeveloperFeedItem(fluffRoadmapTitle, 'Fireship', '', { strictTechOnly: true }), false);
+
+  assert.equal(isDeveloperFeedItem(stripeTitle, 'Chai aur Code', '', { strictTechOnly: true }), true);
   assert.equal(isDeveloperFeedItem(legitSecTitle, 'NetworkChuck', '', { strictTechOnly: true }), true);
   assert.equal(isDeveloperFeedItem(legitRoadmapTitle, 'Piyush Garg', '', { strictTechOnly: true }), true);
   assert.equal(isDeveloperFeedItem(legitAgentTitle, 'Krish Naik', '', { strictTechOnly: true }), true);
 
-  assert.equal(taxonomyMod.isDeveloperContent(scamTitle, 'NetworkChuck', [], '', true), false);
-  assert.equal(taxonomyMod.isDeveloperContent(fluffRoadmapTitle, 'Fireship', [], '', true), false);
-  assert.equal(taxonomyMod.isDeveloperContent(legitRoadmapTitle, 'Piyush Garg', [], '', true), true);
-
-  assert.equal(roleTracksMod.isStrictTechEligible({ title: scamTitle, channel: 'NetworkChuck' }), false);
-  assert.equal(roleTracksMod.isStrictTechEligible({ title: deskTitle, channel: 'CodeWithHarry' }), false);
-  assert.equal(roleTracksMod.isStrictTechEligible({ title: legitAgentTitle, channel: 'Krish Naik' }), true);
+  assert.equal(roleTracksMod.isStrictTechVideo({ title: gtaTitle, channel: 'Lex Fridman' }, true), false);
+  assert.equal(roleTracksMod.isStrictTechVideo({ title: stocksTitle, channel: 'DataInterview' }, true), false);
+  assert.equal(roleTracksMod.isStrictTechVideo({ title: parcelTitle, channel: 'Fireship' }, true), false);
+  assert.equal(roleTracksMod.isStrictTechVideo({ title: stripeTitle, channel: 'Chai aur Code' }, true), true);
+  assert.equal(roleTracksMod.isStrictTechVideo({ title: gtaTitle, channel: 'Lex Fridman' }, false), true);
+  assert.equal(taxonomyMod.isDeveloperContent(gtaTitle, 'Lex Fridman', [], '', true), false);
+  assert.equal(taxonomyMod.isDeveloperContent(stocksTitle, 'DataInterview', [], '', true), false);
+  assert.equal(taxonomyMod.isDeveloperContent(stripeTitle, 'Chai aur Code', [], '', true), true);
 });
 
-test('doesRecordMatchChannel avoids short-token substring leaks across channels', () => {
+test('assertChannelMapping & doesRecordMatchChannel preserve valid creator attribution without collisions', () => {
+  const checked = roleTracksMod.assertChannelMapping([
+    { id: '1', videoId: 'eoTs_C30aPc', title: 'Stripe DB Mirroring', channel: 'Chai aur Code', channelId: 'UCNQ6FEtztATuaVhZKCY28Yw' },
+    { id: '2', videoId: 'eoTs_C30aPc', title: 'Duplicate entry', channel: 'Chai aur Code', channelId: 'UCNQ6FEtztATuaVhZKCY28Yw' },
+    { id: '3', videoId: 'NoChan12345', title: 'Missing Channel', channel: '' },
+    { id: '4', videoId: 'NoTitle1234', title: '', channel: 'Unknown' },
+  ]);
+  assert.equal(checked.length, 1);
+  assert.equal(checked[0].channelId, 'UCNQ6FEtztATuaVhZKCY28Yw');
+
   const goChan = { name: 'Go', handle: '@golang', youtubeChannelId: 'UCGoOfficial123456789012' };
   const unrelatedVideo = {
     channel: 'Google Cloud Tech',
@@ -295,21 +320,25 @@ test('doesRecordMatchChannel avoids short-token substring leaks across channels'
   assert.equal(roleTracksMod.doesRecordMatchChannel(matchingByHandle, goChan), true);
 });
 
-test('UI audit regressions: collapsed Track Channel & onboarding, md:hidden bottom nav, readable pills & card scrims', () => {
+test('UI audit v2 regressions: collapsed Studio Tools, inline Spotlight track select, readable pills & card scrims', () => {
   const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
   const hubSrc = fs.readFileSync(path.join(ROOT, 'src/components/ChannelHub.tsx'), 'utf8');
   const liveShelfSrc = fs.readFileSync(path.join(ROOT, 'src/components/LiveTodayFeedShelf.tsx'), 'utf8');
+  const spotlightSrc = fs.readFileSync(path.join(ROOT, 'src/components/DailyWatchSpotlight.tsx'), 'utf8');
   const regionalSrc = fs.readFileSync(path.join(ROOT, 'src/components/RegionalHubBanner.tsx'), 'utf8');
   const habitSrc = fs.readFileSync(path.join(ROOT, 'src/components/DailyHabitStrip.tsx'), 'utf8');
 
   assert.match(appSrc, /aria-label="Mobile quick navigation"\s+className="md:hidden fixed bottom-0/);
   assert.match(appSrc, /className="md:hidden p-1\.5 rounded-md/);
-  assert.match(hubSrc, /useState<boolean>\(false\);\s*[\r\n]+\s*const \[showDirectory, setShowDirectory\] = useState<boolean>\(false\)/);
+  assert.match(hubSrc, /const \[studioToolsOpen, setStudioToolsOpen\] = useState<boolean>\(false\)/);
+  assert.match(hubSrc, /Studio Tools/);
   assert.match(hubSrc, /useState\(false\);[\s\S]*setShowAddCreatorForm/);
   assert.doesNotMatch(hubSrc, /:\s*'Zero'/);
   assert.match(hubSrc, /Beginner/);
   assert.match(liveShelfSrc, /Feed Controls/);
   assert.match(liveShelfSrc, /line-clamp-2 min-h-\[2\.25rem\]/);
+  assert.match(spotlightSrc, /aria-label="Starting track"/);
+  assert.doesNotMatch(spotlightSrc, /Pick your starting track to tailor today/);
   assert.match(regionalSrc, /aria-label="More programming languages"/);
   assert.match(habitSrc, /md:flex-nowrap/);
 });

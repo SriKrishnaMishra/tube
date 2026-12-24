@@ -237,7 +237,7 @@ export function RegionalHubBanner({
         </div>
 
         {/* Language Filter Pills + Overflow Dropdown (prevents horizontal clipping next to Browse button) */}
-        <div className="flex flex-wrap items-center gap-1.5 flex-1 lg:flex-initial">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1 lg:flex-initial">
           {INDIAN_LANGUAGES.slice(0, 4).map((lang) => {
             const isActive = activeLanguage === lang && isExpanded;
             const isSelected = activeLanguage === lang;
@@ -250,7 +250,7 @@ export function RegionalHubBanner({
                 type="button"
                 aria-pressed={isSelected}
                 onClick={() => handleLanguageChange(lang)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border whitespace-nowrap transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border whitespace-nowrap transition-colors cursor-pointer max-w-full shrink-0 ${
                   isActive || (isSelected && lang !== 'All')
                     ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
                     : isSelected
@@ -258,10 +258,10 @@ export function RegionalHubBanner({
                     : 'bg-zinc-100 dark:bg-[#202026] text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.08] hover:border-zinc-300 dark:hover:border-white/20'
                 }`}
               >
-                <span>{lang === 'Hindi / Hinglish' ? 'Hindi' : lang}</span>
+                <span className="truncate">{lang === 'Hindi / Hinglish' ? 'Hindi' : lang}</span>
                 {meta && (
                   <span
-                    className={`text-[10px] ${
+                    className={`hidden sm:inline text-[10px] ${
                       isActive || isSelected ? 'text-white/80' : 'text-zinc-500 dark:text-zinc-400'
                     }`}
                   >
@@ -293,7 +293,7 @@ export function RegionalHubBanner({
                 onChange={(e) => {
                   if (e.target.value) handleLanguageChange(e.target.value);
                 }}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium border cursor-pointer outline-none transition-colors ${
+                className={`px-2.5 py-1 rounded-md text-xs font-medium border cursor-pointer outline-none transition-colors max-w-[165px] sm:max-w-[195px] truncate ${
                   isOverflowSelected
                     ? 'bg-[#0D99FF] text-white border-[#0D99FF]'
                     : 'bg-zinc-100 dark:bg-[#202026] text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-white/[0.08] hover:border-[#0D99FF]/50'

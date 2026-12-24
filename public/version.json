@@ -1,12 +1,12 @@
 {
-  "buildId": "my1vug13-zh3j7",
-  "liveSig": "my1vug13-zh3j7",
-  "buildTime": 1798136164263,
+  "buildId": "my1w82be-t7rqw",
+  "liveSig": "my1w82be-t7rqw",
+  "buildTime": 1798136799674,
   "announcement": {
     "id": "rel-3.2.0",
     "version": "3.2.0",
     "title": "DevTube v3.2: Real-Time Sync Fix, Community & Android Parity Release",
     "message": "Fixed real-time SSE/polling sync & Web Push/FCM dispatch, expanded PWA shortcuts & App Links, and added Community Feed, Q&A, Notes/Code, Analytics & Supabase sync to Android APK v3.2.0.",
-    "pushedAt": 1798136164263
+    "pushedAt": 1798136799674
   }
 }
